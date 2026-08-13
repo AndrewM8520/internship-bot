@@ -1,0 +1,20 @@
+[Unit]
+Description=internship-bot ingest (Mon/Wed/Fri/Sat mornings)
+
+[Timer]
+# PLAN.md s4 says every 2 days. Named days rather than `*-*-1/2` because a
+# day-of-month step silently skips or doubles at month boundaries (31st then
+# 1st), and because Saturday matters: this run is 90 minutes before the
+# digest, so Saturday's email is built on fresh data rather than Friday's.
+OnCalendar=Mon,Wed,Fri,Sat *-*-* 07:30
+
+# The whole reason this works on a machine that is not always on. If the PC
+# was off at 07:30, the run fires shortly after the next boot instead of
+# being silently skipped.
+Persistent=true
+
+# Stops four machines-worth of nothing hitting Adzuna at exactly 07:30:00.
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

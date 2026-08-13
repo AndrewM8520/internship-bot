@@ -1,0 +1,161 @@
+from datetime import date
+
+import pytest
+
+from src.models import Job
+from src.store import COMPUTED_COLUMNS, USER_COLUMNS, Store
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(tmp_path / "test.db")
+    yield s
+    s.close()
+
+
+def _job(**kw) -> Job:
+    base = dict(
+        title="Engineering Intern",
+        company="Arup",
+        company_norm="arup",
+        title_norm="engineering intern",
+        location="Sydney",
+        location_bucket="sydney_metro",
+        source="adzuna",
+        all_sources="adzuna",
+        source_ids="adzuna:1",
+        norm_version=1,
+        first_seen=date(2026, 8, 1),
+        last_seen=date(2026, 8, 1),
+        score=0.5,
+    )
+    base.update(kw)
+    return Job(**base)
+
+
+def test_user_columns_are_excluded_from_the_update_allowlist():
+    # Structural guarantee, not a matter of discipline.
+    assert USER_COLUMNS.isdisjoint(COMPUTED_COLUMNS)
+    assert "status" not in COMPUTED_COLUMNS
+    assert "applied_date" not in COMPUTED_COLUMNS
+    assert "notes" not in COMPUTED_COLUMNS
+    assert "id" not in COMPUTED_COLUMNS
+    assert "first_seen" not in COMPUTED_COLUMNS
+
+
+def test_insert_and_read_roundtrip(store):
+    job = _job()
+    store.insert(job)
+    store.conn.commit()
+
+    got = store.get(job.id)
+    assert got.title == "Engineering Intern"
+    assert got.first_seen == date(2026, 8, 1)
+    assert got.status == "new"
+    assert got.salary_is_estimated is False
+
+
+def test_rerun_never_clobbers_user_owned_columns(store):
+    """The core guarantee of PLAN.md s7."""
+    job = _job()
+    store.insert(job)
+    store.conn.commit()
+
+    # User edits the row (as they would from the sheet, or sqlite directly).
+    store.conn.execute(
+        "UPDATE jobs SET status='applied', applied_date='2026-08-05', "
+        "notes='rang the hiring manager' WHERE id=?",
+        (job.id,),
+    )
+    store.conn.commit()
+
+    # Pipeline re-runs and rewrites every computed field.
+    refreshed = _job(score=0.99, score_reason="eligible; sydney", last_seen=date(2026, 8, 9))
+    refreshed.id = job.id
+    refreshed.status = "new"            # what the pipeline would naively carry
+    refreshed.notes = ""
+    refreshed.applied_date = None
+    store.update_computed(refreshed)
+    store.conn.commit()
+
+    got = store.get(job.id)
+    assert got.status == "applied"                      # survived
+    assert got.applied_date == date(2026, 8, 5)         # survived
+    assert got.notes == "rang the hiring manager"       # survived
+    assert got.score == 0.99                            # refreshed
+    assert got.score_reason == "eligible; sydney"       # refreshed
+    assert got.last_seen == date(2026, 8, 9)            # refreshed
+
+
+def test_norm_migration_preserves_ids_and_user_data(store):
+    job = _job(
+        company="Arup Australia Pty Ltd",
+        company_norm="arup australia pty ltd",   # as produced by an older version
+        title="Engineering Intern (Sydney)",
+        title_norm="engineering intern sydney",
+        norm_version=0,
+    )
+    store.insert(job)
+    store.conn.execute(
+        "UPDATE jobs SET status='shortlisted', notes='keep me' WHERE id=?", (job.id,)
+    )
+    store.conn.commit()
+    original_id = job.id
+
+    migrated = store.migrate_norms(current_version=1)
+    assert migrated == 1
+
+    got = store.get(original_id)
+    assert got is not None, "the id must survive a normalisation change"
+    assert got.id == original_id
+    assert got.company_norm == "arup"
+    assert got.title_norm == "engineering intern"
+    assert got.norm_version == 1
+    assert got.status == "shortlisted"
+    assert got.notes == "keep me"
+
+
+def test_migration_is_idempotent(store):
+    store.insert(_job(norm_version=0))
+    store.conn.commit()
+    assert store.migrate_norms(1) == 1
+    assert store.migrate_norms(1) == 0
+
+
+def test_merge_keeps_older_identity_and_rescues_user_data(store):
+    keep = _job(source_ids="adzuna:1", all_sources="adzuna", first_seen=date(2026, 7, 1))
+    drop = _job(source_ids="seek:99", all_sources="seek", first_seen=date(2026, 8, 1))
+    store.insert(keep)
+    store.insert(drop)
+    store.conn.execute(
+        "UPDATE jobs SET status='applied', notes='from the dupe' WHERE id=?", (drop.id,)
+    )
+    store.conn.commit()
+
+    drop_reloaded = store.get(drop.id)
+    store.merge(keep, drop_reloaded)
+
+    assert store.count() == 1
+    got = store.get(keep.id)
+    assert got is not None
+    assert got.source_id_set == {"adzuna:1", "seek:99"}
+    assert got.all_source_set == {"adzuna", "seek"}
+    assert got.first_seen == date(2026, 7, 1)
+    assert got.status == "applied"          # rescued rather than discarded
+    assert got.notes == "from the dupe"
+
+
+def test_merge_does_not_overwrite_existing_user_data(store):
+    keep = _job(source_ids="adzuna:1")
+    drop = _job(source_ids="seek:99")
+    store.insert(keep)
+    store.insert(drop)
+    store.conn.execute("UPDATE jobs SET status='rejected', notes='mine' WHERE id=?", (keep.id,))
+    store.conn.execute("UPDATE jobs SET status='applied', notes='theirs' WHERE id=?", (drop.id,))
+    store.conn.commit()
+
+    store.merge(store.get(keep.id), store.get(drop.id))
+
+    got = store.get(keep.id)
+    assert got.status == "rejected"
+    assert got.notes == "mine"

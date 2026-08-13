@@ -1,0 +1,405 @@
+# Internship aggregator config. Phase 1: Adzuna -> SQLite -> console.
+# Everything tunable lives here, not in code.
+
+profile:
+  # Drives eligibility year comparisons. Update if the UNSW/USyd transfer
+  # changes the expected finish date (PLAN.md s13).
+  graduation_year: 2029
+  penultimate_year: 2028
+  citizenship: australian          # weight 0 -- informational only (PLAN.md s12)
+
+adzuna:
+  country: au
+  results_per_page: 50
+  max_days_old: 7
+  # Hard stop. The trial quota is NOT officially published; third parties
+  # claim ~1000/month. Measure before raising this.
+  max_calls_per_run: 20
+  timeout_seconds: 20
+  # No `where` filter: the AU endpoint is already country-scoped and PLAN.md s12
+  # says relocation is acceptable. Location preference is applied in scoring
+  # instead, which costs zero extra API calls.
+  # Measured precision, 2026-08-12 (share of results with a student-level
+  # title), which is why these look the way they do:
+  #
+  #   vacation-student        92%   12 results
+  #   engineering-intern      75%   67
+  #   workshop-lab-assistant  45%  100
+  #   engineering-cadet       44%   61
+  #   undergraduate-engineer  33%  150
+  #   mechatronics-robotics    8%  150   <- 39 senior roles, one Anthropologist
+  #
+  # `what_or` alone matches ANY of its words, so a bare discipline query
+  # returns every automation job in Australia. Every query now pairs a
+  # discipline with a role constraint, and `what_exclude` strips the
+  # seniority terms that dominated the noise.
+  # Kept MINIMAL on purpose. Adzuna matches these against the description as
+  # well as the title, so excluding ordinary prose words is expensive: a first
+  # pass using "lead manager head specialist consultant" cut engineering-intern
+  # from 67 results to 10, because internship ads routinely say things like
+  # "you will work with our specialist team". Only words that essentially
+  # never appear in a student ad belong here.
+  #
+  # Precision is src/rolelevel.py's job, not the query's. This list exists
+  # only to stop paying for results that are obviously wrong.
+  exclude: &exclude "senior principal chief director"
+  queries:
+    - name: engineering-intern
+      params: {what: "engineering intern", what_exclude: *exclude}
+      max_pages: 3
+    - name: vacation-student
+      params: {what: "vacation student engineering", what_exclude: *exclude}
+      max_pages: 2
+    # Was `what_or: undergraduate student engineer graduate` -- "engineer" and
+    # "graduate" are so common they swamped the student terms.
+    - name: undergraduate-engineer
+      params: {what_or: "undergraduate vacationer intern cadet",
+               what_and: "engineering", what_exclude: *exclude}
+      max_pages: 3
+    # Was `what_or: mechatronics robotics automation` with no role constraint
+    # at all: 150 results, 8% of them student-level. The discipline now has to
+    # co-occur with intern/student wording.
+    - name: mechatronics-intern
+      params: {what_or: "mechatronics robotics automation mechanical",
+               what_and: "intern", what_exclude: *exclude}
+      max_pages: 2
+    - name: mechatronics-student
+      params: {what_or: "mechatronics robotics automation mechanical",
+               what_and: "student", what_exclude: *exclude}
+      max_pages: 2
+    - name: engineering-cadet
+      params: {what_or: "cadetship cadet trainee apprentice",
+               what_and: "engineering", what_exclude: *exclude}
+      max_pages: 2
+    # Informal market (PLAN.md s2.2) -- these employers rarely say
+    # "internship", so the role constraint here is junior/casual, not intern.
+    - name: cad-drafting-junior
+      params: {what_or: "cad drafter drafting solidworks", what_and: "junior",
+               what_exclude: *exclude}
+      max_pages: 2
+    - name: workshop-lab-assistant
+      params: {what_or: "workshop laboratory engineering", what_and: "assistant",
+               what_exclude: *exclude}
+      max_pages: 2
+
+gmail:
+  host: imap.gmail.com
+  # Only used on the first run for a folder, or after the server renumbers
+  # (UIDVALIDITY change). Steady state is watermarked by UID, so a normal run
+  # reads only what arrived since last time.
+  lookback_days: 14
+  max_messages_per_label: 200
+  # Queried by LABEL, not sender (PLAN.md s5) -- when a sender changes their
+  # From address the Gmail-side filter is the only thing that needs touching.
+  # A label whose `source` has no parser registered in src/parsers/__init__.py
+  # is skipped entirely rather than downloaded and thrown away.
+  labels:
+    - {folder: "src/gradconnection", source: gradconnection}
+    - {folder: "src/seek",           source: seek}
+    - {folder: "src/linkedin",       source: linkedin}
+    # No parser yet, so these are listed but not fetched (see
+    # src/parsers/__init__.py). As at 2026-08-12 neither has actually sent a
+    # job alert: src/indeed is empty, and src/prosple holds only account and
+    # marketing mail. Write the parser when a real alert arrives, not before.
+    - {folder: "src/prosple",        source: prosple}
+    - {folder: "src/indeed",         source: indeed}
+    # Under evaluation, not yet set up. Glassdoor shares Indeed's listing pool
+    # (same parent), so measure duplication against the store before writing a
+    # parser -- see "Candidate sources" in README.md.
+    - {folder: "src/glassdoor",      source: glassdoor}
+
+# src/relevance.py -- the "is this engineering?" gate.
+relevance:
+  # DECIDED 2026-08-12, do not "fix" this without asking him:
+  # software / IT / data internships (TikTok ML, Apple Information Systems,
+  # Data Analyst) pass this gate on the word "engineer", and he wants them
+  # kept. A mechatronics degree overlaps with software, and a big-name tech
+  # internship is worth having. Do NOT add web/ML/data terms to `exclude`.
+  #
+  # include: extra patterns, on top of keywords.discipline + domain_bonus
+  # exclude: replaces the default off-topic list in src/relevance.py entirely
+  include: []
+
+digest:
+  # Weekly, Saturday 9:00 AM (PLAN.md s4) -- scheduling itself is Phase 8.
+  closing_within_days: 7
+  # An empty digest arriving every Saturday is how a weekly email becomes
+  # something you stop opening.
+  send_when_empty: false
+  urgent_enabled: true
+  caps:
+    # Uncapped, the "year level not stated" section is 376 rows long, which is
+    # not a digest -- it is the database with extra steps.
+    closing: 15
+    open: 10
+    soft: 10
+    unknown: 10
+    shortlisted: 15
+    # Per ingest run. A dozen urgent emails at once is not urgent, it is spam.
+    urgent_per_run: 5
+
+sheets:
+  # The sheet is a PROJECTION of data/jobs.db, not the store. Only status,
+  # applied_date and notes travel the other way (sheet -> sqlite).
+  # Set enabled: false to run the pipeline without touching Google at all.
+  enabled: true
+  worksheet: jobs
+
+dedupe:
+  title_similarity: 0.85           # token-set Jaccard threshold
+
+eligibility:
+  # Window (chars) around a match, clipped to the containing sentence, that is
+  # scanned for negators.
+  window_before: 60
+  window_after: 40
+
+  # A negator flips an exclusive signal into an inclusive one. This is the step
+  # that saves the highest-value listings: "not restricted to penultimate year",
+  # "if you are beyond your penultimate year, see our graduate program".
+  negators:
+    - 'not limited to'
+    - 'not restricted to'
+    - 'not just'
+    - 'not only'
+    - 'not necessarily'
+    - 'no longer'
+    - "don'?t need to be"
+    - 'do not need to be'
+    - "doesn'?t have to be"
+    - 'need not be'
+    - 'beyond your'
+    - 'beyond their'
+    - 'past your'
+    - 'other than'
+    - 'apart from'
+    - 'regardless of'
+    - 'irrespective of'
+    - 'as well as'
+    - 'see our'
+    - 'see the'
+    - 'check out our'
+    - 'explore our'
+    - 'view our'
+    - 'visit our'
+    - 'we also (?:offer|have|run)'
+    - 'our other'
+    - 'separate'
+    - '\bnot\b'                    # broad; sentence-scoped so it stays sane
+
+  # kind: inclusive | exclusive
+  # strength: strong | weak  (only STRONG inclusive can drive `open`;
+  #                           exclusives of either strength can drive a verdict)
+  signals:
+    # ---- strong inclusive: the phrases that make a listing worth having ----
+    - {pattern: 'all year levels', kind: inclusive, strength: strong}
+    - {pattern: 'all levels of study', kind: inclusive, strength: strong}
+    - {pattern: 'any year of (?:your )?(?:study|studies|degree)', kind: inclusive, strength: strong}
+    - {pattern: 'students? at any stage', kind: inclusive, strength: strong}
+    - {pattern: 'at any stage of (?:your|their) (?:degree|study|studies)', kind: inclusive, strength: strong}
+    - {pattern: 'any stage of (?:your|their) (?:degree|study|studies)', kind: inclusive, strength: strong}
+    - {pattern: 'first or second year', kind: inclusive, strength: strong}
+    - {pattern: '(?:1st|first) year students?', kind: inclusive, strength: strong}
+    - {pattern: 'open to all students', kind: inclusive, strength: strong}
+    - {pattern: 'all (?:current )?(?:undergraduate )?students', kind: inclusive, strength: strong}
+    - {pattern: 'welcome applications from all', kind: inclusive, strength: strong}
+    - {pattern: 'students? (?:of|from) all years', kind: inclusive, strength: strong}
+    - {pattern: 'no (?:minimum|specific) year', kind: inclusive, strength: strong}
+    - {pattern: 'any year level', kind: inclusive, strength: strong}
+    - {pattern: 'regardless of (?:your |their )?year', kind: inclusive, strength: strong}
+    - {pattern: 'irrespective of (?:your |their )?year', kind: inclusive, strength: strong}
+    - {pattern: 'early[- ]career students', kind: inclusive, strength: strong}
+
+    # ---- weak inclusive: raises confidence, never drives the verdict ----
+    - {pattern: 'currently enrolled', kind: inclusive, strength: weak}
+    - {pattern: 'no prior experience', kind: inclusive, strength: weak}
+    - {pattern: 'no experience (?:is )?(?:necessary|required)', kind: inclusive, strength: weak}
+    - {pattern: 'studying towards', kind: inclusive, strength: weak}
+
+    # ---- exclusive: penultimate ----
+    # Bare token, so "penultimate and final year students" matches too.
+    - {pattern: '\bpenultimate\b', kind: exclusive, verdict: penultimate_only, strength: strong}
+    - {pattern: 'second[- ]to[- ]last year', kind: exclusive, verdict: penultimate_only, strength: strong}
+    - {pattern: 'second[- ]last year', kind: exclusive, verdict: penultimate_only, strength: strong}
+    - {pattern: 'next[- ]to[- ]final year', kind: exclusive, verdict: penultimate_only, strength: strong}
+    - {pattern: 'one year (?:left|remaining)', kind: exclusive, verdict: penultimate_only, strength: weak}
+
+    # ---- exclusive: final year (a DIFFERENT cohort from penultimate) ----
+    - {pattern: 'final[- ]year', kind: exclusive, verdict: final_year, strength: strong}
+    - {pattern: 'last year of (?:your|their|the) (?:degree|study|studies|program)', kind: exclusive, verdict: final_year, strength: strong}
+    - {pattern: 'graduating year', kind: exclusive, verdict: final_year, strength: weak}
+
+    # ---- exclusive: graduates only ----
+    - {pattern: 'recent(?:ly)? graduates?', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: 'graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: weak}
+    - {pattern: 'completed (?:your|their|a) (?:degree|bachelor)', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: 'must have graduated', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: 'have graduated (?:by|before|within)', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: '(?:required|require|must have|must hold|essential)[^.]{0,40}\b(?:phd|doctorate|master''?s)\b', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: '\b(?:phd|doctorate|master''?s)\b[^.]{0,45}(?:required|essential|is a must)', kind: exclusive, verdict: graduates_only, strength: strong}
+
+  # Matched against the TITLE only, where wording is unambiguous.
+  title_signals:
+    - {pattern: 'graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: '\bgraduate engineer\b', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: '\bphd\b', kind: exclusive, verdict: graduates_only, strength: strong}
+
+  # A student-level title is what licenses the "no signal at all -> open"
+  # inference, and only when the text is COMPLETE.
+  student_title_patterns:
+    - 'intern(?:ship)?\b'
+    - 'vacation(?:er)?\b'
+    - 'undergraduate'
+    - '\bstudent\b'
+    - 'cadet(?:ship)?\b'
+    - 'trainee'
+    - 'work experience'
+    - '\bjunior\b'
+    - 'assistant'
+    - 'apprentice'
+
+scoring:
+  # Weighted sum over APPLICABLE factors only, then renormalised. A factor with
+  # no data (e.g. closing_date from Adzuna, which never provides one) is
+  # dropped from both numerator and denominator -- never scored as zero.
+  weights:
+    eligibility: 0.45
+    closing_urgency: 0.20
+    keyword_fit: 0.15
+    location: 0.10
+    watchlist: 0.06
+    salary: 0.02
+    source: 0.02
+
+  eligibility_values:
+    open: 1.00
+    soft_penultimate: 0.85
+    unknown: 0.50
+    final_year: 0.15
+    penultimate_only: 0.10
+    graduates_only: 0.00
+
+  location_values:
+    sydney_metro: 1.00
+    nsw_regional: 0.60
+    national: 0.50
+    unknown: 0.40
+    other_state: 0.35          # relocation is acceptable, so never zero
+
+  source_values:
+    adzuna: 0.40
+    gradconnection: 1.00
+    prosple: 1.00
+    macquarie: 1.00
+    seek: 0.50
+    indeed: 0.40
+    linkedin: 0.40
+    watchlist: 0.90
+
+  closing_urgency:
+    urgent_days: 5             # triggers the urgent alert in Phase 7
+    boost_days: 7
+
+keywords:
+  # Role-type terms matter MORE than discipline terms for a first year
+  # (PLAN.md s8.3), hence the higher weight.
+  role_type_weight: 2.0
+  discipline_weight: 1.0
+  domain_weight: 0.5
+  negative_weight: -3.0
+  title_multiplier: 2.0      # a term in the title counts double
+  saturation: 8.0            # raw keyword total that maps to a factor value of 1.0
+
+  role_type:
+    - intern
+    - internship
+    - vacation student
+    - vacationer
+    - work experience
+    - undergraduate engineer
+    - student engineer
+    - engineering assistant
+    - cadetship
+    - cadet
+    - trainee
+    - junior
+    - casual
+    - part-time
+    - workshop assistant
+    - lab assistant
+    - drafter
+
+  discipline:
+    - mechatronics
+    - mechanical
+    - robotics
+    - automation
+    - control systems
+    - embedded
+    - plc
+    - cad
+    - solidworks
+    - fusion 360
+    - inventor
+    - autocad
+    - matlab
+    - simulink
+    - python
+    - arduino
+    - raspberry pi
+    - prototyping
+    - 3d printing
+    - additive manufacturing
+    - cnc
+    - manufacturing
+    - product design
+    - r&d
+    - test engineering
+    - thermal
+    - fluids
+    - fea
+    - drafting
+
+  domain_bonus:
+    - automotive
+    - motorsport
+    - electric vehicle
+    - aerospace
+    - defence
+    - medical device
+    - renewable energy
+
+  negative:
+    - senior
+    - lead engineer
+    - principal
+    - 5+ years
+    - 3+ years
+    - experienced
+    - postdoc
+    - chartered
+
+# PLAN.md s6. Matched against company_norm.
+watchlist:
+  tier1:
+    - cochlear
+    - resmed
+    - boeing
+    - thales
+    - bae systems
+    - bosch
+    - abb
+    - siemens
+  tier2:
+    - aurecon
+    - arup
+    - wsp
+    - jacobs
+    - ghd
+    - smec
+    - downer
+  tier3:
+    - transport for nsw
+    - sydney water
+    - ausgrid
+    - sydney trains

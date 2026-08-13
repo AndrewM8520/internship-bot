@@ -1,0 +1,136 @@
+"""Is this a student-level role at all?
+
+A separate question from src/eligibility.py, which asks what YEAR a listing
+wants. Both have to be answered, and answering only the second is what filled
+the sheet with senior hardware engineers and one Senior Anthropologist: those
+listings never mention a year level, so the eligibility classifier correctly
+returns `unknown`, and `unknown` was being surfaced.
+
+The rule here is the inverse of eligibility's, and deliberately so:
+
+  * eligibility treats silence as ignorance -- no year language means
+    `unknown`, never `open`, because absence of a requirement is not
+    permission.
+  * role level treats silence as absence. A listing titled "Software
+    Engineer" that never says intern, cadet, vacation, junior or assistant is
+    not a student role. Employers advertising student work say so in the
+    title; it is the whole point of the ad.
+
+That asymmetry is defensible because the two errors are not symmetric. Wrongly
+surfacing a professional role costs attention every week and trains the reader
+to skim past the digest. Wrongly filing a student role costs one listing,
+which is still in the sheet and still findable.
+
+Nothing is ever deleted. `professional` and `unclear` rows stay in the store
+with their scores, exactly like the `penultimate_only` rows PLAN.md s2.3 keeps
+as the 2028 calendar -- they are the record of what the market looks like.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+STUDENT = "student"
+ENTRY = "entry"
+GRADUATE = "graduate"
+PROFESSIONAL = "professional"
+UNCLEAR = "unclear"
+
+LEVELS = (STUDENT, ENTRY, GRADUATE, PROFESSIONAL, UNCLEAR)
+
+#: The levels a first-year should actually be shown. Everything else stays in
+#: the sheet and out of the digest.
+SURFACED_LEVELS = (STUDENT, ENTRY)
+
+_DEFAULTS = {
+    "student": [
+        r"intern(?:ship)?s?\b", r"vacation(?:er|ers)?\b", r"undergraduate",
+        r"undergrad\b", r"\bstudents?\b", r"cadet(?:ship)?s?\b",
+        r"trainee(?:ship)?s?\b", r"work experience", r"apprentice(?:ship)?s?\b",
+        r"summer (?:program|programme|scholar)", r"industrial placement",
+        r"\bplacement\b", r"co-?op\b", r"scholarship",
+    ],
+    "entry": [
+        r"\bjunior\b", r"\bjnr\b", r"\bassistant\b", r"\bcasual\b",
+        r"entry[- ]level", r"\bdrafter\b", r"draftsperson", r"draughts(?:man|person)",
+        r"no experience", r"\bstarter\b", r"\bwork ?ready\b",
+        # PLAN.md s2.2's informal market: "Lab Operations Associate
+        # (Part-Time)" is the shape of work a first year actually gets, and
+        # it says neither intern nor junior.
+        r"part[- ]?time", r"\bweekend\b", r"\bvacation work\b",
+    ],
+    "graduate": [
+        r"\bgraduates?\b", r"\bgrad\b",
+    ],
+    "professional": [
+        r"\bsenior\b", r"\bsnr\b", r"\bprincipal\b", r"\blead\b", r"\bleader\b",
+        r"head of\b", r"\bmanager\b", r"\bdirector\b", r"\bchief\b",
+        r"\bsupervisor\b", r"\bspecialist\b", r"\bconsultant\b", r"\barchitect\b",
+        r"\bexpert\b", r"\badvisor\b", r"\badviser\b", r"\bexecutive\b",
+        r"\bfitter\b", r"\btechnician\b", r"\bmechanic\b", r"\belectrician\b",
+        r"\bforeman\b", r"\bsuperintendent\b", r"\bregistered\b",
+        r"\b(?:[3-9]|1\d)\+?\s*years", r"\bii+\b", r"\blevel [2-9]\b",
+    ],
+}
+
+#: Only these are trusted from the description. A description mentioning
+#: "our graduate program" on a senior ad must not promote it.
+_DESCRIPTION_TRUSTED = ("student", "entry")
+
+
+@dataclass
+class RoleLevelResult:
+    level: str = UNCLEAR
+    evidence: str = ""
+    from_title: bool = True
+
+
+class RoleLevelClassifier:
+    def __init__(self, config=None):
+        raw = {}
+        if config is not None:
+            raw = config.get("role_level.patterns", None) or {}
+        merged = {**_DEFAULTS, **raw}
+        self.patterns = {
+            level: [re.compile(p, re.IGNORECASE) for p in patterns]
+            for level, patterns in merged.items()
+        }
+
+    def _first_match(self, level: str, text: str):
+        for pattern in self.patterns.get(level, []):
+            found = pattern.search(text)
+            if found:
+                return found.group(0)
+        return None
+
+    def classify(self, title: str, description: str = "") -> RoleLevelResult:
+        title = title or ""
+
+        # Order is load-bearing, and it is student, professional, entry:
+        #
+        #   student first  -- "Cadet Civil Technical Officer" is a cadetship
+        #                     that happens to contain a professional noun.
+        #   professional   -- BEFORE entry, because the entry signals are the
+        #                     weak ones. "Senior Engineer (Part-Time)" is a
+        #                     senior role; checking entry first would read
+        #                     "part-time" and call it entry level.
+        #   entry last     -- so it only claims titles nothing stronger did.
+        for level in (STUDENT, PROFESSIONAL, ENTRY, GRADUATE):
+            hit = self._first_match(level, title)
+            if hit:
+                return RoleLevelResult(level, f'title: "{hit}"')
+
+        # Only now fall back to the body, and only for the levels worth
+        # rescuing: an ad titled "Mechanical Engineering - Summer 2027" whose
+        # text says "12 week internship".
+        for level in _DESCRIPTION_TRUSTED:
+            hit = self._first_match(level, description or "")
+            if hit:
+                return RoleLevelResult(level, f'description: "{hit}"', from_title=False)
+
+        return RoleLevelResult(UNCLEAR, "no student or seniority signal in the title")
+
+
+def classify_job(job, classifier: RoleLevelClassifier) -> RoleLevelResult:
+    return classifier.classify(job.title, job.description)

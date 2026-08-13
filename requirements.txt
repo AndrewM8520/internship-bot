@@ -1,0 +1,9 @@
+requests>=2.31
+PyYAML>=6.0
+python-dotenv>=1.0
+pytest>=8.0
+
+# Phase 3 -- Google Sheet projection. Imported lazily in src/sheet.py so the
+# rest of the pipeline and the whole test suite run without them.
+gspread>=6.0
+google-auth>=2.0

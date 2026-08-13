@@ -1,0 +1,265 @@
+"""Ranking.
+
+Factors come in two kinds, and the distinction is what stops missing data from
+distorting the ranking:
+
+CORE factors (eligibility, keyword fit, location, source) describe every job.
+They are a weighted average, renormalised over whichever ones are applicable,
+so a core factor with no data is dropped from both numerator and denominator
+rather than scored as zero.
+
+BONUS factors (closing urgency, watchlist, salary) are additive on top. Absent
+data contributes exactly nothing.
+
+The split matters because pure renormalisation misbehaves on bonus-shaped
+data: adding an applicable factor whose value is below the running average
+*lowers* the total, so a listing that states its salary would score below an
+identical listing that stated nothing. Volunteering information must never
+cost a job rank.
+
+Both halves exist because of what Adzuna does not return. It provides no
+closing date at all, so closing_urgency -- the second-heaviest weight in
+PLAN.md s8.2 -- has no data on 100% of Phase 1 rows. As a bonus factor that
+costs those rows nothing; as a plain weighted term scored zero it would put
+every Adzuna row at a permanent 20-point deficit to every GradConnection row
+once email sources arrive in Phase 4.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date
+
+from src.models import Job
+
+
+CORE = "core"
+BONUS = "bonus"
+
+#: Which half of the model each configured weight belongs to.
+FACTOR_KINDS = {
+    "eligibility": CORE,
+    "keyword_fit": CORE,
+    "location": CORE,
+    "source": CORE,
+    "closing_urgency": BONUS,
+    "watchlist": BONUS,
+    "salary": BONUS,
+}
+
+
+@dataclass
+class Factor:
+    name: str
+    value: float          # 0..1 for core; may be negative for an expired bonus
+    weight: float
+    applicable: bool
+    detail: str = ""
+
+    @property
+    def kind(self) -> str:
+        return FACTOR_KINDS.get(self.name, CORE)
+
+    @property
+    def contribution(self) -> float:
+        return self.value * self.weight if self.applicable else 0.0
+
+
+@dataclass
+class ScoreResult:
+    score: float = 0.0        # 0..100
+    reason: str = ""
+    factors: list[Factor] = field(default_factory=list)
+    points: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def applicable(self) -> list[Factor]:
+        return [f for f in self.factors if f.applicable]
+
+    @property
+    def inapplicable(self) -> list[Factor]:
+        return [f for f in self.factors if not f.applicable]
+
+
+def _word_present(term: str, text: str) -> bool:
+    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text) is not None
+
+
+class Scorer:
+    def __init__(self, config, *, today: date | None = None):
+        self.today = today or date.today()
+        self.weights = config.get("scoring.weights", {}) or {}
+        self.eligibility_values = config.get("scoring.eligibility_values", {}) or {}
+        self.location_values = config.get("scoring.location_values", {}) or {}
+        self.source_values = config.get("scoring.source_values", {}) or {}
+        self.urgent_days = int(config.get("scoring.closing_urgency.urgent_days", 5))
+        self.boost_days = int(config.get("scoring.closing_urgency.boost_days", 7))
+
+        kw = config.get("keywords", {}) or {}
+        self.kw_groups = [
+            (kw.get("role_type", []) or [], float(kw.get("role_type_weight", 2.0))),
+            (kw.get("discipline", []) or [], float(kw.get("discipline_weight", 1.0))),
+            (kw.get("domain_bonus", []) or [], float(kw.get("domain_weight", 0.5))),
+            (kw.get("negative", []) or [], float(kw.get("negative_weight", -3.0))),
+        ]
+        self.title_multiplier = float(kw.get("title_multiplier", 2.0))
+        self.saturation = float(kw.get("saturation", 8.0))
+
+        wl = config.get("watchlist", {}) or {}
+        self.watchlist = {
+            entry for tier in wl.values() for entry in (tier or [])
+        }
+
+    # -- individual factors --------------------------------------------------
+
+    def _eligibility(self, job: Job) -> Factor:
+        value = self.eligibility_values.get(job.eligibility_verdict, 0.5)
+        return Factor(
+            "eligibility", value, self.weights.get("eligibility", 0.45), True,
+            f"{job.eligibility_verdict}/{job.eligibility_confidence}",
+        )
+
+    def _closing_urgency(self, job: Job) -> Factor:
+        """A bonus, not a penalty: only genuine urgency earns points, so a
+        distant deadline scores the same as an unknown one and a missing date
+        costs nothing. An already-closed listing is the exception -- it goes
+        negative so it sinks, while still staying in the store as 2028 recon.
+        """
+        weight = self.weights.get("closing_urgency", 0.20)
+        if job.closing_date is None:
+            return Factor(
+                "closing_urgency", 0.0, weight, False, "no closing date from this source"
+            )
+        days = (job.closing_date - self.today).days
+        if days < 0:
+            value, detail = -1.0, f"CLOSED {abs(days)}d ago"
+        elif days <= self.urgent_days:
+            value, detail = 1.0, f"closes in {days}d"
+        elif days <= self.boost_days:
+            value, detail = 0.85, f"closes in {days}d"
+        elif days <= 14:
+            value, detail = 0.5, f"closes in {days}d"
+        elif days <= 30:
+            value, detail = 0.2, f"closes in {days}d"
+        else:
+            value, detail = 0.0, f"closes in {days}d"
+        return Factor("closing_urgency", value, weight, True, detail)
+
+    def _keyword_fit(self, job: Job) -> Factor:
+        title = (job.title or "").lower()
+        body = (job.description or "").lower()
+        raw = 0.0
+        hits: list[str] = []
+        for terms, term_weight in self.kw_groups:
+            for term in terms:
+                t = term.lower()
+                in_title = _word_present(t, title)
+                in_body = _word_present(t, body)
+                if not (in_title or in_body):
+                    continue
+                multiplier = self.title_multiplier if in_title else 1.0
+                raw += term_weight * multiplier
+                if term_weight > 0:
+                    hits.append(term)
+                else:
+                    hits.append(f"-{term}")
+        value = max(0.0, min(1.0, raw / self.saturation)) if self.saturation else 0.0
+        return Factor(
+            "keyword_fit", value, self.weights.get("keyword_fit", 0.15), True,
+            ", ".join(hits[:4]) or "no keyword hits",
+        )
+
+    def _location(self, job: Job) -> Factor:
+        value = self.location_values.get(job.location_bucket, 0.4)
+        return Factor(
+            "location", value, self.weights.get("location", 0.10), True,
+            job.location_bucket,
+        )
+
+    def is_watchlisted(self, company_norm: str) -> bool:
+        if not company_norm:
+            return False
+        return any(
+            company_norm == e or _word_present(e, company_norm)
+            for e in self.watchlist
+        )
+
+    def _watchlist(self, job: Job) -> Factor:
+        hit = self.is_watchlisted(job.company_norm)
+        return Factor(
+            "watchlist", 1.0 if hit else 0.0, self.weights.get("watchlist", 0.06), True,
+            "watchlist employer" if hit else "not on watchlist",
+        )
+
+    def _salary(self, job: Job) -> Factor:
+        weight = self.weights.get("salary", 0.02)
+        if job.salary_min is None and job.salary_max is None:
+            return Factor("salary", 0.0, weight, False, "no salary stated")
+        if job.salary_is_estimated:
+            # PLAN.md s5: never rank an estimate as if it were stated.
+            return Factor("salary", 0.0, weight, False, "salary is an Adzuna estimate")
+        amount = job.salary_max or job.salary_min or 0.0
+        return Factor(
+            "salary", max(0.0, min(1.0, amount / 100_000)), weight, True,
+            f"${amount:,.0f} stated",
+        )
+
+    def _source(self, job: Job) -> Factor:
+        value = self.source_values.get(job.source, 0.4)
+        return Factor("source", value, self.weights.get("source", 0.02), True, job.source)
+
+    # -- the total -----------------------------------------------------------
+
+    def score(self, job: Job) -> ScoreResult:
+        factors = [
+            self._eligibility(job),
+            self._closing_urgency(job),
+            self._keyword_fit(job),
+            self._location(job),
+            self._watchlist(job),
+            self._salary(job),
+            self._source(job),
+        ]
+        core_scale = sum(
+            f.weight for f in factors if f.kind == CORE
+        )
+        core_applicable = [f for f in factors if f.kind == CORE and f.applicable]
+        core_weight = sum(f.weight for f in core_applicable)
+
+        points: dict[str, float] = {}
+        for f in factors:
+            if not f.applicable:
+                points[f.name] = 0.0
+            elif f.kind == CORE:
+                # Renormalised within the core half, then scaled to the share
+                # of the 0-100 range the core factors own.
+                points[f.name] = (
+                    (f.contribution / core_weight * core_scale * 100) if core_weight else 0.0
+                )
+            else:
+                points[f.name] = f.contribution * 100
+
+        score = max(0.0, min(100.0, sum(points.values())))
+
+        top = sorted(points.items(), key=lambda kv: kv[1], reverse=True)[:3]
+        by_name = {f.name: f for f in factors}
+        reason = "; ".join(
+            f"{name} {by_name[name].detail} ({pts:+.0f})"
+            for name, pts in top if pts > 0
+        ) or "no positive signal"
+
+        expired = by_name["closing_urgency"]
+        if expired.applicable and expired.value < 0:
+            reason = f"{expired.detail} ({points['closing_urgency']:+.0f}); {reason}"
+
+        return ScoreResult(
+            score=round(score, 1), reason=reason, factors=factors, points=points
+        )
+
+
+def apply_scores(jobs: list[Job], scorer: Scorer) -> None:
+    for job in jobs:
+        result = scorer.score(job)
+        job.score = result.score
+        job.score_reason = result.reason

@@ -1,0 +1,257 @@
+"""Deduplication, in three stages.
+
+Deliberately NOT a content hash. PLAN.md s7 proposed
+`id = hash(company + title + location)`, which makes the identity, the match
+rule and the join key for the user's hand-typed columns all the same thing.
+Improving normalisation then changes every hash, forks every row, and orphans
+every status and note -- with no migration path, because a hash is one-way.
+
+Instead: a surrogate `id`, normalised fields stored as real columns, and
+matching as a function over those columns that can be changed freely.
+
+Location is a compatibility CHECK, never part of the key. It is the least
+consistently formatted field across sources -- Adzuna gives
+['Australia', 'New South Wales', 'Sydney'], Seek gives 'Sydney CBD, Inner West
+& Eastern Suburbs', GradConnection often gives nothing. Keying on it produces
+three rows for one job, which defeats `all_sources`, the column that exists
+specifically to show cross-posting.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+
+from src.models import Job
+from src.normalise import locations_compatible, title_tokens
+
+
+@dataclass
+class DedupeStats:
+    incoming: int = 0
+    intra_run_exact: int = 0
+    intra_run_fuzzy: int = 0
+    exact_matches: int = 0
+    fuzzy_matches: int = 0
+    new: int = 0
+
+    @property
+    def intra_run_collapsed(self) -> int:
+        return self.intra_run_exact + self.intra_run_fuzzy
+
+
+@dataclass
+class DedupeResult:
+    to_insert: list[Job] = field(default_factory=list)
+    to_update: list[Job] = field(default_factory=list)
+    stats: DedupeStats = field(default_factory=DedupeStats)
+
+
+def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
+def titles_match(a: Job, b: Job, threshold: float) -> bool:
+    return jaccard(title_tokens(a.title_norm), title_tokens(b.title_norm)) >= threshold
+
+
+def is_same_job(a: Job, b: Job, threshold: float) -> bool:
+    """Company blocking + title token-set similarity + location compatibility."""
+    if a.source_id_set & b.source_id_set:
+        return True
+    if not a.company_norm or a.company_norm != b.company_norm:
+        return False
+    if not titles_match(a, b, threshold):
+        return False
+    return locations_compatible(a.location_bucket, b.location_bucket)
+
+
+def _absorb(target: Job, other: Job) -> None:
+    """Fold `other` into `target`, keeping the earliest identity and URL."""
+    target.source_ids = ",".join(sorted(target.source_id_set | other.source_id_set))
+    target.all_sources = ",".join(sorted(target.all_source_set | other.all_source_set))
+    if other.first_seen and (not target.first_seen or other.first_seen < target.first_seen):
+        target.first_seen = other.first_seen
+        target.source = other.source
+    if other.last_seen and (not target.last_seen or other.last_seen > target.last_seen):
+        target.last_seen = other.last_seen
+    if not target.url and other.url:
+        target.url = other.url
+    # Prefer whichever record actually carries a description.
+    if len(other.description) > len(target.description):
+        target.description = other.description
+        target.description_is_complete = other.description_is_complete
+    if target.closing_date is None and other.closing_date is not None:
+        target.closing_date = other.closing_date
+
+    # A STATED salary always beats an ESTIMATED one, whichever source arrived
+    # first. PLAN.md s5/s8.2: never rank a predicted figure as if the employer
+    # had published it. Adzuna predicts; an alert email quotes. Without this,
+    # merge order decides which number survives, and Adzuna is fetched first.
+    _absorb_salary(target, other)
+
+
+def _absorb_salary(target: Job, other: Job) -> None:
+    """One rule: an ESTIMATED figure never overwrites a STATED one.
+
+    Otherwise the newer value wins, so a same-source refresh still updates a
+    changed number.
+    """
+    if other.salary_min is None and other.salary_max is None:
+        return
+    target_has = target.salary_min is not None or target.salary_max is not None
+    if target_has and other.salary_is_estimated and not target.salary_is_estimated:
+        return
+    target.salary_min = other.salary_min
+    target.salary_max = other.salary_max
+    target.salary_is_estimated = other.salary_is_estimated
+
+
+def collapse_intra_run(jobs: list[Job], threshold: float) -> tuple[list[Job], DedupeStats]:
+    """Stage 0. One run fires several queries; the same job comes back on more
+    than one of them. Collapse before anything touches the database.
+    """
+    stats = DedupeStats(incoming=len(jobs))
+    by_source_id: dict[str, Job] = {}
+    kept: list[Job] = []
+
+    for job in jobs:
+        hit = next((by_source_id[s] for s in job.source_id_set if s in by_source_id), None)
+        if hit is not None:
+            _absorb(hit, job)
+            stats.intra_run_exact += 1
+            continue
+        kept.append(job)
+        for sid in job.source_id_set:
+            by_source_id[sid] = job
+
+    # Then a fuzzy pass over what survived -- matters once Phase 4 adds sources
+    # that post the same role under different native ids.
+    by_company: dict[str, list[Job]] = {}
+    survivors: list[Job] = []
+    for job in kept:
+        bucket = by_company.setdefault(job.company_norm, [])
+        hit = next((c for c in bucket if is_same_job(c, job, threshold)), None)
+        if hit is not None and job.company_norm:
+            _absorb(hit, job)
+            stats.intra_run_fuzzy += 1
+            continue
+        bucket.append(job)
+        survivors.append(job)
+
+    return survivors, stats
+
+
+def find_duplicate_pairs(
+    jobs: list[Job], threshold: float
+) -> list[tuple[Job, Job]]:
+    """Find rows already in the store that match each other.
+
+    Run after a NORM_VERSION migration: better normalisation can reveal that
+    two rows written under the old rules were always the same job. Returns
+    (keep, drop) pairs with the older row kept, so identity -- and the user's
+    hand-typed columns attached to it -- flows to the survivor.
+    """
+    def sort_key(job: Job):
+        return (job.first_seen or date.max, job.id)
+
+    by_company: dict[str, list[Job]] = {}
+    pairs: list[tuple[Job, Job]] = []
+    for job in sorted(jobs, key=sort_key):
+        if not job.company_norm:
+            continue
+        bucket = by_company.setdefault(job.company_norm, [])
+        keep = next((c for c in bucket if is_same_job(c, job, threshold)), None)
+        if keep is not None:
+            pairs.append((keep, job))
+        else:
+            bucket.append(job)
+    return pairs
+
+
+def reconcile(
+    incoming: list[Job],
+    existing: list[Job],
+    *,
+    threshold: float = 0.85,
+) -> DedupeResult:
+    """Stages 0-2. Returns rows to insert and rows to update in place."""
+    survivors, stats = collapse_intra_run(incoming, threshold)
+
+    source_index: dict[str, Job] = {}
+    company_index: dict[str, list[Job]] = {}
+    for job in existing:
+        for sid in job.source_id_set:
+            source_index[sid] = job
+        if job.company_norm:
+            company_index.setdefault(job.company_norm, []).append(job)
+
+    result = DedupeResult(stats=stats)
+    claimed: dict[str, Job] = {}
+
+    for job in survivors:
+        # Stage 1 -- exact, by native source id.
+        match = next((source_index[s] for s in job.source_id_set if s in source_index), None)
+        matched_exactly = match is not None
+
+        # Stage 2 -- fuzzy, cross-source.
+        if match is None and job.company_norm:
+            match = next(
+                (c for c in company_index.get(job.company_norm, [])
+                 if is_same_job(c, job, threshold)),
+                None,
+            )
+
+        if match is None:
+            result.to_insert.append(job)
+            stats.new += 1
+            # Make it visible to later jobs in this same batch.
+            for sid in job.source_id_set:
+                source_index[sid] = job
+            if job.company_norm:
+                company_index.setdefault(job.company_norm, []).append(job)
+            continue
+
+        if matched_exactly:
+            stats.exact_matches += 1
+        else:
+            stats.fuzzy_matches += 1
+
+        target = claimed.get(match.id, match)
+        merged = _merge_onto_existing(target, job)
+        claimed[match.id] = merged
+        for sid in merged.source_id_set:
+            source_index[sid] = merged
+
+    result.to_update = list(claimed.values())
+    return result
+
+
+def _merge_onto_existing(existing: Job, fresh: Job) -> Job:
+    """Refresh computed fields from `fresh` while keeping the stored identity.
+
+    Note what is NOT copied: status, applied_date and notes stay as they are on
+    the stored record. store.update_computed() also excludes them from its SQL
+    allowlist, so this is belt and braces.
+    """
+    existing.title = fresh.title or existing.title
+    existing.company = fresh.company or existing.company
+    existing.location = fresh.location or existing.location
+    existing.company_norm = fresh.company_norm or existing.company_norm
+    existing.title_norm = fresh.title_norm or existing.title_norm
+    existing.location_city = fresh.location_city or existing.location_city
+    existing.location_state = fresh.location_state or existing.location_state
+    if fresh.location_bucket != "unknown":
+        existing.location_bucket = fresh.location_bucket
+    existing.norm_version = fresh.norm_version
+    # Salary goes through the same stated-beats-estimated rule as _absorb();
+    # a stored figure quoted from an alert email must survive an Adzuna
+    # re-fetch that only has a prediction.
+    _absorb_salary(existing, fresh)
+    if fresh.posted_date:
+        existing.posted_date = fresh.posted_date
+
+    _absorb(existing, fresh)
+    return existing

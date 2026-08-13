@@ -1,0 +1,173 @@
+from datetime import date
+
+import pytest
+
+from src.config import load_config
+from src.models import Job
+from src.score import Scorer
+
+TODAY = date(2026, 8, 11)
+
+
+@pytest.fixture(scope="module")
+def scorer():
+    return Scorer(load_config(), today=TODAY)
+
+
+def mk(**kw) -> Job:
+    base = dict(
+        title="Engineering Intern",
+        company="Arup",
+        company_norm="arup",
+        description="Mechatronics internship supporting CAD and prototyping work.",
+        location_bucket="sydney_metro",
+        source="adzuna",
+        eligibility_verdict="open",
+        eligibility_confidence="high",
+    )
+    base.update(kw)
+    return Job(**base)
+
+
+def test_missing_closing_date_is_dropped_not_scored_zero(scorer):
+    """The Adzuna case: no closing date on any row."""
+    result = scorer.score(mk(closing_date=None))
+    urgency = next(f for f in result.factors if f.name == "closing_urgency")
+    assert urgency.applicable is False
+    assert urgency.contribution == 0.0
+    assert result.points["closing_urgency"] == 0.0
+
+
+def test_a_row_without_a_closing_date_is_not_penalised(scorer):
+    """A job with no closing date must score exactly the same as an identical
+    job whose deadline is merely far away. Otherwise every Adzuna row carries a
+    permanent handicap against every GradConnection row in Phase 4.
+    """
+    no_date = scorer.score(mk(closing_date=None)).score
+    far_off = scorer.score(mk(closing_date=date(2027, 6, 1))).score
+    assert no_date == far_off
+
+
+def test_volunteering_information_never_costs_rank(scorer):
+    """A listing that states a salary must not fall below an identical listing
+    that stated nothing -- the failure mode of naive renormalisation.
+    """
+    silent = scorer.score(mk()).score
+    modest = scorer.score(mk(salary_min=45000, salary_max=45000,
+                             salary_is_estimated=False)).score
+    assert modest >= silent
+
+
+def test_an_expired_listing_sinks_but_is_not_deleted(scorer):
+    """PLAN.md s8.2: a great role whose deadline passed is worth zero."""
+    open_role = scorer.score(mk(closing_date=date(2026, 8, 20)))
+    closed = scorer.score(mk(closing_date=date(2026, 7, 1)))
+    assert closed.score < open_role.score
+    assert "CLOSED" in closed.reason
+
+
+def test_urgent_deadline_dominates(scorer):
+    soon = scorer.score(mk(closing_date=date(2026, 8, 14))).score
+    later = scorer.score(mk(closing_date=date(2026, 9, 30))).score
+    assert soon > later
+
+
+def test_eligibility_is_the_dominant_factor(scorer):
+    ranked = [
+        (v, scorer.score(mk(eligibility_verdict=v)).score)
+        for v in ["open", "soft_penultimate", "unknown", "final_year",
+                  "penultimate_only", "graduates_only"]
+    ]
+    scores = [s for _, s in ranked]
+    assert scores == sorted(scores, reverse=True), ranked
+    assert scores[0] - scores[-1] > 40, "eligibility should dominate the spread"
+
+
+def test_estimated_salary_contributes_nothing(scorer):
+    """PLAN.md s5: never rank an estimate as if it were stated."""
+    estimated = scorer.score(mk(salary_min=90000, salary_max=90000,
+                                salary_is_estimated=True))
+    factor = next(f for f in estimated.factors if f.name == "salary")
+    assert factor.applicable is False
+    assert "estimate" in factor.detail
+
+    stated = scorer.score(mk(salary_min=90000, salary_max=90000,
+                             salary_is_estimated=False))
+    assert next(f for f in stated.factors if f.name == "salary").applicable is True
+    assert stated.score > estimated.score
+
+
+def test_unpaid_role_is_not_filtered_out(scorer):
+    """PLAN.md s12: unpaid internships are acceptable, so salary is a
+    tiebreaker and never a gate.
+    """
+    unpaid = scorer.score(mk(salary_min=None, salary_max=None))
+    assert unpaid.score > 50
+
+
+def test_location_preference_without_zeroing_interstate(scorer):
+    sydney = scorer.score(mk(location_bucket="sydney_metro")).score
+    regional = scorer.score(mk(location_bucket="nsw_regional")).score
+    interstate = scorer.score(mk(location_bucket="other_state")).score
+    assert sydney > regional > interstate
+    assert interstate > 40, "relocation is acceptable, so interstate must not sink to nothing"
+
+
+def test_watchlist_employer_gets_a_boost(scorer):
+    on = scorer.score(mk(company_norm="cochlear")).score
+    off = scorer.score(mk(company_norm="some random shop")).score
+    assert on > off
+
+
+@pytest.mark.parametrize(
+    "company_norm,expected",
+    [
+        ("cochlear", True),
+        ("bae systems", True),
+        ("transport for nsw", True),
+        ("arup", True),
+        ("boeing defence", True),
+        ("random fabrication", False),
+        ("", False),
+    ],
+)
+def test_watchlist_matching(scorer, company_norm, expected):
+    assert scorer.is_watchlisted(company_norm) is expected
+
+
+def test_negative_keywords_pull_the_score_down(scorer):
+    junior = scorer.score(mk(title="Junior Mechanical Engineer")).score
+    senior = scorer.score(mk(title="Senior Principal Mechanical Engineer")).score
+    assert junior > senior
+
+
+def test_role_type_keywords_outrank_discipline_keywords(scorer):
+    """For a first year, 'intern' matters more than 'mechanical'."""
+    role = scorer.score(mk(title="Engineering Intern", description="general duties"))
+    disc = scorer.score(mk(title="Mechanical Design", description="general duties"))
+    role_kw = next(f for f in role.factors if f.name == "keyword_fit")
+    disc_kw = next(f for f in disc.factors if f.name == "keyword_fit")
+    assert role_kw.value > disc_kw.value
+
+
+def test_score_reason_is_populated_and_auditable(scorer):
+    result = scorer.score(mk())
+    assert result.reason
+    assert "eligibility" in result.reason
+    assert result.reason.count(";") <= 2, "keep it to three factors"
+
+
+def test_score_is_bounded(scorer):
+    best = scorer.score(mk(
+        eligibility_verdict="open", location_bucket="sydney_metro",
+        company_norm="cochlear", closing_date=date(2026, 8, 12),
+        salary_min=120000, salary_is_estimated=False,
+        title="Mechatronics Engineering Intern",
+        description="robotics automation CAD solidworks matlab prototyping",
+    ))
+    worst = scorer.score(mk(
+        eligibility_verdict="graduates_only", location_bucket="other_state",
+        company_norm="nobody", title="Senior Principal Engineer",
+        description="10 years experience chartered",
+    ))
+    assert 0.0 <= worst.score <= best.score <= 100.0

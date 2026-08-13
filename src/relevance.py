@@ -1,0 +1,147 @@
+"""Is this role in his field?
+
+The third gate, and the last one. There are three independent ways a listing
+can be wrong for this reader, and each gate alone lets the others through:
+
+    eligibility   what YEAR does it want?          src/eligibility.py
+    role level    is it a STUDENT role at all?     src/rolelevel.py
+    relevance     is it ENGINEERING?               here
+
+With the first two in place the sheet still carried "Chef de Cuisine",
+"Casual Research Assistant" at a medical institute, and a JPMorgan finance
+traineeship -- all genuinely student-level roles, none of them mechatronics.
+41% of surfaced listings were off-discipline.
+
+The obvious implementation, "require a discipline keyword", drops real work.
+`Internship (Grid Solutions)` at Siemens Energy contains no discipline word
+at all: the field is implied by the employer. Hence two escape hatches:
+
+  * a listing at a watchlist employer (PLAN.md s6 -- Cochlear, Siemens, ABB,
+    Thales…) is relevant by definition. That list exists precisely because
+    those companies do the work he wants.
+  * only an explicit OFF-topic signal rejects. Silence is `unclear`, which is
+    filed rather than surfaced, but is a separate verdict in the sheet so the
+    cost of the gate stays visible instead of vanishing.
+
+Nothing is deleted, as everywhere else in this pipeline. `relevance` is a
+sheet column; widen `relevance.include` in config.yaml and the next run
+re-classifies.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+RELEVANT = "relevant"
+WATCHLIST = "watchlist"
+OFF_TOPIC = "off_topic"
+UNCLEAR = "unclear"
+
+LEVELS = (RELEVANT, WATCHLIST, OFF_TOPIC, UNCLEAR)
+
+#: Surfaced to the reader. `unclear` is filed: he asked for precision, and a
+#: listing that names neither his field nor a known employer usually is not.
+SURFACED_RELEVANCE = (RELEVANT, WATCHLIST)
+
+#: Beyond config's keywords.discipline: the physical-work vocabulary of the
+#: informal market (PLAN.md s2.2), which rarely says "mechatronics".
+_EXTRA_INCLUDE = (
+    r"workshop", r"\blab\b", r"laborator", r"fabricat", r"machin(?:ing|ist)",
+    r"assembly", r"\bdraft", r"\bdrawing", r"technical officer", r"\bmaker\b",
+    r"\bengineer", r"\bengineering\b", r"\bstem\b", r"\bmechanic",
+    r"electr(?:ical|onic)", r"\bhardware\b", r"instrument", r"\bmaintenance\b",
+    r"\bdesign\b", r"\bmanufactur",
+)
+
+#: Explicitly NOT his field. Matched against the title first, because a
+#: description can mention "our engineering team" on a hospitality ad.
+_DEFAULT_EXCLUDE = (
+    r"\bchef\b", r"\bcuisine\b", r"barista", r"waiter", r"waitress",
+    r"hospitality", r"\bkitchen\b", r"\bretail\b", r"\bsales\b", r"cashier",
+    r"\bnurs(?:e|ing)\b", r"\bmidwif", r"\bdental\b", r"pharmac",
+    r"physiothera", r"\bclinical\b", r"oncolog", r"\bmedicine\b",
+    r"\bteacher\b", r"teaching", r"\btutor\b", r"childcare", r"\bnanny\b",
+    r"\baccount(?:ant|ing)\b", r"\baudit", r"\btax\b", r"\bbanking\b",
+    r"\bfinance\b", r"\bfinancial\b", r"\binvestment\b", r"\bactuar",
+    r"\blaw\b", r"\blegal\b", r"paralegal", r"\bsolicitor\b",
+    # NOT a bare \bhr\b: it matches "8 hr shifts" and killed a real
+    # traineeship when descriptions were still being scanned for rejections.
+    r"\bmarketing\b", r"human resources", r"recruit",
+    r"\bjournalis", r"\bfashion\b", r"\bbeauty\b", r"\bfitness\b",
+    r"social work", r"\bpsycholog", r"\bveterinar", r"agricultur",
+    r"\bhotel\b", r"\btravel\b", r"\bevent", r"\bcustomer service\b",
+)
+
+
+@dataclass
+class RelevanceResult:
+    level: str = UNCLEAR
+    evidence: str = ""
+
+
+class RelevanceClassifier:
+    def __init__(self, config=None):
+        include_terms: list[str] = []
+        exclude_terms = list(_DEFAULT_EXCLUDE)
+        watchlist: list[str] = []
+
+        if config is not None:
+            for group in ("discipline", "domain_bonus"):
+                for term in config.get(f"keywords.{group}", []) or []:
+                    include_terms.append(re.escape(str(term)))
+            for tier in (config.get("watchlist", {}) or {}).values():
+                watchlist.extend(str(c).lower() for c in tier or [])
+            extra = config.get("relevance.include", None)
+            if extra:
+                include_terms.extend(str(p) for p in extra)
+            override = config.get("relevance.exclude", None)
+            if override:
+                exclude_terms = [str(p) for p in override]
+
+        include_terms.extend(_EXTRA_INCLUDE)
+        self.include = [re.compile(p, re.IGNORECASE) for p in include_terms]
+        self.exclude = [re.compile(p, re.IGNORECASE) for p in exclude_terms]
+        self.watchlist = watchlist
+
+    def _match(self, patterns, text: str) -> str | None:
+        for pattern in patterns:
+            found = pattern.search(text)
+            if found:
+                return found.group(0)
+        return None
+
+    def classify(self, title: str, description: str = "",
+                 company_norm: str = "") -> RelevanceResult:
+        title = title or ""
+
+        # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
+        # list is the answer to "who does the work I want".
+        if company_norm and any(w and w in company_norm for w in self.watchlist):
+            return RelevanceResult(WATCHLIST, f"watchlist employer: {company_norm}")
+
+        # Discipline in the TITLE beats an off-topic word elsewhere:
+        # "Mechanical Engineering Intern, Medical Devices" is relevant.
+        hit = self._match(self.include, title)
+        if hit:
+            return RelevanceResult(RELEVANT, f'title: "{hit}"')
+
+        off = self._match(self.exclude, title)
+        if off:
+            return RelevanceResult(OFF_TOPIC, f'title: "{off}"')
+
+        hit = self._match(self.include, description or "")
+        if hit:
+            return RelevanceResult(RELEVANT, f'description: "{hit}"')
+
+        # Deliberately no off-topic pass over the description. Positive
+        # evidence may come from anywhere; REJECTION has to come from the
+        # title. Scanning descriptions for negatives rejected a real
+        # traineeship on the word "financial" appearing in boilerplate, and
+        # an unmatched listing lands in `unclear` anyway -- which is filed
+        # too, but honestly labelled rather than confidently wrong.
+        return RelevanceResult(UNCLEAR, "names neither his field nor a known employer")
+
+
+def classify_job(job, classifier: RelevanceClassifier) -> RelevanceResult:
+    return classifier.classify(job.title, job.description, job.company_norm)

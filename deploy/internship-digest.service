@@ -1,0 +1,17 @@
+[Unit]
+Description=internship-bot: weekly digest email
+Documentation=file://%h/projects/internship-bot/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/internship-bot
+ExecStart=%h/projects/internship-bot/venv/bin/python run_digest.py
+
+TimeoutStartSec=10min
+Restart=no
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=internship-digest

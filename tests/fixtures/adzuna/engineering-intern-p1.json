@@ -1,0 +1,228 @@
+{
+ "count": 10,
+ "results": [
+  {
+   "id": "4900001",
+   "title": "Engineering Intern - Mechatronics",
+   "company": {
+    "display_name": "Cochlear Limited"
+   },
+   "location": {
+    "display_name": "Macquarie Park, Sydney",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney",
+     "Macquarie Park"
+    ]
+   },
+   "description": "Join our implant engineering team as an intern. You will support CAD modelling, test rig assembly and prototyping. Students at all year levels are encouraged to apply\u2026",
+   "created": "2026-08-07T09:12:33Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900001",
+   "salary_min": 55000,
+   "salary_max": 65000,
+   "salary_is_predicted": "1",
+   "category": {
+    "label": "Engineering Jobs",
+    "tag": "engineering-jobs"
+   }
+  },
+  {
+   "id": "4900002",
+   "title": "Vacation Program - Engineering (2027)",
+   "company": {
+    "display_name": "Arup Australia Pty Ltd"
+   },
+   "location": {
+    "display_name": "Sydney",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney"
+    ]
+   },
+   "description": "Our vacation program is primarily aimed at penultimate year students. However we welcome applications from all students currently studying a relevant degree\u2026",
+   "created": "2026-08-06T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900002",
+   "salary_min": null,
+   "salary_max": null,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900003",
+   "title": "Graduate Engineer - Mechanical",
+   "company": {
+    "display_name": "Aurecon"
+   },
+   "location": {
+    "display_name": "Melbourne",
+    "area": [
+     "Australia",
+     "Victoria",
+     "Melbourne"
+    ]
+   },
+   "description": "Applications open for our 2027 graduate program. You must have completed your degree by February 2027\u2026",
+   "created": "2026-08-05T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900003",
+   "salary_min": 78000,
+   "salary_max": 82000,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900004",
+   "title": "Junior CAD Drafter (Casual)",
+   "company": {
+    "display_name": "Precision Fabrication Services Pty Ltd"
+   },
+   "location": {
+    "display_name": "Silverwater NSW",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney",
+     "Silverwater"
+    ]
+   },
+   "description": "Small fabrication shop seeking a junior drafter for casual CAD work around study commitments. SolidWorks or AutoCAD\u2026",
+   "created": "2026-08-09T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900004",
+   "salary_min": 32,
+   "salary_max": 38,
+   "salary_is_predicted": "1"
+  },
+  {
+   "id": "4900005",
+   "title": "Senior Principal Mechanical Engineer",
+   "company": {
+    "display_name": "GHD"
+   },
+   "location": {
+    "display_name": "Brisbane",
+    "area": [
+     "Australia",
+     "Queensland",
+     "Brisbane"
+    ]
+   },
+   "description": "We are seeking an experienced chartered engineer with 10+ years in water infrastructure\u2026",
+   "created": "2026-08-04T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900005",
+   "salary_min": 160000,
+   "salary_max": 190000,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900006",
+   "title": "Undergraduate Engineer - Robotics",
+   "company": {
+    "display_name": "Thales Australia"
+   },
+   "location": {
+    "display_name": "Sydney",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney"
+    ]
+   },
+   "description": "An exciting opportunity has become available for a motivated student to join our automation team in a market leading\u2026",
+   "created": "2026-08-08T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900006",
+   "salary_min": null,
+   "salary_max": null,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900007",
+   "title": "Workshop Assistant - Prototyping Lab",
+   "company": {
+    "display_name": "Nimbus Robotics"
+   },
+   "location": {
+    "display_name": "Alexandria, Sydney",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney",
+     "Alexandria"
+    ]
+   },
+   "description": "Two days a week helping with 3D printing, machining and assembly of robot prototypes. No prior experience required\u2026",
+   "created": "2026-08-10T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900007",
+   "salary_min": null,
+   "salary_max": null,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900008",
+   "title": "Vacation Student - Mechanical Engineering",
+   "company": {
+    "display_name": "Sydney Water"
+   },
+   "location": {
+    "display_name": "Parramatta",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney",
+     "Parramatta"
+    ]
+   },
+   "description": "Applicants must be in their penultimate year of study and have completed 144 credit points at the time of application\u2026",
+   "created": "2026-08-03T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900008",
+   "salary_min": null,
+   "salary_max": null,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900009",
+   "title": "Engineering Internship - Summer 2026/27",
+   "company": {
+    "display_name": "Bosch Australia"
+   },
+   "location": {
+    "display_name": "Clayton",
+    "area": [
+     "Australia",
+     "Victoria",
+     "Melbourne",
+     "Clayton"
+    ]
+   },
+   "description": "Applications are not restricted to penultimate year students. We welcome anyone enrolled in an engineering degree\u2026",
+   "created": "2026-08-09T00:00:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900009",
+   "salary_min": null,
+   "salary_max": null,
+   "salary_is_predicted": "0"
+  },
+  {
+   "id": "4900020",
+   "title": "Acoustics Engineering Summer Internship",
+   "company": {
+    "display_name": "AECOM Australia Pty Ltd"
+   },
+   "location": {
+    "display_name": "Sydney CBD, Sydney",
+    "area": [
+     "Australia",
+     "New South Wales",
+     "Sydney"
+    ]
+   },
+   "description": "Summer internship with our acoustics team. Support measurement, modelling and reporting on building and transport projects\u2026",
+   "created": "2026-08-06T22:05:00Z",
+   "redirect_url": "https://www.adzuna.com.au/land/ad/4900020",
+   "salary_min": 58000,
+   "salary_max": 72000,
+   "salary_is_predicted": "1",
+   "category": {
+    "label": "Engineering Jobs",
+    "tag": "engineering-jobs"
+   }
+  }
+ ]
+}

@@ -1,0 +1,155 @@
+"""Role-level classification.
+
+Cases are real titles from the live store, including the ones that prompted
+this classifier to exist.
+"""
+
+import pytest
+
+from src.rolelevel import RoleLevelClassifier
+
+CLASSIFIER = RoleLevelClassifier()
+
+
+def level(title: str, description: str = "") -> str:
+    return CLASSIFIER.classify(title, description).level
+
+
+class TestStudentRoles:
+    @pytest.mark.parametrize("title", [
+        "Engineering Intern - Mechatronics",
+        "2026 Engineering Summer Internship Program",
+        "Vacation Program - Engineering (2027)",
+        "2026/27 Student Engineer - Transit",
+        "Undergraduate Engineer - Robotics",
+        "Robotics Cadetship",
+        "Cadet Civil Technical Officer",
+        "Engineering Apprentices",
+        "Apprenticeships - 2027 Intake!",
+        "Work Experience Placement",
+        "Mechanical Engineering Internships",
+        "Summer Internship - Acoustics Engineering",
+        "Trainee Engineering Technician",
+    ])
+    def test_recognised(self, title):
+        assert level(title) == "student"
+
+    def test_a_professional_noun_does_not_beat_a_cadetship(self):
+        """'Cadet Civil Technical Officer' is a cadetship that happens to
+        contain 'officer'. Student is checked first, on purpose."""
+        assert level("Cadet Civil Technical Officer") == "student"
+
+
+class TestEntryRoles:
+    @pytest.mark.parametrize("title", [
+        "Junior CAD Drafter (Casual)",
+        "Workshop Assistant - Prototyping Lab",
+        "Lab Assistant",
+        "Entry-Level Design Drafter",
+        "Work Ready Virtual Experience Program",
+    ])
+    def test_recognised(self, title):
+        """PLAN.md s2.2's informal market: small shops hire first-years as
+        casual CAD and workshop help and never say 'internship'."""
+        assert level(title) in ("entry", "student")
+
+
+class TestTheRolesThatPromptedThis:
+    @pytest.mark.parametrize("title", [
+        "Senior Anthropologist",
+        "Senior Principal Mechanical Engineer",
+        "Lead Automation Engineer",
+        "Engineering Manager",
+        "Principal Consultant - Robotics",
+        "Maintenance Fitter",
+        "Aircon HVAC Electrician",
+        "Calibration & Workshop Technician",
+        "Head of Engineering",
+        "Automation Specialist",
+    ])
+    def test_professional_roles_are_identified(self, title):
+        assert level(title) == "professional"
+
+    @pytest.mark.parametrize("title", [
+        "Electrical Engineer",
+        "Software Engineer",
+        "Geotechnical Engineer",
+        "Systems Test Engineer",
+        "Hardware Engineer",
+    ])
+    def test_bare_professional_titles_fall_to_unclear_not_student(self, title):
+        """These carry no seniority marker at all, which is exactly why they
+        slipped through. For a first year, absence of a student signal is
+        itself the answer -- an employer advertising student work says so."""
+        assert level(title) == "unclear"
+
+    def test_graduate_roles_are_separated(self):
+        assert level("Graduate Engineer - Mechanical") == "graduate"
+        assert level("Graduate Electrical Engineer – Earthing & Bonding") == "graduate"
+
+
+class TestDescriptionFallback:
+    def test_an_internship_hidden_in_the_body_is_rescued(self):
+        result = CLASSIFIER.classify(
+            "Mechanical Engineering - Summer 2027",
+            "A 12 week internship based in our Sydney office.",
+        )
+        assert result.level == "student"
+        assert result.from_title is False
+
+    def test_the_body_cannot_promote_a_senior_role(self):
+        """'Senior Engineer' whose text mentions 'our graduate program' is
+        still a senior role."""
+        assert level(
+            "Senior Mechanical Engineer",
+            "See also our graduate program and student internships.",
+        ) == "professional"
+
+    def test_the_body_is_not_consulted_when_the_title_answers(self):
+        assert CLASSIFIER.classify(
+            "Engineering Intern", "Senior candidates also welcome"
+        ).from_title is True
+
+
+class TestEvidence:
+    def test_every_verdict_carries_its_reason(self):
+        for title in ("Engineering Intern", "Senior Engineer", "Software Engineer"):
+            assert CLASSIFIER.classify(title).evidence
+
+    def test_evidence_names_the_matched_phrase(self):
+        assert "intern" in CLASSIFIER.classify("Engineering Intern").evidence.lower()
+
+
+class TestConfigurable:
+    def test_patterns_can_be_overridden_without_touching_code(self):
+        from src.config import Config
+        config = Config({"role_level": {"patterns": {"student": [r"\bwidget\b"]}}})
+        classifier = RoleLevelClassifier(config)
+        assert classifier.classify("Widget Handler").level == "student"
+        # Untouched levels keep their defaults.
+        assert classifier.classify("Senior Engineer").level == "professional"
+
+
+class TestOrderingIsLoadBearing:
+    """student → professional → entry. The entry signals are the weak ones."""
+
+    def test_a_senior_part_time_role_is_still_senior(self):
+        """Checking entry first would read 'part-time' and call this junior."""
+        assert level("Senior Mechanical Engineer (Part-Time)") == "professional"
+
+    def test_an_assistant_manager_is_not_an_entry_role(self):
+        assert level("Assistant Engineering Manager") == "professional"
+
+    def test_a_part_time_lab_role_is_entry(self):
+        """PLAN.md s2.2: this is the shape of work a first year actually
+        gets, and it says neither intern nor junior."""
+        assert level("Lab Operations Associate (Part-Time)") == "entry"
+
+    def test_a_student_signal_still_beats_a_professional_noun(self):
+        assert level("Cadet Civil Technical Officer") == "student"
+        assert level("Trainee Engineering Technician") == "student"
+
+    def test_a_graduate_program_is_not_promoted_to_entry(self):
+        """Eligibility files these as graduates_only for the 2028 calendar;
+        role level must not contradict that by calling them entry."""
+        assert level("Graduate Engineering Program 2027") == "graduate"

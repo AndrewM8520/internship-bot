@@ -1,0 +1,491 @@
+"""SQLite store. The source of truth from day one.
+
+The Google Sheet in Phase 3 becomes a projection synced from this, not the
+store itself. That inversion is what makes PLAN.md s7's "must never clobber"
+rule structural instead of a matter of discipline:
+
+  * `id` is a surrogate uuid assigned on first sight, never a content hash.
+  * USER_COLUMNS are excluded from the update allowlist, so no code path in
+    the pipeline can write them even by accident.
+  * migrate_norms() re-normalises rows in place with `id` preserved, giving
+    normalisation changes a migration path a hash could never have.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from dataclasses import fields
+from datetime import date
+from pathlib import Path
+from typing import Iterable
+
+from src.config import DB_PATH
+from src.models import Job
+
+#: Hand-typed by the user. The pipeline never writes these.
+USER_COLUMNS = frozenset({"status", "applied_date", "notes"})
+
+#: PLAN.md s7. Enforced on the way in from the sheet, where a human can type
+#: anything at all into the cell.
+VALID_STATUSES = frozenset({
+    "new", "shortlisted", "applied", "interviewing", "rejected", "not_interested",
+})
+
+#: Set once, on insert, then never overwritten.
+IMMUTABLE_COLUMNS = frozenset({"id", "first_seen", "source"})
+
+ALL_COLUMNS = tuple(f.name for f in fields(Job))
+
+#: The allowlist every update goes through.
+COMPUTED_COLUMNS = tuple(
+    c for c in ALL_COLUMNS if c not in USER_COLUMNS and c not in IMMUTABLE_COLUMNS
+)
+
+_DATE_COLUMNS = ("posted_date", "closing_date", "first_seen", "last_seen", "applied_date")
+_BOOL_COLUMNS = ("citizenship_required", "salary_is_estimated", "description_is_complete")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id                      TEXT PRIMARY KEY,
+    source_ids              TEXT NOT NULL DEFAULT '',
+    title                   TEXT NOT NULL DEFAULT '',
+    company                 TEXT NOT NULL DEFAULT '',
+    location                TEXT NOT NULL DEFAULT '',
+    url                     TEXT NOT NULL DEFAULT '',
+    source                  TEXT NOT NULL DEFAULT '',
+    all_sources             TEXT NOT NULL DEFAULT '',
+    description             TEXT NOT NULL DEFAULT '',
+    company_norm            TEXT NOT NULL DEFAULT '',
+    title_norm              TEXT NOT NULL DEFAULT '',
+    location_city           TEXT NOT NULL DEFAULT '',
+    location_state          TEXT NOT NULL DEFAULT '',
+    location_bucket         TEXT NOT NULL DEFAULT 'unknown',
+    norm_version            INTEGER NOT NULL DEFAULT 0,
+    eligibility_verdict     TEXT NOT NULL DEFAULT 'unknown',
+    eligibility_confidence  TEXT NOT NULL DEFAULT 'low',
+    eligibility_evidence    TEXT NOT NULL DEFAULT '',
+    description_is_complete INTEGER NOT NULL DEFAULT 0,
+    role_level              TEXT NOT NULL DEFAULT 'unclear',
+    role_level_evidence     TEXT NOT NULL DEFAULT '',
+    relevance               TEXT NOT NULL DEFAULT 'unclear',
+    relevance_evidence      TEXT NOT NULL DEFAULT '',
+    citizenship_required    INTEGER NOT NULL DEFAULT 0,
+    salary_min              REAL,
+    salary_max              REAL,
+    salary_is_estimated     INTEGER NOT NULL DEFAULT 0,
+    posted_date             TEXT,
+    closing_date            TEXT,
+    first_seen              TEXT,
+    last_seen               TEXT,
+    score                   REAL NOT NULL DEFAULT 0,
+    score_reason            TEXT NOT NULL DEFAULT '',
+    -- user-owned below this line --
+    status                  TEXT NOT NULL DEFAULT 'new',
+    applied_date            TEXT,
+    notes                   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_company_norm ON jobs(company_norm);
+CREATE INDEX IF NOT EXISTS idx_jobs_source_ids   ON jobs(source_ids);
+CREATE INDEX IF NOT EXISTS idx_jobs_score        ON jobs(score DESC);
+
+-- Per-folder IMAP watermark, so a re-run does not re-download the mailbox.
+-- uidvalidity is stored alongside last_uid because a UID is only meaningful
+-- within one UIDVALIDITY generation; when the server renumbers, the watermark
+-- must be discarded rather than trusted (see src/ingest/gmail.py).
+CREATE TABLE IF NOT EXISTS mail_state (
+    folder       TEXT PRIMARY KEY,
+    uidvalidity  INTEGER NOT NULL,
+    last_uid     INTEGER NOT NULL,
+    last_run     TEXT
+);
+
+-- What has already been sent. Both tables exist to answer one question --
+-- "is this new to the READER?" -- which is not the same as "is this new to
+-- the store". An urgent alert that re-fires every two days until the
+-- deadline passes trains you to ignore it, which costs more than missing it.
+CREATE TABLE IF NOT EXISTS digest_state (
+    name      TEXT PRIMARY KEY,
+    last_run  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alerts_sent (
+    job_id   TEXT NOT NULL,
+    kind     TEXT NOT NULL,
+    sent_at  TEXT NOT NULL,
+    PRIMARY KEY (job_id, kind)
+);
+"""
+
+
+def _to_date(value) -> date | None:
+    if not value:
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def row_to_job(row: sqlite3.Row) -> Job:
+    kwargs = {}
+    for column in ALL_COLUMNS:
+        value = row[column]
+        if column in _DATE_COLUMNS:
+            value = _to_date(value)
+        elif column in _BOOL_COLUMNS:
+            value = bool(value)
+        kwargs[column] = value
+    return Job(**kwargs)
+
+
+class Store:
+    def __init__(self, path: Path | str = DB_PATH):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        self._add_missing_columns()
+        self.conn.commit()
+
+    #: Column type/default by name, for tables that already exist. CREATE
+    #: TABLE IF NOT EXISTS is a no-op on a populated database, so a new field
+    #: on Job would otherwise raise "no such column" against every store
+    #: written before it -- and dropping the table to fix that would discard
+    #: the user's hand-typed status and notes, which is the one thing this
+    #: whole design exists to prevent.
+    _COLUMN_SQL = {
+        "role_level": "TEXT NOT NULL DEFAULT 'unclear'",
+        "role_level_evidence": "TEXT NOT NULL DEFAULT ''",
+        "relevance": "TEXT NOT NULL DEFAULT 'unclear'",
+        "relevance_evidence": "TEXT NOT NULL DEFAULT ''",
+    }
+
+    def _add_missing_columns(self) -> list[str]:
+        existing = {
+            row["name"] for row in self.conn.execute("PRAGMA table_info(jobs)")
+        }
+        added = []
+        for column in ALL_COLUMNS:
+            if column in existing:
+                continue
+            definition = self._COLUMN_SQL.get(column)
+            if definition is None:
+                raise RuntimeError(
+                    f"Job has a column {column!r} with no migration defined; "
+                    f"add it to Store._COLUMN_SQL"
+                )
+            self.conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {definition}")
+            added.append(column)
+        return added
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, *_exc) -> None:
+        self.conn.commit()
+        self.close()
+
+    # -- reads ---------------------------------------------------------------
+
+    def all_jobs(self) -> list[Job]:
+        cur = self.conn.execute("SELECT * FROM jobs")
+        return [row_to_job(r) for r in cur.fetchall()]
+
+    def get(self, job_id: str) -> Job | None:
+        cur = self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,))
+        row = cur.fetchone()
+        return row_to_job(row) if row else None
+
+    def count(self) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+
+    # -- writes --------------------------------------------------------------
+
+    def insert(self, job: Job) -> None:
+        row = job.to_row()
+        cols = ", ".join(ALL_COLUMNS)
+        marks = ", ".join("?" for _ in ALL_COLUMNS)
+        self.conn.execute(
+            f"INSERT INTO jobs ({cols}) VALUES ({marks})",
+            [row[c] for c in ALL_COLUMNS],
+        )
+
+    def update_computed(self, job: Job) -> None:
+        """Update only COMPUTED_COLUMNS.
+
+        status / applied_date / notes are not in the allowlist, so a re-run
+        physically cannot clobber them.
+        """
+        row = job.to_row()
+        assignments = ", ".join(f"{c} = ?" for c in COMPUTED_COLUMNS)
+        self.conn.execute(
+            f"UPDATE jobs SET {assignments} WHERE id = ?",
+            [row[c] for c in COMPUTED_COLUMNS] + [job.id],
+        )
+
+    def upsert_many(self, jobs: Iterable[Job], existing_ids: set[str]) -> tuple[int, int]:
+        inserted = updated = 0
+        for job in jobs:
+            if job.id in existing_ids:
+                self.update_computed(job)
+                updated += 1
+            else:
+                self.insert(job)
+                inserted += 1
+        self.conn.commit()
+        return inserted, updated
+
+    def delete(self, job_id: str) -> None:
+        self.conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
+
+    def set_user_columns(
+        self, job_id: str, *, status=None, applied_date=None, notes=None
+    ) -> bool:
+        """The ONLY write path into USER_COLUMNS. Returns True if anything changed.
+
+        This exists for one caller: src/sheet.py pulling back what the user
+        typed into the Google Sheet on their phone. It is deliberately NOT a
+        widening of update_computed()'s allowlist -- the pipeline still
+        physically cannot touch these columns, and the guarantee in
+        tests/test_store.py holds unchanged. The distinction that matters is
+        provenance: this method writes what the USER typed, never what the
+        pipeline computed.
+
+        Only non-None arguments are written, so clearing a field is an
+        explicit "" rather than an accident of omission.
+        """
+        updates: dict[str, object] = {}
+        if status is not None:
+            if status not in VALID_STATUSES:
+                raise ValueError(
+                    f"{status!r} is not a valid status; expected one of "
+                    f"{', '.join(sorted(VALID_STATUSES))}"
+                )
+            updates["status"] = status
+        if applied_date is not None:
+            updates["applied_date"] = (
+                applied_date.isoformat() if isinstance(applied_date, date)
+                else str(applied_date)
+            )
+        if notes is not None:
+            updates["notes"] = str(notes)
+
+        if not updates:
+            return False
+
+        assignments = ", ".join(f"{c} = ?" for c in updates)
+        cur = self.conn.execute(
+            f"UPDATE jobs SET {assignments} WHERE id = ?",
+            list(updates.values()) + [job_id],
+        )
+        return cur.rowcount > 0
+
+    # -- what has already been sent -----------------------------------------
+
+    def get_last_digest(self, name: str = "weekly") -> date | None:
+        row = self.conn.execute(
+            "SELECT last_run FROM digest_state WHERE name = ?", (name,)
+        ).fetchone()
+        return _to_date(row["last_run"]) if row else None
+
+    def set_last_digest(self, when: date, name: str = "weekly") -> None:
+        self.conn.execute(
+            "INSERT INTO digest_state (name, last_run) VALUES (?, ?) "
+            "ON CONFLICT(name) DO UPDATE SET last_run = excluded.last_run",
+            (name, when.isoformat()),
+        )
+        self.conn.commit()
+
+    def already_alerted(self, kind: str = "urgent") -> set[str]:
+        cur = self.conn.execute(
+            "SELECT job_id FROM alerts_sent WHERE kind = ?", (kind,)
+        )
+        return {row["job_id"] for row in cur.fetchall()}
+
+    def record_alert(self, job_id: str, when: date, kind: str = "urgent") -> None:
+        self.conn.execute(
+            "INSERT OR IGNORE INTO alerts_sent (job_id, kind, sent_at) VALUES (?, ?, ?)",
+            (job_id, kind, when.isoformat()),
+        )
+        self.conn.commit()
+
+    # -- IMAP watermark ------------------------------------------------------
+
+    def get_mail_state(self, folder: str) -> dict | None:
+        cur = self.conn.execute(
+            "SELECT uidvalidity, last_uid, last_run FROM mail_state WHERE folder = ?",
+            (folder,),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+    def set_mail_state(
+        self, folder: str, uidvalidity: int, last_uid: int, last_run: date | str | None
+    ) -> None:
+        if isinstance(last_run, date):
+            last_run = last_run.isoformat()
+        self.conn.execute(
+            "INSERT INTO mail_state (folder, uidvalidity, last_uid, last_run) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(folder) DO UPDATE SET "
+            "uidvalidity = excluded.uidvalidity, "
+            # Within one UIDVALIDITY generation the watermark only ever moves
+            # forward, so a partial run cannot cause messages to be
+            # re-downloaded. Across a generation change the old UID is
+            # meaningless and is replaced outright.
+            "last_uid = CASE WHEN mail_state.uidvalidity = excluded.uidvalidity "
+            "                THEN MAX(mail_state.last_uid, excluded.last_uid) "
+            "                ELSE excluded.last_uid END, "
+            "last_run = excluded.last_run",
+            (folder, uidvalidity, last_uid, last_run),
+        )
+        self.conn.commit()
+
+    # -- migration -----------------------------------------------------------
+
+    def stale_norm_rows(self, current_version: int) -> list[Job]:
+        cur = self.conn.execute(
+            "SELECT * FROM jobs WHERE norm_version != ?", (current_version,)
+        )
+        return [row_to_job(r) for r in cur.fetchall()]
+
+    def migrate_norms(self, current_version: int) -> int:
+        """Re-normalise stale rows IN PLACE. Every `id` is preserved, so no
+        hand-typed status or note is ever orphaned.
+
+        This is the capability a content-hash primary key cannot provide:
+        there, improving normalisation changes the key, forks the row, and
+        strands the user's data against a row that no longer matches.
+        """
+        from src.normalise import (
+            normalise_company,
+            normalise_location,
+            normalise_title,
+        )
+
+        stale = self.stale_norm_rows(current_version)
+        for job in stale:
+            city, state, bucket = normalise_location(job.location)
+            self.conn.execute(
+                "UPDATE jobs SET company_norm = ?, title_norm = ?, "
+                "location_city = ?, location_state = ?, location_bucket = ?, "
+                "norm_version = ? WHERE id = ?",
+                (
+                    normalise_company(job.company),
+                    normalise_title(job.title),
+                    city,
+                    state,
+                    bucket,
+                    current_version,
+                    job.id,
+                ),
+            )
+        self.conn.commit()
+        return len(stale)
+
+    def reclean_urls(self) -> int:
+        """Re-run link cleaning over stored URLs. Returns the number changed.
+
+        Same philosophy as migrate_norms(): when the cleaning rules improve,
+        rows already in the store are brought up to the new rules in place
+        rather than being left at whatever was correct the day they were
+        written. Dedup never re-visits a stored url -- _absorb() only fills an
+        EMPTY one -- so without this a tracking parameter, or a credential
+        like Adzuna's `utm_source=<app id>`, stays in the sheet forever.
+
+        Idempotent, so it is safe to call on every run.
+        """
+        from src.parsers.links import clean
+
+        changed = 0
+        for row in self.conn.execute("SELECT id, url FROM jobs").fetchall():
+            cleaned = clean(row["url"])
+            if cleaned and cleaned != row["url"]:
+                self.conn.execute(
+                    "UPDATE jobs SET url = ? WHERE id = ?", (cleaned, row["id"])
+                )
+                changed += 1
+        if changed:
+            self.conn.commit()
+        return changed
+
+    def backfill_relevance(self, classifier) -> int:
+        """Classify rows that predate the relevance classifier. Idempotent."""
+        from src.relevance import classify_job
+
+        rows = self.conn.execute(
+            "SELECT * FROM jobs WHERE relevance_evidence = ''"
+        ).fetchall()
+        for row in rows:
+            job = row_to_job(row)
+            result = classify_job(job, classifier)
+            self.conn.execute(
+                "UPDATE jobs SET relevance = ?, relevance_evidence = ? WHERE id = ?",
+                (result.level, result.evidence, job.id),
+            )
+        if rows:
+            self.conn.commit()
+        return len(rows)
+
+    def backfill_role_levels(self, classifier) -> int:
+        """Classify rows that predate the role-level classifier.
+
+        Only rows never classified are touched (empty evidence), so this is
+        idempotent and safe to call every run. Without it the 435 rows stored
+        before this feature existed would sit at the ALTER TABLE default of
+        `unclear` forever, and the digest gate would hide all of them.
+        """
+        from src.rolelevel import classify_job
+
+        rows = self.conn.execute(
+            "SELECT * FROM jobs WHERE role_level_evidence = ''"
+        ).fetchall()
+        for row in rows:
+            job = row_to_job(row)
+            result = classify_job(job, classifier)
+            self.conn.execute(
+                "UPDATE jobs SET role_level = ?, role_level_evidence = ? WHERE id = ?",
+                (result.level, result.evidence, job.id),
+            )
+        if rows:
+            self.conn.commit()
+        return len(rows)
+
+    def merge(self, keep: Job, drop: Job) -> None:
+        """Fold `drop` into `keep`, preserving the older identity.
+
+        User-owned data on `drop` is carried over only where `keep` has none,
+        so a merge can never silently discard something the user typed.
+        """
+        keep.source_ids = ",".join(sorted(keep.source_id_set | drop.source_id_set))
+        keep.all_sources = ",".join(sorted(keep.all_source_set | drop.all_source_set))
+        if drop.first_seen and (not keep.first_seen or drop.first_seen < keep.first_seen):
+            keep.first_seen = drop.first_seen
+
+        rescued: dict[str, object] = {}
+        if keep.status in ("", "new") and drop.status not in ("", "new"):
+            rescued["status"] = drop.status
+        if not keep.applied_date and drop.applied_date:
+            rescued["applied_date"] = drop.applied_date.isoformat()
+        if not keep.notes and drop.notes:
+            rescued["notes"] = drop.notes
+
+        self.update_computed(keep)
+        self.conn.execute(
+            "UPDATE jobs SET first_seen = ? WHERE id = ?", (
+                keep.first_seen.isoformat() if keep.first_seen else None, keep.id
+            )
+        )
+        if rescued:
+            assignments = ", ".join(f"{c} = ?" for c in rescued)
+            self.conn.execute(
+                f"UPDATE jobs SET {assignments} WHERE id = ?",
+                list(rescued.values()) + [keep.id],
+            )
+        self.delete(drop.id)
+        self.conn.commit()

@@ -1,0 +1,383 @@
+# Labelled eligibility corpus. Ground truth for the classifier.
+#
+# The costs here are asymmetric: a missed eligible listing is an opportunity
+# the user never hears about, while a false `open` costs 30 seconds of
+# reading. So the gate in test_eligibility.py is RECALL on
+# {open, soft_penultimate} == 1.0. Precision is reported, not asserted.
+#
+# Wording is modelled on real Australian vacation-program and casual
+# engineering listings. Replace/extend with verbatim text as real listings
+# come in -- PLAN.md s10: fixture everything from day one.
+
+cases:
+
+  # ---------------------------------------------------------------- open ----
+  - id: all-year-levels
+    title: Engineering Vacation Program
+    complete: true
+    expected: open
+    text: >-
+      Our summer vacation program is open to students at all year levels
+      studying an accredited engineering degree.
+
+  - id: first-or-second-year
+    title: Engineering Assistant
+    complete: true
+    expected: open
+    text: >-
+      We are particularly keen to hear from first or second year students
+      looking for their first taste of industry.
+
+  - id: any-stage-of-degree
+    title: Student Engineer
+    complete: true
+    expected: open
+    text: >-
+      Students at any stage of their degree are encouraged to apply. You will
+      be paired with a mentor from our mechanical team.
+
+  - id: no-minimum-year
+    title: Undergraduate Engineer
+    complete: true
+    expected: open
+    text: >-
+      There is no minimum year of study requirement for this role. We care
+      about curiosity and hands-on ability.
+
+  - id: regardless-of-year
+    title: Workshop Assistant
+    complete: true
+    expected: open
+    text: >-
+      We consider applications regardless of your year of study, provided you
+      are available two days per week.
+
+  - id: welcome-all-students
+    title: Vacation Student - Mechanical
+    complete: true
+    expected: open
+    text: >-
+      We welcome applications from all students currently studying towards an
+      engineering qualification.
+
+  - id: graduating-2029-or-later
+    title: Engineering Intern
+    complete: true
+    expected: open
+    note: >-
+      A hardcoded literal list of "graduating in 2027/2028" matches nothing
+      here and falls through to the no-signal branch -- right answer, wrong
+      reasoning, unauditable. The year must be extracted and compared.
+    text: >-
+      This program is aimed at students graduating in 2029 or later who are
+      early in their engineering studies.
+
+  - id: graduating-2029-2030-range
+    title: Engineering Intern
+    complete: true
+    expected: open
+    text: >-
+      Applications are welcome from candidates graduating between 2029 and
+      2031.
+
+  # ------------------------------------------------- open, via negation ----
+  - id: not-restricted-to-penultimate
+    title: Engineering Intern
+    complete: true
+    expected: open
+    note: Contains "penultimate" -- naive substring matching gets this backwards.
+    text: >-
+      Applications are not restricted to penultimate year students. We
+      encourage anyone enrolled in an engineering degree to apply.
+
+  - id: beyond-your-penultimate-year
+    title: Engineering Intern
+    complete: true
+    expected: open
+    note: >-
+      Contains both "penultimate year" and "graduate program", and is open.
+      The canonical trap.
+    text: >-
+      This program is designed for students early in their studies. If you are
+      beyond your penultimate year, see our graduate program instead.
+
+  - id: not-just-final-year
+    title: Engineering Intern
+    complete: true
+    expected: open
+    text: >-
+      This opportunity is not just for final year students - we hire across
+      the board.
+
+  - id: not-limited-to-penultimate
+    title: Vacation Student
+    complete: true
+    expected: open
+    text: >-
+      Eligibility is not limited to penultimate year candidates.
+
+  # -------------------------------------- open, inferred from full text ----
+  - id: casual-cad-no-year-language
+    title: Junior CAD Drafter (Casual)
+    complete: true
+    expected: open
+    note: >-
+      The informal market (PLAN.md s2.2). No eligibility section at all, and
+      a student-level title. Only licensed because the text is COMPLETE.
+    text: >-
+      Small structural consultancy in Alexandria seeking a junior drafter for
+      casual CAD work. Flexible hours around study. SolidWorks or AutoCAD
+      experience preferred but we will train the right person.
+
+  - id: workshop-assistant-no-year-language
+    title: Workshop Assistant
+    complete: true
+    expected: open
+    text: >-
+      Prototyping shop needs an extra pair of hands two days a week. Machining,
+      3D printing, assembly and general workshop duties.
+
+  - id: phd-mentioned-not-required
+    title: Engineering Intern
+    complete: true
+    expected: open
+    note: >-
+      "PhD" appears but is not a requirement. Word-boundary matching alone
+      would wrongly file this as graduates_only.
+    text: >-
+      You will work alongside our PhD researchers on prototyping and test rigs
+      for medical devices.
+
+  - id: currently-enrolled-only
+    title: Student Engineer
+    complete: true
+    expected: open
+    note: >-
+      "currently enrolled" is weak -- nearly every student listing says it, so
+      it raises confidence but must not drive the verdict on its own.
+    text: >-
+      You must be currently enrolled in a relevant degree and available over
+      the summer break.
+
+  # ---------------------------------------------------- soft_penultimate ----
+  - id: arup-style-penultimate-preferred
+    title: Engineering Vacation Program
+    complete: true
+    expected: soft_penultimate
+    note: >-
+      The single highest-value listing class in the system. PLAN.md s9 excludes
+      penultimate_only from the digest entirely, so misfiling this loses it.
+    text: >-
+      We are primarily looking for penultimate year students for our 2027
+      vacation program. However, we welcome applications from all students
+      currently studying a relevant degree.
+
+  - id: penultimate-preferred-all-considered
+    title: Vacation Student
+    complete: true
+    expected: soft_penultimate
+    text: >-
+      Penultimate year is preferred. That said, students at any stage of their
+      degree will be considered on merit.
+
+  - id: final-year-target-all-welcome
+    title: Summer Internship
+    complete: true
+    expected: soft_penultimate
+    text: >-
+      The program targets final year students, but applications from all year
+      levels are genuinely welcome.
+
+  - id: penultimate-encouraged-open-to-all
+    title: Engineering Internship
+    complete: true
+    expected: soft_penultimate
+    text: >-
+      Penultimate year students are especially encouraged to apply. The program
+      is open to all students enrolled in engineering or a related discipline.
+
+  # ------------------------------------------------------ penultimate_only ----
+  - id: penultimate-hard-requirement
+    title: Vacation Program
+    complete: true
+    expected: penultimate_only
+    text: >-
+      To be eligible you must be in your penultimate year of study at the time
+      of application.
+
+  - id: second-to-last-year
+    title: Vacation Student
+    complete: true
+    expected: penultimate_only
+    text: >-
+      Open to students in their second-to-last year of an engineering degree.
+
+  - id: graduating-2027-or-2028
+    title: Engineering Vacation Program
+    complete: true
+    expected: penultimate_only
+    text: >-
+      We are seeking students graduating in 2027 or 2028.
+
+  - id: credit-points-threshold
+    title: Vacation Program
+    complete: true
+    expected: penultimate_only
+    note: >-
+      144cp means something different at UNSW than at Macquarie, so the number
+      is recorded as evidence rather than evaluated.
+    text: >-
+      Applicants must have completed 144 credit points by the commencement of
+      the program.
+
+  - id: visa-sentence-must-not-negate
+    title: Vacation Program
+    complete: true
+    expected: penultimate_only
+    note: >-
+      Tests sentence-scoped negation. The bare "not" belongs to the previous
+      sentence and must not flip the restriction.
+    text: >-
+      We are not able to offer visa sponsorship for this role. Penultimate year
+      students only.
+
+  - id: penultimate-and-final-year
+    title: Vacation Program
+    complete: true
+    expected: penultimate_only
+    note: >-
+      Reachable in 2028, so it belongs in the 2028 recon bucket rather than
+      the 2029 one.
+    text: >-
+      Open to penultimate and final year students across all engineering
+      disciplines.
+
+  # -------------------------------------------------------------- final_year ----
+  - id: final-year-only
+    title: Summer Internship
+    complete: true
+    expected: final_year
+    text: >-
+      Applications are open to final year engineering students who will
+      complete their studies this year.
+
+  - id: last-year-of-degree
+    title: Industry Placement
+    complete: true
+    expected: final_year
+    text: >-
+      You should be in the last year of your degree and available full time
+      from January.
+
+  # ---------------------------------------------------------- graduates_only ----
+  - id: recent-graduates
+    title: Mechanical Engineer
+    complete: true
+    expected: graduates_only
+    text: >-
+      This role is for recent graduates who have completed their degree within
+      the last two years.
+
+  - id: graduate-program-in-title
+    title: Graduate Program - Mechanical Engineering
+    complete: true
+    expected: graduates_only
+    text: >-
+      Join our two year rotational program across design, delivery and
+      commissioning.
+
+  - id: phd-required
+    title: Research Engineer
+    complete: true
+    expected: graduates_only
+    text: >-
+      A PhD in robotics or a closely related field is required for this
+      position.
+
+  - id: masters-required
+    title: Design Engineer
+    complete: true
+    expected: graduates_only
+    text: >-
+      A Master's degree in mechanical engineering is required, along with
+      three years of industry experience.
+
+  - id: must-have-graduated
+    title: Graduate Engineer
+    complete: true
+    expected: graduates_only
+    text: >-
+      You must have graduated before the program start date in February.
+
+  # -------------------------------------------------------------- unknown ----
+  - id: adzuna-snippet-no-signal
+    title: Engineering Intern
+    complete: false
+    expected: unknown
+    note: >-
+      The dominant Adzuna case. Absence of year language in a SNIPPET proves
+      nothing, so this must never be inferred as `open`.
+    text: >-
+      Join our growing team in Sydney. You will support the mechanical design
+      group with CAD modelling, drawing production and…
+
+  - id: adzuna-snippet-generic
+    title: Vacation Student - Mechanical
+    complete: false
+    expected: unknown
+    text: >-
+      An exciting opportunity has become available for a motivated student to
+      join a market leading…
+
+  - id: adzuna-snippet-benefits-blurb
+    title: Undergraduate Engineer
+    complete: false
+    expected: unknown
+    text: >-
+      Competitive salary, flexible working and a supportive team culture. We
+      are one of Australia's largest…
+
+  - id: complete-but-not-a-student-role
+    title: Mechanical Engineer
+    complete: true
+    expected: unknown
+    note: No year language AND no student-level title, so nothing licenses `open`.
+    text: >-
+      We are seeking a mechanical engineer to join our Sydney office working on
+      water infrastructure projects.
+
+  - id: complete-senior-role-no-year-language
+    title: Design Engineer
+    complete: true
+    expected: unknown
+    text: >-
+      You will own the detailed design of pressure vessels from concept through
+      to fabrication support.
+
+  # ------------------------------- signals present in a SNIPPET still count ----
+  - id: snippet-with-penultimate
+    title: Vacation Program
+    complete: false
+    expected: penultimate_only
+    note: >-
+      Real text in a snippet is real evidence -- but it can be contradicted by
+      the part we never saw, so confidence caps at medium.
+    text: >-
+      Our vacation program is open to penultimate year students studying…
+
+  - id: snippet-with-all-year-levels
+    title: Engineering Intern
+    complete: false
+    expected: open
+    note: >-
+      The one case where `open` from an incomplete description is correct:
+      there is an explicit strong inclusive signal, not an absence.
+    text: >-
+      We accept applications from students at all year levels and…
+
+  - id: snippet-with-graduate-program-title
+    title: Graduate Program - Engineering
+    complete: false
+    expected: graduates_only
+    text: >-
+      Kickstart your career with our nationally recognised…

@@ -1,0 +1,386 @@
+"""Digest composition and the urgent alert.
+
+Nothing here sends: DryRunMailer is the transport throughout, which is also
+what --dry-run uses. A send is a different Mailer, not a skipped branch.
+"""
+
+from datetime import date, timedelta
+
+import pytest
+
+from src.config import Config
+from src.digest import (
+    as_message,
+    build,
+    render_html,
+    render_text,
+    send_urgent,
+    urgent_candidates,
+)
+from src.models import Job
+from src.notify import DryRunMailer
+from src.store import Store
+
+TODAY = date(2026, 8, 12)
+
+
+@pytest.fixture
+def config():
+    return Config({
+        "digest": {"closing_within_days": 7, "urgent_enabled": True,
+                   "caps": {"closing": 15, "open": 10, "soft": 10,
+                            "unknown": 10, "shortlisted": 15,
+                            "urgent_per_run": 5}},
+        "scoring": {"closing_urgency": {"urgent_days": 5}},
+    })
+
+
+@pytest.fixture
+def store(tmp_path):
+    s = Store(tmp_path / "digest.db")
+    yield s
+    s.close()
+
+
+def add(store, **kw) -> Job:
+    base = dict(
+        title="Engineering Intern", company="Arup", company_norm="arup",
+        title_norm="engineering intern", location="Sydney",
+        location_bucket="sydney_metro", source="adzuna", all_sources="adzuna",
+        source_ids=f"adzuna:{kw.get('source_ids', id(kw))}", norm_version=1,
+        first_seen=TODAY, last_seen=TODAY, score=50.0,
+        eligibility_verdict="unknown", url="https://example.com/job",
+        # Default to a student role: these tests are about SECTIONS, not
+        # about the role-level gate, which has its own class below.
+        role_level="student", role_level_evidence='title: "intern"',
+        # Likewise for relevance: these tests are about sections, not gates.
+        relevance="relevant", relevance_evidence='title: "engineering"',
+    )
+    base.update(kw)
+    job = Job(**base)
+    store.insert(job)
+    store.conn.commit()
+    return job
+
+
+class TestSections:
+    def test_closing_soon_comes_first_regardless_of_score(self, store, config):
+        """A great role you missed the deadline on is worth zero."""
+        add(store, title="Brilliant but distant", score=99.0,
+            eligibility_verdict="open")
+        add(store, title="Mediocre but closing", score=20.0,
+            closing_date=TODAY + timedelta(days=2), company="Cochlear",
+            company_norm="cochlear")
+
+        digest = build(store, config, today=TODAY, since=None)
+        closing = digest.sections[0]
+        assert closing.key == "closing"
+        assert [j.title for j in closing.jobs] == ["Mediocre but closing"]
+
+    def test_a_job_shown_as_closing_is_not_repeated_below(self, store, config):
+        add(store, title="Closing", closing_date=TODAY + timedelta(days=3),
+            eligibility_verdict="open")
+        digest = build(store, config, today=TODAY, since=None)
+        assert len(digest.sections[0].jobs) == 1
+        assert all(not s.jobs for s in digest.sections[1:])
+
+    def test_filed_for_2028_never_appears(self, store, config):
+        """penultimate_only / graduates_only live in the sheet only."""
+        for verdict in ("penultimate_only", "graduates_only", "final_year"):
+            add(store, title=f"a {verdict} role", eligibility_verdict=verdict,
+                score=99.0, closing_date=TODAY + timedelta(days=1))
+        digest = build(store, config, today=TODAY, since=None)
+        assert digest.is_empty
+        assert digest.stats["filed_for_2028"] == 3
+
+    def test_applied_jobs_drop_out(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=2), status="applied")
+        digest = build(store, config, today=TODAY, since=None)
+        assert digest.is_empty
+
+    def test_shortlisted_but_unapplied_is_the_nag_list(self, store, config):
+        add(store, title="Nag me", status="shortlisted")
+        digest = build(store, config, today=TODAY, since=None)
+        nag = next(s for s in digest.sections if s.key == "shortlisted")
+        assert [j.title for j in nag.jobs] == ["Nag me"]
+
+    def test_unknown_gets_its_own_section(self, store, config):
+        """On real data `open` is ~1% and `unknown` is 90%. A digest built
+        only from PLAN s9's sections would arrive empty every week."""
+        add(store, title="No year stated", eligibility_verdict="unknown")
+        digest = build(store, config, today=TODAY, since=None)
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert [j.title for j in section.jobs] == ["No year stated"]
+
+    def test_sections_are_capped_and_report_the_remainder(self, store, config):
+        for i in range(25):
+            add(store, title=f"Role {i}", score=float(i), source_ids=f"x{i}")
+        digest = build(store, config, today=TODAY, since=None)
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert len(section.jobs) == 10
+        assert section.total == 25
+        assert section.hidden == 15
+        assert section.jobs[0].score == 24.0     # ranked, not arbitrary
+
+
+class TestNewness:
+    def test_only_listings_first_seen_since_the_last_digest_are_new(
+        self, store, config
+    ):
+        add(store, title="Old", first_seen=TODAY - timedelta(days=10))
+        add(store, title="Fresh", first_seen=TODAY, source_ids="fresh")
+        digest = build(store, config, today=TODAY, since=TODAY - timedelta(days=7))
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert [j.title for j in section.jobs] == ["Fresh"]
+
+    def test_the_first_ever_digest_covers_everything(self, store, config):
+        add(store, title="Old", first_seen=TODAY - timedelta(days=90))
+        digest = build(store, config, today=TODAY, since=None)
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert len(section.jobs) == 1
+
+    def test_the_watermark_round_trips(self, store):
+        assert store.get_last_digest() is None
+        store.set_last_digest(TODAY)
+        assert store.get_last_digest() == TODAY
+
+
+class TestRendering:
+    def test_text_and_html_both_render(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=1), score=63.4)
+        digest = build(store, config, today=TODAY, since=None)
+        text, markup = render_text(digest), render_html(digest)
+        for output in (text, markup):
+            assert "Engineering Intern" in output
+            assert "Arup" in output
+        assert "closes in 1d" in text
+
+    def test_html_has_no_images_or_external_assets(self, store, config):
+        add(store)
+        markup = render_html(build(store, config, today=TODAY, since=None))
+        assert "<img" not in markup
+        assert "<script" not in markup
+        assert "<link" not in markup
+
+    def test_a_title_with_html_in_it_is_escaped(self, store, config):
+        add(store, title="Intern <script>alert(1)</script>")
+        markup = render_html(build(store, config, today=TODAY, since=None))
+        assert "<script>alert(1)</script>" not in markup
+        assert "&lt;script&gt;" in markup
+
+    def test_closing_today_is_stated_plainly(self, store, config):
+        add(store, closing_date=TODAY)
+        digest = build(store, config, today=TODAY, since=None)
+        assert "CLOSES TODAY" in render_text(digest)
+
+    def test_subject_leads_with_the_deadline_count(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=2))
+        digest = build(store, config, today=TODAY, since=None)
+        assert digest.subject.startswith("[internships] 1 closing soon")
+
+    def test_message_carries_both_parts(self, store, config):
+        add(store)
+        message = as_message(build(store, config, today=TODAY, since=None))
+        email = message.as_email("bot@example.com", "me@example.com")
+        assert email.get_content_type() == "multipart/alternative"
+        assert email["To"] == "me@example.com"
+
+
+class TestUrgent:
+    def test_fires_only_inside_the_window(self, store, config):
+        soon = add(store, title="2 days", closing_date=TODAY + timedelta(days=2))
+        add(store, title="20 days", closing_date=TODAY + timedelta(days=20),
+            source_ids="far")
+        add(store, title="no date", source_ids="none")
+
+        found = urgent_candidates(store.all_jobs(), config, today=TODAY)
+        assert [j.id for j in found] == [soon.id]
+
+    def test_an_expired_listing_does_not_fire(self, store, config):
+        add(store, closing_date=TODAY - timedelta(days=1))
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+    def test_never_fires_twice_for_the_same_job(self, store, config):
+        """Re-firing every two days until the deadline passes is how an
+        urgent alert becomes something you filter out."""
+        job = add(store, closing_date=TODAY + timedelta(days=2))
+        mailer = DryRunMailer(dry_run=False)      # behaves like a real send
+
+        first = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert [j.id for j in first] == [job.id]
+
+        second = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert second == []
+        assert len(mailer.sent) == 1
+
+    def test_filed_for_2028_never_fires(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=1),
+            eligibility_verdict="graduates_only")
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+    def test_an_applied_job_never_fires(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=1), status="applied")
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+    def test_the_subject_carries_the_point(self, store, config):
+        add(store, company="Cochlear", closing_date=TODAY + timedelta(days=2))
+        mailer = DryRunMailer()
+        send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert mailer.sent[0].subject == "[URGENT] Cochlear — closes in 2d (Fri 14 Aug)"
+
+    def test_the_body_is_three_lines(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=1))
+        mailer = DryRunMailer()
+        send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert len(mailer.sent[0].text.strip().split("\n")) == 3
+
+    def test_a_run_cannot_send_a_flood(self, store, config):
+        for i in range(12):
+            add(store, title=f"Role {i}", source_ids=f"u{i}",
+                closing_date=TODAY + timedelta(days=1))
+        mailer = DryRunMailer()
+        sent = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert len(sent) == 5
+
+    def test_it_can_be_turned_off(self, store):
+        config = Config({"digest": {"urgent_enabled": False}})
+        add(store, closing_date=TODAY + timedelta(days=1))
+        mailer = DryRunMailer()
+        assert send_urgent(store, store.all_jobs(), config, mailer, today=TODAY) == []
+
+
+class TestUrgentCoversTheWholeStore:
+    def test_a_listing_becomes_urgent_as_time_passes_not_only_when_found(
+        self, store, config
+    ):
+        """PLAN s9 says "a newly-found listing ... closes within 5 days", but
+        a listing crosses into the window purely because time passed. Scanning
+        only the current run's results would never look at it again.
+        """
+        old = add(store, first_seen=TODAY - timedelta(days=21),
+                  closing_date=TODAY + timedelta(days=3))
+        mailer = DryRunMailer()
+        sent = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        assert [j.id for j in sent] == [old.id]
+
+    def test_it_fires_on_the_day_it_enters_the_window(self, store, config):
+        job = add(store, closing_date=TODAY + timedelta(days=10))
+        mailer = DryRunMailer()
+        assert send_urgent(store, store.all_jobs(), config, mailer,
+                           today=TODAY) == []
+
+        six_days_later = TODAY + timedelta(days=6)      # now 4 days out
+        sent = send_urgent(store, store.all_jobs(), config, mailer,
+                           today=six_days_later)
+        assert [j.id for j in sent] == [job.id]
+
+
+class TestDryRunDoesNotSuppress:
+    """A preview that suppresses the thing it previews is worse than none.
+
+    Regression: the first version recorded every alert regardless of
+    transport, so one --dry-run-email marked four real deadlines as
+    already-notified and the genuine send that followed found nothing to do.
+    """
+
+    def test_a_dry_run_does_not_record_the_alert(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=1))
+        send_urgent(store, store.all_jobs(), config, DryRunMailer(), today=TODAY)
+        assert store.already_alerted("urgent") == set()
+
+    def test_a_real_send_after_a_dry_run_still_fires(self, store, config):
+        job = add(store, closing_date=TODAY + timedelta(days=1))
+
+        send_urgent(store, store.all_jobs(), config, DryRunMailer(), today=TODAY)
+
+        real = DryRunMailer(dry_run=False)
+        sent = send_urgent(store, store.all_jobs(), config, real, today=TODAY)
+
+        assert [j.id for j in sent] == [job.id]
+        assert store.already_alerted("urgent") == {job.id}
+
+    def test_the_real_mailer_is_not_marked_dry(self):
+        from src.notify import Mailer
+        assert Mailer.dry_run is False
+        assert DryRunMailer().dry_run is True
+
+
+class TestRoleLevelGate:
+    """The second gate. Eligibility asks what YEAR a listing wants; this asks
+    whether it is a student role at all.
+
+    Reported from the sheet: pages of "Senior Anthropologist", "Software
+    Engineer", "Maintenance Fitter" -- full-time roles that never mention a
+    year level, so eligibility correctly returned `unknown` and they were
+    surfaced anyway.
+    """
+
+    @pytest.mark.parametrize("level", ["professional", "graduate", "unclear"])
+    def test_non_student_roles_never_reach_the_digest(self, store, config, level):
+        add(store, title="Senior Anthropologist", role_level=level,
+            closing_date=TODAY + timedelta(days=1), score=90.0)
+        digest = build(store, config, today=TODAY, since=None)
+        assert digest.is_empty
+
+    @pytest.mark.parametrize("level", ["student", "entry"])
+    def test_student_and_entry_roles_do(self, store, config, level):
+        add(store, title="Workshop Assistant", role_level=level)
+        digest = build(store, config, today=TODAY, since=None)
+        assert not digest.is_empty
+
+    def test_a_filtered_role_is_kept_in_the_store(self, store, config):
+        """Filed away, never deleted -- same treatment as the 2028 rows."""
+        job = add(store, title="Senior Engineer", role_level="professional")
+        build(store, config, today=TODAY, since=None)
+        assert store.get(job.id) is not None
+
+    def test_urgent_alerts_use_the_same_gate(self, store, config):
+        """A senior role closing tomorrow must not interrupt the reader."""
+        add(store, title="Senior Engineer", role_level="professional",
+            closing_date=TODAY + timedelta(days=1))
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+    def test_both_gates_are_required(self, store, config):
+        add(store, title="Graduate Program", role_level="student",
+            eligibility_verdict="graduates_only")
+        add(store, title="Senior Intern?", role_level="professional",
+            eligibility_verdict="open", source_ids="two")
+        assert build(store, config, today=TODAY, since=None).is_empty
+
+
+class TestRelevanceGate:
+    """The third gate. Reported from the sheet after the role gate landed:
+    Chef de Cuisine, oncology research fellows, a JPMorgan finance
+    traineeship. Real student roles, wrong field entirely.
+    """
+
+    @pytest.mark.parametrize("level", ["off_topic", "unclear"])
+    def test_off_field_roles_never_reach_the_digest(self, store, config, level):
+        add(store, title="Chef de Cuisine", relevance=level, score=90.0,
+            closing_date=TODAY + timedelta(days=1))
+        assert build(store, config, today=TODAY, since=None).is_empty
+
+    @pytest.mark.parametrize("level", ["relevant", "watchlist"])
+    def test_in_field_roles_do(self, store, config, level):
+        add(store, title="Mechatronics Intern", relevance=level)
+        assert not build(store, config, today=TODAY, since=None).is_empty
+
+    def test_a_watchlist_employer_passes_without_a_discipline_word(self, store, config):
+        """'Internship (Grid Solutions)' at Siemens Energy names no discipline
+        at all — the field is implied by the employer."""
+        add(store, title="Internship (Grid Solutions)", company="Siemens Energy",
+            relevance="watchlist")
+        assert not build(store, config, today=TODAY, since=None).is_empty
+
+    def test_all_three_gates_are_required(self, store, config):
+        add(store, title="Chef Intern", relevance="off_topic")
+        add(store, title="Senior Mech Engineer", role_level="professional",
+            source_ids="b")
+        add(store, title="Graduate Program", eligibility_verdict="graduates_only",
+            source_ids="c")
+        assert build(store, config, today=TODAY, since=None).is_empty
+
+    def test_urgent_alerts_use_the_same_gate(self, store, config):
+        add(store, title="Chef de Cuisine", relevance="off_topic",
+            closing_date=TODAY + timedelta(days=1))
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []

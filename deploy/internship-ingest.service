@@ -1,0 +1,24 @@
+[Unit]
+Description=internship-bot: fetch, classify, score, sync sheet, urgent alerts
+Documentation=file://%h/projects/internship-bot/README.md
+# Without this the unit runs at boot before DNS is up and every fetch fails.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/internship-bot
+ExecStart=%h/projects/internship-bot/venv/bin/python run_ingest.py
+
+# A run that hangs on a slow IMAP or SMTP connection must not sit there until
+# the next one is due.
+TimeoutStartSec=20min
+
+# Never restart on failure. A failed ingest is not urgent -- the next timer
+# firing picks it up, and retrying immediately would burn Adzuna quota
+# against whatever was already broken.
+Restart=no
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=internship-ingest

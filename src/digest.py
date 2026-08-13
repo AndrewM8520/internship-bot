@@ -1,0 +1,436 @@
+"""The Saturday digest and the urgent alert (PLAN.md s9).
+
+Section order is the plan's, and it is deliberately not score order: a role
+closing on Tuesday outranks a better role closing in a month, because a great
+listing you missed the deadline on is worth exactly zero.
+
+Two departures from PLAN.md s9, both forced by what the first live run
+actually showed:
+
+* s9 has "new and eligible" then "new but unclear". On real data those are
+  0 and 0 -- across 435 stored listings the classifier returns `open` for
+  four, all from one email, and `unknown` for 90%. A digest built only from
+  s9's sections would arrive empty every week while genuinely interesting
+  jobs sat in the sheet. So `unknown` gets its own ranked section rather
+  than being lumped in with soft-gated listings, and the header states the
+  count plainly instead of implying the shortlist is exhaustive.
+
+* Every section is capped and the caps live in config.yaml. An uncapped
+  "unknown" section is 376 rows long, which is not a digest, it is the
+  database with extra steps.
+
+`penultimate_only`, `final_year` and `graduates_only` never appear here at
+all. They stay in the sheet as the 2028 reconnaissance calendar (s2.3).
+"""
+
+from __future__ import annotations
+
+import html
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+
+from src.models import SURFACED_VERDICTS, Job
+from src.relevance import SURFACED_RELEVANCE
+from src.rolelevel import SURFACED_LEVELS
+from src.notify import Message
+from src.store import Store
+
+#: Statuses that mean "I have already acted on this".
+ACTED = frozenset({"applied", "interviewing", "rejected", "not_interested"})
+
+VERDICT_LABEL = {
+    "open": "open to your year level",
+    "soft_penultimate": "penultimate preferred, but open",
+    "unknown": "year level not stated",
+}
+
+
+@dataclass
+class Section:
+    key: str
+    heading: str
+    blurb: str
+    jobs: list[Job] = field(default_factory=list)
+    total: int = 0          # before the cap, so the digest can say "+N more"
+
+    @property
+    def hidden(self) -> int:
+        return max(0, self.total - len(self.jobs))
+
+
+@dataclass
+class Digest:
+    sections: list[Section]
+    subject: str
+    stats: dict[str, int]
+    generated: date
+    since: date | None
+    sheet_url: str = ""
+
+    @property
+    def is_empty(self) -> bool:
+        return not any(section.jobs for section in self.sections)
+
+
+def is_surfaced(job: Job) -> bool:
+    """Worth showing a first-year at all.
+
+    TWO gates, because there are two independent ways a listing can be wrong
+    for this reader, and each one alone lets the other through:
+
+      * eligibility -- what year the listing wants. Filters graduate programs
+        and penultimate-only vacation schemes.
+      * role level  -- whether it is a student role in the first place.
+        Filters "Senior Anthropologist", "Software Engineer", "Maintenance
+        Fitter": full-time positions that never mention a year level, so
+        eligibility correctly returns `unknown` and, before this gate
+        existed, they were shown.
+      * relevance   -- whether it is engineering. Filters "Chef de Cuisine"
+        and a JPMorgan finance traineeship: real student roles, wrong field.
+
+    Nothing is deleted by failing either gate. It stays in the sheet.
+    """
+    return (
+        job.eligibility_verdict in SURFACED_VERDICTS
+        and job.role_level in SURFACED_LEVELS
+        and job.relevance in SURFACED_RELEVANCE
+    )
+
+
+def _open_and_unacted(job: Job) -> bool:
+    return job.status not in ACTED
+
+
+def _days_left(job: Job, today: date) -> int | None:
+    if job.closing_date is None:
+        return None
+    return (job.closing_date - today).days
+
+
+def _rank(jobs: list[Job]) -> list[Job]:
+    return sorted(jobs, key=lambda j: j.score, reverse=True)
+
+
+def build(
+    store: Store,
+    config,
+    *,
+    today: date | None = None,
+    since: date | None = None,
+) -> Digest:
+    today = today or date.today()
+    since = since if since is not None else store.get_last_digest()
+
+    closing_days = int(config.get("digest.closing_within_days", 7))
+    caps = {
+        "closing": int(config.get("digest.caps.closing", 15)),
+        "open": int(config.get("digest.caps.open", 10)),
+        "soft": int(config.get("digest.caps.soft", 10)),
+        "unknown": int(config.get("digest.caps.unknown", 10)),
+        "shortlisted": int(config.get("digest.caps.shortlisted", 15)),
+    }
+
+    jobs = store.all_jobs()
+    surfaced = [j for j in jobs if is_surfaced(j)]
+
+    def is_new(job: Job) -> bool:
+        # No previous digest means the first one covers everything currently
+        # surfaced, rather than nothing.
+        return since is None or (job.first_seen is not None and job.first_seen > since)
+
+    closing_soon = [
+        j for j in surfaced
+        if _open_and_unacted(j)
+        and (days := _days_left(j, today)) is not None
+        and 0 <= days <= closing_days
+    ]
+    closing_soon.sort(key=lambda j: (j.closing_date, -j.score))
+    closing_ids = {j.id for j in closing_soon}
+
+    def bucket(verdict: str) -> list[Job]:
+        return _rank([
+            j for j in surfaced
+            if j.eligibility_verdict == verdict
+            and is_new(j)
+            and _open_and_unacted(j)
+            and j.id not in closing_ids       # already shown at the top
+        ])
+
+    new_open, new_soft, new_unknown = bucket("open"), bucket("soft_penultimate"), bucket("unknown")
+
+    shortlisted = _rank([
+        j for j in surfaced
+        if j.status == "shortlisted" and j.id not in closing_ids
+    ])
+
+    sections = [
+        Section("closing", f"Closing within {closing_days} days",
+                "Deadline first. Everything else can wait a week; these cannot.",
+                closing_soon[:caps["closing"]], len(closing_soon)),
+        Section("open", "New and open to your year level",
+                "The classifier found explicit language saying all students may apply.",
+                new_open[:caps["open"]], len(new_open)),
+        Section("soft", "New, penultimate preferred but open",
+                "Worth a manual read — this is where the Arup-type wording lands.",
+                new_soft[:caps["soft"]], len(new_soft)),
+        Section("unknown", "New, year level not stated",
+                "The listing text never said. Most postings are like this — it is "
+                "not evidence that you are eligible, or that you are not.",
+                new_unknown[:caps["unknown"]], len(new_unknown)),
+        Section("shortlisted", "Shortlisted, still not applied",
+                "The nag list.",
+                shortlisted[:caps["shortlisted"]], len(shortlisted)),
+    ]
+
+    stats = {
+        "new": sum(1 for j in surfaced if is_new(j)),
+        "surfaced": len(surfaced),
+        "stored": len(jobs),
+        "applied": sum(1 for j in jobs if j.status == "applied"),
+        "shortlisted": sum(1 for j in jobs if j.status == "shortlisted"),
+        "filed_for_2028": len(jobs) - len(surfaced),
+        "with_deadline": sum(1 for j in surfaced if j.closing_date),
+    }
+
+    urgent = len(closing_soon)
+    subject = (
+        f"{urgent} closing soon · {stats['new']} new"
+        if urgent else f"{stats['new']} new listings"
+    )
+
+    return Digest(
+        sections=sections,
+        subject=f"[internships] {subject}",
+        stats=stats,
+        generated=today,
+        since=since,
+        sheet_url=_sheet_url(),
+    )
+
+
+def _sheet_url() -> str:
+    from src.config import Config
+    sheet_id = Config.secret("SHEET_ID", required=False)
+    return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit" if sheet_id else ""
+
+
+# -- rendering ---------------------------------------------------------------
+
+def _deadline_note(job: Job, today: date) -> str:
+    days = _days_left(job, today)
+    if days is None:
+        return ""
+    if days < 0:
+        return f"closed {abs(days)}d ago"
+    if days == 0:
+        return "CLOSES TODAY"
+    return f"closes in {days}d ({job.closing_date:%a %d %b})"
+
+
+def render_text(digest: Digest) -> str:
+    lines = [f"internship digest — {digest.generated:%a %d %b %Y}"]
+    if digest.since:
+        lines.append(f"new since {digest.since:%d %b}")
+    lines.append("")
+
+    for section in digest.sections:
+        if not section.jobs:
+            continue
+        lines.append(f"{section.heading.upper()}  ({section.total})")
+        lines.append("-" * 68)
+        for job in section.jobs:
+            note = _deadline_note(job, digest.generated)
+            lines.append(f"  {job.score:5.1f}  {job.company or '?'} — {job.title}")
+            detail = "  ".join(x for x in (
+                job.location or "location unknown",
+                VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict),
+                note,
+            ) if x)
+            lines.append(f"         {detail}")
+            if job.eligibility_evidence:
+                lines.append(f"         evidence: {job.eligibility_evidence[:100]}")
+            lines.append(f"         {job.url}")
+            lines.append("")
+        if section.hidden:
+            lines.append(f"  … {section.hidden} more in the sheet")
+        lines.append("")
+
+    if digest.is_empty:
+        lines.append("Nothing new to show this week.")
+        lines.append("")
+
+    s = digest.stats
+    lines.append("-" * 68)
+    lines.append(
+        f"{s['new']} new · {s['surfaced']} worth looking at · {s['applied']} applied · "
+        f"{s['shortlisted']} shortlisted"
+    )
+    lines.append(
+        f"{s['filed_for_2028']} filed as penultimate/graduate-only for 2028 "
+        f"(in the sheet, not here)"
+    )
+    lines.append(
+        f"{s['with_deadline']}/{s['surfaced']} have a stated closing date — "
+        f"only the email sources supply one"
+    )
+    if digest.sheet_url:
+        lines.append(digest.sheet_url)
+    return "\n".join(lines)
+
+
+def _esc(value: str) -> str:
+    return html.escape(value or "", quote=True)
+
+
+def render_html(digest: Digest) -> str:
+    """Plain HTML, no images, no external CSS (PLAN.md s9).
+
+    Inline styles only: Gmail strips <style> blocks in some clients, and this
+    has to be readable on a phone on a Saturday morning.
+    """
+    body = [
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
+        'sans-serif;font-size:15px;line-height:1.45;color:#1a1a1a;max-width:680px">',
+        f'<h2 style="margin:0 0 2px;font-size:18px">Internship digest</h2>',
+        f'<div style="color:#666;font-size:13px;margin-bottom:18px">'
+        f'{digest.generated:%A %d %B %Y}'
+        + (f' · new since {digest.since:%d %b}' if digest.since else '')
+        + '</div>',
+    ]
+
+    for section in digest.sections:
+        if not section.jobs:
+            continue
+        accent = "#b00020" if section.key == "closing" else "#1a1a1a"
+        body.append(
+            f'<h3 style="margin:22px 0 2px;font-size:15px;color:{accent}">'
+            f'{_esc(section.heading)} '
+            f'<span style="color:#888;font-weight:normal">({section.total})</span></h3>'
+        )
+        body.append(
+            f'<div style="color:#666;font-size:13px;margin-bottom:10px">'
+            f'{_esc(section.blurb)}</div>'
+        )
+        for job in section.jobs:
+            note = _deadline_note(job, digest.generated)
+            note_html = (
+                f'<span style="color:#b00020;font-weight:600">{_esc(note)}</span>'
+                if note and "closed" not in note else _esc(note)
+            )
+            body.append(
+                '<div style="padding:10px 0;border-top:1px solid #eee">'
+                f'<div><a href="{_esc(job.url)}" '
+                f'style="color:#0b57d0;text-decoration:none;font-weight:600">'
+                f'{_esc(job.title)}</a></div>'
+                f'<div style="color:#333">{_esc(job.company or "?")}'
+                f'<span style="color:#888"> · {_esc(job.location or "location unknown")}'
+                f' · score {job.score:.0f}</span></div>'
+                f'<div style="color:#666;font-size:13px">'
+                f'{_esc(VERDICT_LABEL.get(job.eligibility_verdict, ""))}'
+                + (f' · {note_html}' if note else '')
+                + '</div>'
+                + (f'<div style="color:#888;font-size:12px">'
+                   f'{_esc(job.eligibility_evidence[:140])}</div>'
+                   if job.eligibility_evidence else '')
+                + '</div>'
+            )
+        if section.hidden:
+            body.append(
+                f'<div style="color:#888;font-size:13px;padding-top:6px">'
+                f'… {section.hidden} more in the sheet</div>'
+            )
+
+    if digest.is_empty:
+        body.append('<p>Nothing new to show this week.</p>')
+
+    s = digest.stats
+    body.append('<hr style="border:0;border-top:1px solid #ddd;margin:24px 0 12px">')
+    body.append(
+        f'<div style="color:#666;font-size:13px">'
+        f"<b>{s['new']}</b> new · <b>{s['surfaced']}</b> worth looking at · "
+        f"<b>{s['applied']}</b> applied · <b>{s['shortlisted']}</b> shortlisted<br>"
+        f"{s['filed_for_2028']} filed as penultimate/graduate-only for 2028 — "
+        f"in the sheet, not here<br>"
+        f"{s['with_deadline']}/{s['surfaced']} have a stated closing date; only the "
+        f"email sources supply one</div>"
+    )
+    if digest.sheet_url:
+        body.append(
+            f'<p><a href="{_esc(digest.sheet_url)}" style="color:#0b57d0">'
+            f'Open the sheet</a></p>'
+        )
+    body.append("</div>")
+    return "\n".join(body)
+
+
+def as_message(digest: Digest) -> Message:
+    return Message(
+        subject=digest.subject,
+        html=render_html(digest),
+        text=render_text(digest),
+    )
+
+
+# -- urgent alert ------------------------------------------------------------
+
+def urgent_candidates(
+    jobs: list[Job], config, *, today: date | None = None, already_sent=frozenset()
+) -> list[Job]:
+    """Listings worth interrupting for: surfaced, unacted, closing very soon.
+
+    PLAN.md s9 says `eligible` or `unclear`; here that is SURFACED_VERDICTS,
+    which additionally covers `unknown`. That is deliberate given the data --
+    excluding `unknown` would mean the urgent path never fires at all.
+    """
+    today = today or date.today()
+    window = int(config.get("scoring.closing_urgency.urgent_days", 5))
+    out = [
+        j for j in jobs
+        if is_surfaced(j)
+        and _open_and_unacted(j)
+        and j.id not in already_sent
+        and (days := _days_left(j, today)) is not None
+        and 0 <= days <= window
+    ]
+    return sorted(out, key=lambda j: (j.closing_date, -j.score))
+
+
+def urgent_message(job: Job, today: date) -> Message:
+    """Three lines (PLAN.md s9). Subject carries the whole point."""
+    note = _deadline_note(job, today)
+    subject = f"[URGENT] {job.company or 'unknown'} — {note}"
+    text = "\n".join([
+        f"{job.title}",
+        f"{job.company or '?'} · {job.location or 'location unknown'} · {note}",
+        job.url,
+    ])
+    html_body = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
+        'sans-serif;font-size:15px">'
+        f'<div style="font-weight:600;font-size:16px">{_esc(job.title)}</div>'
+        f'<div>{_esc(job.company or "?")} · {_esc(job.location or "location unknown")} · '
+        f'<span style="color:#b00020;font-weight:600">{_esc(note)}</span></div>'
+        f'<p><a href="{_esc(job.url)}" style="color:#0b57d0">{_esc(job.url)}</a></p>'
+        '</div>'
+    )
+    return Message(subject=subject, html=html_body, text=text)
+
+
+def send_urgent(store: Store, jobs: list[Job], config, mailer, *,
+                today: date | None = None) -> list[Job]:
+    """Fire urgent alerts for anything not already alerted. Returns what sent."""
+    today = today or date.today()
+    if not config.get("digest.urgent_enabled", True):
+        return []
+    already = store.already_alerted("urgent")
+    limit = int(config.get("digest.caps.urgent_per_run", 5))
+
+    sent = []
+    for job in urgent_candidates(jobs, config, today=today, already_sent=already)[:limit]:
+        mailer.send(urgent_message(job, today))
+        # Only a real send counts. Recording a dry run would mark the deadline
+        # as already-notified and permanently suppress the alert that matters.
+        if not getattr(mailer, "dry_run", False):
+            store.record_alert(job.id, today, "urgent")
+        sent.append(job)
+    return sent

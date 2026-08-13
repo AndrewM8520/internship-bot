@@ -1,0 +1,17 @@
+[Unit]
+Description=internship-bot weekly digest (Saturday 09:00)
+
+[Timer]
+# PLAN.md s12: Saturday 9:00 AM, so it can be acted on Sunday.
+OnCalendar=Sat *-*-* 09:00
+
+# If the PC was off on Saturday, the digest arrives when you next boot --
+# Saturday evening, Sunday morning, whenever. Late is fine; the digest is a
+# week's worth of listings and the deadline-driven ones already went out as
+# urgent alerts from the ingest run.
+Persistent=true
+
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

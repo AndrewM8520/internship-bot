@@ -1,0 +1,223 @@
+"""Normalisation of company / title / location.
+
+Pure functions, no I/O. Originals are always retained for display; these
+outputs exist only for matching.
+
+`NORM_VERSION` is stored on every row. When it changes, store.migrate_norms()
+re-normalises rows IN PLACE with their `id` preserved, then re-runs matching to
+merge any newly-discovered duplicates. That migration path is the whole reason
+the primary key is a surrogate rather than a content hash.
+"""
+
+from __future__ import annotations
+
+import re
+
+NORM_VERSION = 1
+
+_PUNCT = re.compile(r"[^\w\s&+/-]")
+_WS = re.compile(r"\s+")
+_BRACKETED = re.compile(r"[\(\[\{][^\)\]\}]*[\)\]\}]")
+_REQ_NUMBER = re.compile(r"\b(?:req|job|ref|id)?[#-]?\d{4,}\b|\br\d{5,}\b")
+
+# Stripped from the END of a company name, repeatedly.
+_COMPANY_SUFFIXES = {
+    "pty", "ltd", "ltd.", "limited", "inc", "inc.", "incorporated", "llc",
+    "plc", "corp", "corporation", "co", "group", "holdings", "australia",
+    "australian", "aus", "au", "nz", "international", "global", "services",
+}
+
+# Collapsed to a single token so that "Engineering Internship" and
+# "Engineering Intern" survive a token-set comparison. Targeted synonyms beat
+# a stemmer here: the vocabulary is small and a stemmer would mangle
+# "engineering" -> "engineer", losing a real distinction.
+_TITLE_SYNONYMS = {
+    "internships": "intern",
+    "internship": "intern",
+    "interns": "intern",
+    "vacationer": "vacation",
+    "vacationers": "vacation",
+    "vacations": "vacation",
+    "cadetship": "cadet",
+    "cadetships": "cadet",
+    "cadets": "cadet",
+    "trainees": "trainee",
+    "traineeship": "trainee",
+    "students": "student",
+    "graduates": "graduate",
+    "engineers": "engineer",
+    "assistants": "assistant",
+    "apprenticeship": "apprentice",
+    "apprentices": "apprentice",
+    "undergrad": "undergraduate",
+    "undergraduates": "undergraduate",
+    "mechatronic": "mechatronics",
+    "roles": "role",
+    "technicians": "technician",
+    "drafters": "drafter",
+    "draftsperson": "drafter",
+    "draughtsman": "drafter",
+}
+
+_TITLE_FILLER = {
+    "opportunity", "opportunities", "position", "positions", "role", "roles",
+    "vacancy", "vacancies", "new", "urgent", "hiring", "wanted", "immediate",
+    "multiple", "various", "x2", "x3", "x4", "fulltime", "parttime",
+}
+
+_SYDNEY_METRO = {
+    "sydney", "parramatta", "chatswood", "north shore", "northern beaches",
+    "macquarie park", "north ryde", "ryde", "liverpool", "penrith",
+    "blacktown", "bankstown", "botany", "alexandria", "mascot", "silverwater",
+    "wetherill park", "seven hills", "homebush", "rhodes", "norwest",
+    "baulkham hills", "castle hill", "hornsby", "manly", "bondi", "randwick",
+    "kogarah", "hurstville", "sutherland", "cronulla", "campbelltown",
+    "eastern creek", "smithfield", "rydalmere", "lane cove", "artarmon",
+    "st leonards", "crows nest", "frenchs forest", "brookvale", "mona vale",
+    "marsden park", "moorebank", "ingleburn", "villawood", "auburn",
+    "granville", "st marys", "camperdown", "surry hills", "pyrmont",
+    "north sydney", "western sydney", "greater western sydney",
+}
+
+_NSW_REGIONAL = {
+    "newcastle", "wollongong", "gosford", "central coast", "wyong",
+    "maitland", "port macquarie", "coffs harbour", "tamworth", "dubbo",
+    "orange", "bathurst", "wagga wagga", "albury", "armidale", "lismore",
+    "ballina", "nowra", "goulburn", "queanbeyan", "broken hill", "griffith",
+    "shellharbour", "kiama", "singleton", "muswellbrook", "cessnock",
+    "tweed heads", "grafton", "taree", "hunter valley", "illawarra",
+}
+
+# city -> state
+_OTHER_STATE_CITIES = {
+    "melbourne": "vic", "geelong": "vic", "ballarat": "vic", "bendigo": "vic",
+    "brisbane": "qld", "gold coast": "qld", "sunshine coast": "qld",
+    "townsville": "qld", "cairns": "qld", "toowoomba": "qld", "mackay": "qld",
+    "rockhampton": "qld", "gladstone": "qld", "ipswich": "qld",
+    "perth": "wa", "bunbury": "wa", "fremantle": "wa", "karratha": "wa",
+    "port hedland": "wa", "kalgoorlie": "wa",
+    "adelaide": "sa", "whyalla": "sa", "mount gambier": "sa",
+    "hobart": "tas", "launceston": "tas", "devonport": "tas",
+    "darwin": "nt", "alice springs": "nt",
+    "canberra": "act",
+}
+
+_STATE_NAMES = {
+    "new south wales": "nsw", "nsw": "nsw",
+    "victoria": "vic", "vic": "vic",
+    "queensland": "qld", "qld": "qld",
+    "western australia": "wa", "wa": "wa",
+    "south australia": "sa", "sa": "sa",
+    "tasmania": "tas", "tas": "tas",
+    "northern territory": "nt", "nt": "nt",
+    "australian capital territory": "act", "act": "act",
+}
+
+_NATIONAL_TERMS = {
+    "australia", "nationwide", "national", "various locations",
+    "multiple locations", "remote", "work from home", "anywhere",
+}
+
+#: Location words stripped out of titles ("Engineering Intern - Sydney").
+_LOCATION_WORDS = (
+    _SYDNEY_METRO | _NSW_REGIONAL | set(_OTHER_STATE_CITIES) | set(_STATE_NAMES)
+)
+
+
+def _basic_clean(text: str) -> str:
+    text = (text or "").lower().strip()
+    text = _PUNCT.sub(" ", text)
+    return _WS.sub(" ", text).strip()
+
+
+def normalise_company(company: str) -> str:
+    """'ARUP Australia Pty Ltd' / 'Arup Group' / 'Arup' -> 'arup'."""
+    text = _BRACKETED.sub(" ", company or "")
+    text = _basic_clean(text)
+    if not text:
+        return ""
+    tokens = text.split()
+    while len(tokens) > 1 and tokens[-1] in _COMPANY_SUFFIXES:
+        tokens.pop()
+    if tokens and tokens[0] == "the" and len(tokens) > 1:
+        tokens.pop(0)
+    return " ".join(tokens)
+
+
+def normalise_title(title: str) -> str:
+    """Drop brackets, req numbers, filler and trailing location words."""
+    text = _BRACKETED.sub(" ", title or "")
+    text = _REQ_NUMBER.sub(" ", text)
+    text = _basic_clean(text)
+    if not text:
+        return ""
+
+    # Strip multi-word location phrases before tokenising.
+    for phrase in sorted(_LOCATION_WORDS, key=len, reverse=True):
+        if " " in phrase and phrase in text:
+            text = text.replace(phrase, " ")
+
+    tokens = [
+        _TITLE_SYNONYMS.get(t, t)
+        for t in text.split()
+        if t not in _TITLE_FILLER and t not in _LOCATION_WORDS and len(t) > 1
+    ]
+    return " ".join(tokens)
+
+
+def title_tokens(title_norm: str) -> frozenset[str]:
+    return frozenset(title_norm.split())
+
+
+def normalise_location(location: str | None) -> tuple[str, str, str]:
+    """Return (city, state, bucket).
+
+    bucket in {sydney_metro, nsw_regional, other_state, national, unknown}.
+
+    Location is deliberately NOT part of the dedup key -- it is the least
+    consistently formatted field across sources. Adzuna gives
+    ['Australia', 'New South Wales', 'Sydney']; Seek gives 'Sydney CBD, Inner
+    West & Eastern Suburbs'; GradConnection often gives nothing. This function
+    exists to make those comparable enough for a compatibility CHECK, and to
+    drive location scoring.
+    """
+    text = _basic_clean(location or "")
+    if not text:
+        return "", "", "unknown"
+
+    def contains(name: str) -> bool:
+        return re.search(rf"\b{re.escape(name)}\b", text) is not None
+
+    for city in sorted(_SYDNEY_METRO, key=len, reverse=True):
+        if contains(city):
+            return city, "nsw", "sydney_metro"
+
+    for city in sorted(_NSW_REGIONAL, key=len, reverse=True):
+        if contains(city):
+            return city, "nsw", "nsw_regional"
+
+    for city in sorted(_OTHER_STATE_CITIES, key=len, reverse=True):
+        if contains(city):
+            return city, _OTHER_STATE_CITIES[city], "other_state"
+
+    for term in _NATIONAL_TERMS:
+        if contains(term) and text.strip() in _NATIONAL_TERMS:
+            return "", "", "national"
+
+    for name in sorted(_STATE_NAMES, key=len, reverse=True):
+        if contains(name):
+            state = _STATE_NAMES[name]
+            return "", state, "nsw_regional" if state == "nsw" else "other_state"
+
+    for term in _NATIONAL_TERMS:
+        if contains(term):
+            return "", "", "national"
+
+    return "", "", "unknown"
+
+
+def locations_compatible(a_bucket: str, b_bucket: str) -> bool:
+    """Used as a dedup guard, not a key. Unknown is compatible with anything."""
+    if "unknown" in (a_bucket, b_bucket) or "national" in (a_bucket, b_bucket):
+        return True
+    return a_bucket == b_bucket

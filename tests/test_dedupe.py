@@ -1,0 +1,305 @@
+from datetime import date
+
+from src.dedupe import collapse_intra_run, is_same_job, jaccard, reconcile
+from src.models import Job
+from src.normalise import (
+    normalise_company,
+    normalise_location,
+    normalise_title,
+    title_tokens,
+)
+
+THRESHOLD = 0.85
+
+
+def mk(title, company, location, source_id, *, first_seen=date(2026, 8, 1), url=""):
+    city, state, bucket = normalise_location(location)
+    source = source_id.split(":")[0]
+    return Job(
+        title=title,
+        company=company,
+        location=location,
+        url=url or f"https://example.test/{source_id}",
+        source=source,
+        all_sources=source,
+        source_ids=source_id,
+        company_norm=normalise_company(company),
+        title_norm=normalise_title(title),
+        location_city=city,
+        location_state=state,
+        location_bucket=bucket,
+        first_seen=first_seen,
+        last_seen=first_seen,
+    )
+
+
+# --- similarity primitives -------------------------------------------------
+
+def test_jaccard_edges():
+    assert jaccard(frozenset(), frozenset({"a"})) == 0.0
+    assert jaccard(frozenset({"a"}), frozenset({"a"})) == 1.0
+    assert jaccard(frozenset({"a", "b"}), frozenset({"b", "c"})) == 1 / 3
+
+
+def test_word_order_does_not_break_matching():
+    a = mk("Vacation Student - Mechanical", "Arup", "Sydney", "adzuna:1")
+    b = mk("Mechanical Vacation Student", "Arup Group", "Sydney NSW", "seek:2")
+    assert is_same_job(a, b, THRESHOLD)
+
+
+def test_internship_and_intern_are_the_same_token():
+    assert title_tokens(normalise_title("Engineering Internship")) == title_tokens(
+        normalise_title("Engineering Intern")
+    )
+
+
+def test_company_legal_suffixes_do_not_block_a_match():
+    a = mk("Engineering Intern", "ARUP Australia Pty Ltd", "Sydney", "adzuna:1")
+    b = mk("Engineering Intern", "Arup", "Sydney", "seek:2")
+    assert is_same_job(a, b, THRESHOLD)
+
+
+def test_different_companies_never_match():
+    a = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")
+    b = mk("Engineering Intern", "Aurecon", "Sydney", "seek:2")
+    assert not is_same_job(a, b, THRESHOLD)
+
+
+def test_different_roles_at_the_same_company_do_not_match():
+    a = mk("Mechanical Engineering Intern", "Arup", "Sydney", "adzuna:1")
+    b = mk("Software Developer", "Arup", "Sydney", "adzuna:2")
+    assert not is_same_job(a, b, THRESHOLD)
+
+
+def test_incompatible_locations_block_a_fuzzy_match():
+    a = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")
+    b = mk("Engineering Intern", "Arup", "Melbourne", "seek:2")
+    assert not is_same_job(a, b, THRESHOLD)
+
+
+def test_unknown_location_does_not_block_a_match():
+    # The GradConnection case: often no location at all.
+    a = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")
+    b = mk("Engineering Intern", "Arup", "", "gradconnection:2")
+    assert is_same_job(a, b, THRESHOLD)
+
+
+def test_location_formatting_differences_do_not_fork_the_row():
+    """The exact failure a location-in-the-hash key would produce."""
+    variants = [
+        mk("Engineering Intern", "Arup", "Australia, New South Wales, Sydney", "adzuna:1"),
+        mk("Engineering Intern", "Arup", "Sydney CBD, Inner West & Eastern Suburbs", "seek:2"),
+        mk("Engineering Intern", "Arup", "Sydney NSW 2000", "indeed:3"),
+    ]
+    survivors, _ = collapse_intra_run(variants, THRESHOLD)
+    assert len(survivors) == 1
+    assert survivors[0].all_source_set == {"adzuna", "seek", "indeed"}
+
+
+# --- stage 0: intra-run ----------------------------------------------------
+
+def test_intra_run_collapse_by_native_id():
+    """One run fires several queries; the same job returns on more than one."""
+    jobs = [
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+    ]
+    survivors, stats = collapse_intra_run(jobs, THRESHOLD)
+    assert len(survivors) == 1
+    assert stats.intra_run_exact == 2
+    assert stats.incoming == 3
+
+
+def test_intra_run_keeps_genuinely_different_jobs():
+    jobs = [
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+        mk("Structural Drafter", "Aurecon", "Melbourne", "adzuna:2"),
+        mk("Workshop Assistant", "Cochlear", "Macquarie Park", "adzuna:3"),
+    ]
+    survivors, stats = collapse_intra_run(jobs, THRESHOLD)
+    assert len(survivors) == 3
+    assert stats.intra_run_collapsed == 0
+
+
+# --- stages 1-2: against the store ----------------------------------------
+
+def test_exact_match_updates_rather_than_inserts():
+    existing = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")]
+    incoming = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")]
+    result = reconcile(incoming, existing, threshold=THRESHOLD)
+    assert result.to_insert == []
+    assert len(result.to_update) == 1
+    assert result.stats.exact_matches == 1
+    assert result.stats.new == 0
+
+
+def test_second_run_finds_nothing_new():
+    """The core idempotency proof."""
+    first = [
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+        mk("Workshop Assistant", "Cochlear", "Macquarie Park", "adzuna:2"),
+    ]
+    run1 = reconcile(first, [], threshold=THRESHOLD)
+    assert run1.stats.new == 2
+
+    stored = run1.to_insert
+    run2 = reconcile(
+        [mk(j.title, j.company, j.location, list(j.source_id_set)[0]) for j in first],
+        stored,
+        threshold=THRESHOLD,
+    )
+    assert run2.stats.new == 0
+    assert run2.to_insert == []
+    assert len(run2.to_update) == 2
+
+
+def test_cross_source_match_preserves_the_original_id_and_first_seen():
+    existing = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1",
+                   first_seen=date(2026, 7, 1))]
+    original_id = existing[0].id
+    incoming = [mk("Engineering Internship", "Arup Group", "Sydney NSW", "seek:77",
+                   first_seen=date(2026, 8, 11))]
+
+    result = reconcile(incoming, existing, threshold=THRESHOLD)
+    assert result.to_insert == []
+    assert result.stats.fuzzy_matches == 1
+
+    merged = result.to_update[0]
+    assert merged.id == original_id
+    assert merged.first_seen == date(2026, 7, 1)
+    assert merged.source == "adzuna"                      # first seen wins
+    assert merged.source_id_set == {"adzuna:1", "seek:77"}
+    assert merged.all_source_set == {"adzuna", "seek"}
+
+
+def test_two_incoming_records_never_double_claim_one_stored_row():
+    existing = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")]
+    incoming = [
+        mk("Engineering Intern", "Arup", "Sydney", "seek:2"),
+        mk("Engineering Internship", "Arup", "Sydney", "indeed:3"),
+    ]
+    result = reconcile(incoming, existing, threshold=THRESHOLD)
+    assert result.to_insert == []
+    assert len(result.to_update) == 1, "both should fold onto the same stored row"
+    assert result.to_update[0].all_source_set == {"adzuna", "seek", "indeed"}
+
+
+def test_new_job_is_inserted_with_its_own_id():
+    existing = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")]
+    incoming = [mk("Robotics Intern", "Cochlear", "Macquarie Park", "adzuna:2")]
+    result = reconcile(incoming, existing, threshold=THRESHOLD)
+    assert len(result.to_insert) == 1
+    assert result.to_insert[0].id != existing[0].id
+    assert result.stats.new == 1
+
+
+def test_missing_company_falls_back_to_exact_id_matching_only():
+    existing = [mk("Engineering Intern", "", "Sydney", "adzuna:1")]
+    incoming = [mk("Engineering Intern", "", "Sydney", "seek:2")]
+    result = reconcile(incoming, existing, threshold=THRESHOLD)
+    # No company to block on, so these stay separate rather than being
+    # collapsed on title alone.
+    assert len(result.to_insert) == 1
+
+
+def test_merge_prefers_the_longer_description_and_any_closing_date():
+    existing = [mk("Engineering Intern", "Arup", "Sydney", "adzuna:1")]
+    existing[0].description = "short snippet…"
+    existing[0].description_is_complete = False
+
+    fresh = mk("Engineering Intern", "Arup", "Sydney", "gradconnection:9")
+    fresh.description = "A much longer, complete description with eligibility details."
+    fresh.description_is_complete = True
+    fresh.closing_date = date(2026, 9, 1)
+
+    result = reconcile([fresh], existing, threshold=THRESHOLD)
+    merged = result.to_update[0]
+    assert merged.description_is_complete is True
+    assert merged.closing_date == date(2026, 9, 1)
+
+
+# --- post-migration duplicate detection ------------------------------------
+
+def test_find_duplicate_pairs_keeps_the_older_row():
+    from src.dedupe import find_duplicate_pairs
+
+    older = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1",
+               first_seen=date(2026, 7, 1))
+    newer = mk("Engineering Internship", "Arup Group", "Sydney", "seek:2",
+               first_seen=date(2026, 8, 1))
+    pairs = find_duplicate_pairs([newer, older], THRESHOLD)
+    assert len(pairs) == 1
+    keep, drop = pairs[0]
+    assert keep.id == older.id
+    assert drop.id == newer.id
+
+
+def test_find_duplicate_pairs_returns_nothing_for_distinct_rows():
+    from src.dedupe import find_duplicate_pairs
+
+    rows = [
+        mk("Engineering Intern", "Arup", "Sydney", "adzuna:1"),
+        mk("Workshop Assistant", "Cochlear", "Macquarie Park", "adzuna:2"),
+        mk("Structural Drafter", "Aurecon", "Melbourne", "adzuna:3"),
+    ]
+    assert find_duplicate_pairs(rows, THRESHOLD) == []
+
+
+class TestSalaryProvenance:
+    """PLAN.md s5/s8.2: never rank a predicted figure as if the employer had
+    published it. Adzuna predicts; an alert email quotes. Merge order must not
+    decide which number survives -- and Adzuna is always fetched first.
+    """
+
+    def _pair(self):
+        estimated = Job(
+            company_norm="aecom", title_norm="summer intern acoustics",
+            source_ids="adzuna:1", all_sources="adzuna", source="adzuna",
+            location_bucket="sydney_metro",
+            salary_min=58000, salary_max=72000, salary_is_estimated=True,
+        )
+        stated = Job(
+            company_norm="aecom", title_norm="summer intern acoustics",
+            source_ids="gradconnection:h1", all_sources="gradconnection",
+            source="gradconnection", location_bucket="sydney_metro",
+            salary_min=60000, salary_max=70000, salary_is_estimated=False,
+        )
+        return estimated, stated
+
+    def test_stated_replaces_estimated(self):
+        estimated, stated = self._pair()
+        merged, _ = collapse_intra_run([estimated, stated], 0.85)
+        assert len(merged) == 1
+        assert merged[0].salary_is_estimated is False
+        assert (merged[0].salary_min, merged[0].salary_max) == (60000, 70000)
+
+    def test_estimated_never_replaces_stated(self):
+        estimated, stated = self._pair()
+        merged, _ = collapse_intra_run([stated, estimated], 0.85)
+        assert len(merged) == 1
+        assert merged[0].salary_is_estimated is False
+        assert (merged[0].salary_min, merged[0].salary_max) == (60000, 70000)
+
+    def test_a_stored_stated_salary_survives_an_adzuna_refetch(self):
+        estimated, stated = self._pair()
+        result = reconcile([estimated], [stated], threshold=0.85)
+        assert len(result.to_update) == 1
+        assert result.to_update[0].salary_is_estimated is False
+        assert result.to_update[0].salary_min == 60000
+
+    def test_a_like_for_like_refresh_still_updates(self):
+        old = Job(company_norm="aecom", title_norm="intern", source_ids="adzuna:1",
+                  all_sources="adzuna", location_bucket="sydney_metro",
+                  salary_min=50000, salary_is_estimated=True)
+        fresh = Job(company_norm="aecom", title_norm="intern", source_ids="adzuna:1",
+                    all_sources="adzuna", location_bucket="sydney_metro",
+                    salary_min=55000, salary_is_estimated=True)
+        result = reconcile([fresh], [old], threshold=0.85)
+        assert result.to_update[0].salary_min == 55000
+
+    def test_a_source_with_no_salary_does_not_erase_one(self):
+        estimated, stated = self._pair()
+        stated.salary_min = stated.salary_max = None
+        merged, _ = collapse_intra_run([estimated, stated], 0.85)
+        assert merged[0].salary_min == 58000
