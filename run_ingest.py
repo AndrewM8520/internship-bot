@@ -150,9 +150,23 @@ def _sync_sheet(config, store, args):
     if args.no_sheet or not config.get("sheets.enabled", False):
         return None
     try:
-        from src.sheet import SheetSync, open_worksheet
-        sync = SheetSync(open_worksheet(config), store)
-        return sync.sync()
+        from src.sheet import (
+            HEADERS, TOP_HEADERS, SheetSync, TopView, open_named, open_spreadsheet,
+        )
+        spreadsheet = open_spreadsheet(config)
+        worksheet = open_named(
+            spreadsheet, config.get("sheets.worksheet", "jobs"), cols=len(HEADERS)
+        )
+        sync = SheetSync(worksheet, store)
+        stats = sync.sync()
+        # After sync(), so the ranked tab reflects this cycle's phone edits.
+        title = config.get("sheets.top_worksheet", "top")
+        if title:
+            TopView(
+                open_named(spreadsheet, title, cols=len(TOP_HEADERS)),
+                store, config,
+            ).write()
+        return stats
     except MissingSecret as exc:
         print(f"\nskipping sheet sync: {exc}\n", file=sys.stderr)
     except Exception as exc:

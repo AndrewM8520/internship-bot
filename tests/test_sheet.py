@@ -286,3 +286,145 @@ class TestDryRun:
         _job(store)
         stats = SheetSync(FakeWorksheet(), store, dry_run=True).push()
         assert stats.rows_appended == 1
+
+
+# -- the ranked phone tab -----------------------------------------------------
+
+class FakeTopWorksheet(FakeWorksheet):
+    """The ranked tab is rewritten whole, so it needs clear() and a multi-row
+    update(), neither of which the `jobs` fake exercises."""
+
+    def __init__(self, grid=None):
+        super().__init__(grid)
+        self.cleared = 0
+
+    def clear(self):
+        self.cleared += 1
+        self.grid = []
+
+    def update(self, values, range_name=None, value_input_option=None):
+        self.grid = [[str(v) for v in row] for row in values]
+
+
+def _config(**over):
+    from src.config import Config
+
+    base = {"sheets": {"top_limit": 60}}
+    base["sheets"].update(over)
+    return Config(base)
+
+
+def _surfaced(store, **kw):
+    """A job that passes all three gates, so it belongs on the ranked tab."""
+    base = dict(eligibility_verdict="open", role_level="student",
+                relevance="relevant", status="new")
+    base.update(kw)
+    return _job(store, **base)
+
+
+class TestTopView:
+    def test_it_ranks_by_deadline_then_score(self, store):
+        from src.sheet import TopView
+
+        far = _surfaced(store, source_ids="a:1", score=99.0,
+                        closing_date=date(2026, 12, 1))
+        soon = _surfaced(store, source_ids="a:2", score=10.0,
+                         closing_date=date(2026, 8, 20))
+        undated_high = _surfaced(store, source_ids="a:3", score=80.0)
+        undated_low = _surfaced(store, source_ids="a:4", score=20.0)
+
+        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        assert [j.id for j in view.rows()] == [
+            soon.id, far.id, undated_high.id, undated_low.id
+        ]
+
+    def test_a_missing_deadline_sorts_after_every_real_one(self, store):
+        """Not 'closes never' and not 'closes today' -- absent."""
+        from src.sheet import TopView
+
+        undated = _surfaced(store, source_ids="a:1", score=99.0)
+        dated = _surfaced(store, source_ids="a:2", score=1.0,
+                          closing_date=date(2027, 1, 1))
+        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        assert [j.id for j in view.rows()] == [dated.id, undated.id]
+
+    def test_only_rows_that_pass_all_three_gates_appear(self, store):
+        from src.sheet import TopView
+
+        good = _surfaced(store, source_ids="a:1")
+        _job(store, source_ids="a:2", eligibility_verdict="open",
+             role_level="professional", relevance="relevant")     # not a student role
+        _job(store, source_ids="a:3", eligibility_verdict="graduates_only",
+             role_level="student", relevance="relevant")          # wrong year
+        _job(store, source_ids="a:4", eligibility_verdict="open",
+             role_level="student", relevance="off_topic")         # wrong field
+
+        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        assert [j.id for j in view.rows()] == [good.id]
+
+    def test_acted_on_listings_drop_off(self, store):
+        """The tab is a reading list, so what you have declined leaves it.
+        `applied` stays -- it is still live until you hear back."""
+        from src.sheet import TopView
+
+        kept = _surfaced(store, source_ids="a:1", status="applied")
+        _surfaced(store, source_ids="a:2", status="not_interested")
+        _surfaced(store, source_ids="a:3", status="rejected")
+
+        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        assert [j.id for j in view.rows()] == [kept.id]
+
+    def test_it_is_capped(self, store):
+        from src.sheet import TopView
+
+        for i in range(10):
+            _surfaced(store, source_ids=f"a:{i}", score=float(i))
+        view = TopView(FakeTopWorksheet(), store, _config(top_limit=3),
+                       dry_run=True)
+        assert len(view.rows()) == 3
+
+    def test_the_sheet_is_cleared_so_a_shrinking_list_leaves_nothing_behind(
+        self, store
+    ):
+        """Stale rows from a longer previous run would read as current."""
+        from src.sheet import TOP_HEADERS, TopView
+
+        _surfaced(store, source_ids="a:1")
+        worksheet = FakeTopWorksheet([["old"] * len(TOP_HEADERS)] * 40)
+        TopView(worksheet, store, _config()).write()
+
+        assert worksheet.cleared == 1
+        assert len(worksheet.grid) == 3          # note + header + one listing
+        assert worksheet.grid[1] == list(TOP_HEADERS)
+        assert "READ ONLY" in worksheet.grid[0][0]
+
+    def test_a_dry_run_writes_nothing(self, store):
+        from src.sheet import TopView
+
+        _surfaced(store, source_ids="a:1")
+        worksheet = FakeTopWorksheet()
+        stats = TopView(worksheet, store, _config(), dry_run=True).write()
+        assert worksheet.cleared == 0
+        assert worksheet.grid == []
+        assert stats.rows_updated == 1
+
+    def test_it_never_reads_the_tab_back(self, store):
+        """The whole reason it is safe to re-sort. If this tab were ever a
+        source of user edits, re-sorting it would move rows under the user's
+        finger -- the exact failure `jobs` avoids by never sorting."""
+        from src.sheet import TopView
+
+        _surfaced(store, source_ids="a:1", status="applied")
+
+        class Explodes(FakeTopWorksheet):
+            def get_all_values(self):
+                raise AssertionError("the ranked tab must never be read back")
+
+        TopView(Explodes(), store, _config()).write()
+
+    def test_the_phone_columns_stay_narrow_and_lead_with_the_title(self):
+        from src.sheet import TOP_HEADERS
+
+        assert TOP_HEADERS[0] == "title"
+        assert len(TOP_HEADERS) <= 10
+        assert TOP_HEADERS[-1] == "id"      # present for mark.py, last on screen

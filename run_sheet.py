@@ -20,7 +20,14 @@ import sys
 
 from src.config import MissingSecret, load_config
 from src.report import print_sheet_summary
-from src.sheet import SheetSync, open_worksheet
+from src.sheet import (
+    HEADERS,
+    SheetSync,
+    TOP_HEADERS,
+    TopView,
+    open_named,
+    open_spreadsheet,
+)
 from src.store import Store
 
 
@@ -38,6 +45,21 @@ def parse_args(argv=None):
     return p.parse_args(argv)
 
 
+def _write_top(spreadsheet, store, config, dry_run):
+    """Rebuild the ranked tab. Never fails the sync that already succeeded."""
+    title = config.get("sheets.top_worksheet", "top")
+    if not title:
+        return None
+    try:
+        worksheet = open_named(spreadsheet, title, cols=len(TOP_HEADERS))
+        view = TopView(worksheet, store, config, dry_run=dry_run)
+        return view.write()
+    except Exception as exc:
+        print(f"\nranked tab failed (the sync itself is fine): {exc}\n",
+              file=sys.stderr)
+    return None
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     if args.pull_only and args.push_only:
@@ -46,7 +68,10 @@ def main(argv=None) -> int:
 
     config = load_config()
     try:
-        worksheet = open_worksheet(config)
+        spreadsheet = open_spreadsheet(config)
+        worksheet = open_named(
+            spreadsheet, config.get("sheets.worksheet", "jobs"), cols=len(HEADERS)
+        )
     except MissingSecret as exc:
         print(f"\n{exc}\n", file=sys.stderr)
         return 2
@@ -67,6 +92,17 @@ def main(argv=None) -> int:
         else:
             sync.sync()
         print_sheet_summary(sync.stats)
+
+        # After the push, never before: the ranked tab is built from what
+        # SQLite holds once this cycle's phone edits have been pulled in, so a
+        # listing marked `not_interested` on the phone drops off it the same
+        # run rather than the next one.
+        if not args.pull_only:
+            top = _write_top(spreadsheet, store, config, args.dry_run)
+            if top is not None:
+                print(f"  ranked tab       {top.rows_updated} row(s) -> "
+                      f"`{config.get('sheets.top_worksheet', 'top')}`"
+                      + ("  (dry run)" if args.dry_run else ""))
         return 0
     finally:
         store.close()

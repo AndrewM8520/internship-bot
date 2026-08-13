@@ -144,6 +144,12 @@ sheets:
   # Set enabled: false to run the pipeline without touching Google at all.
   enabled: true
   worksheet: jobs
+  # A second, read-only tab: the same rows ranked and cut to nine columns, so
+  # the sheet is usable on a phone. `jobs` never re-sorts (a row that moves is
+  # a row you type the wrong status into), which is what makes it safe to edit
+  # and painful to read -- this is where ranking lives instead.
+  top_worksheet: top
+  top_limit: 60
 
 dedupe:
   title_similarity: 0.85           # token-set Jaccard threshold
@@ -445,13 +451,22 @@ watchlist_check:
 # careers page has not been identified yet.
 watchlist:
   tier1:
-    - cochlear
-    - resmed
+    - name: cochlear
+      careers_url: https://cochlear.wd3.myworkdayjobs.com/Cochlear_Careers
+      mode: api                  # workday, 85 roles
+    - name: resmed
+      careers_url: https://resmed.wd3.myworkdayjobs.com/ResMed_External_Careers
+      mode: api                  # workday, 235 roles
+    - name: thales
+      careers_url: https://thales.wd3.myworkdayjobs.com/Careers
+      mode: api                  # workday, 2000+ roles worldwide
     - name: boeing
       careers_url: https://boeing.wd1.myworkdayjobs.com/en-US/EXTERNAL_CAREERS
       mode: api                  # workday, 730 roles worldwide
-    - thales
-    - bae systems
+    # Also SmartRecruiters, so also hash-only -- see the note on bosch below.
+    - name: bae systems
+      careers_url: https://careers.smartrecruiters.com/BAESystems3
+      mode: hash
     # SmartRecruiters' API is off limits: api.smartrecruiters.com/robots.txt
     # is `User-agent: * / Disallow: /`, with an explicit Allow only for
     # LinkedInBot. The adapter works -- it was verified against this very
@@ -469,7 +484,18 @@ watchlist:
     - name: aurecon
       careers_url: https://aurecongroup.wd3.myworkdayjobs.com/aurecon
       mode: api                  # workday, 248 roles
-    - arup
+    # Taleo, which has no adapter, but jobs.arup.com/latest-jobs is genuinely
+    # server-rendered and lists 386 real titles, so the hash means something.
+    # CAVEAT: it flapped once in three stability checks, then matched twice.
+    # If it starts reporting "changed" every run, demote it to `skip` -- a
+    # section that always fires is a section you stop reading. Arup matters
+    # here: PLAN.md s2.1 makes its "welcomes all students" wording the
+    # canonical case this whole project is built to catch.
+    - name: arup
+      careers_url: https://jobs.arup.com/latest-jobs
+      mode: hash
+    # wsp (403) and jacobs (202, empty body) both answer scripted requests
+    # with a bot wall. PLAN.md s3: not what this project does.
     - wsp
     - jacobs
     - ghd
@@ -483,5 +509,8 @@ watchlist:
     # project does. TfNSW and Sydney Trains both advertise through it.
     - transport for nsw
     - sydney water
+    # SuccessFactors, and its board renders client-side: the served HTML is
+    # 307 characters reading "Loading...". Nothing to hash and nothing to
+    # parse, which is exactly what `skip` is for.
     - ausgrid
     - sydney trains

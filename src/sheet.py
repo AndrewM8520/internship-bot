@@ -78,6 +78,25 @@ COMPUTED_HEADERS = tuple(h for h in HEADERS if h not in USER_HEADERS)
 
 ID_COLUMN = 0
 
+#: The phone view. 27 columns is a spreadsheet; on a phone it is a horizontal
+#: scroll where the title has left the screen by the time you reach the score.
+#: This is the same data, ranked, cut to what answers "is this worth a tap".
+#:
+#: `id` is last, not first: it earns its place only for tools/mark.py, and on
+#: a phone the first column is the one you can actually read without scrolling.
+TOP_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("title", "title"),
+    ("company", "company"),
+    ("location", "location"),
+    ("closes", "closing_date"),
+    ("eligibility", "eligibility_verdict"),
+    ("score", "score"),
+    ("status", "status"),
+    ("url", "url"),
+    ("id", "id"),
+)
+TOP_HEADERS = tuple(header for header, _ in TOP_COLUMNS)
+
 
 @dataclass
 class SyncStats:
@@ -109,14 +128,13 @@ def job_row(job: Job) -> list[Any]:
     return [_cell(getattr(job, attr)) for _, attr in COLUMNS]
 
 
-def open_worksheet(config: Config):
-    """Authorise and return the worksheet. Imports gspread lazily.
+def open_spreadsheet(config: Config):
+    """Authorise and return the spreadsheet. Imports gspread lazily.
 
     Note the scope: `spreadsheets` only. gspread's open_by_key() talks solely
     to the Sheets API, so the Drive API does NOT need to be enabled on the
     project -- Drive is only required for opening a sheet by name or listing
-    them. PLAN.md s12 lists enabling Drive as outstanding; it is not a
-    blocker for this path.
+    them.
     """
     import gspread                                    # noqa: PLC0415
     from google.oauth2.service_account import Credentials  # noqa: PLC0415
@@ -135,15 +153,29 @@ def open_worksheet(config: Config):
             "Download it from the Google Cloud console and chmod 600 it."
         ) from exc
 
-    client = gspread.authorize(creds)
-    spreadsheet = client.open_by_key(sheet_id)
-    title = config.get("sheets.worksheet", "jobs")
+    return gspread.authorize(creds).open_by_key(sheet_id)
 
+
+def open_named(spreadsheet, title: str, *, cols: int):
     try:
         return spreadsheet.worksheet(title)
     except Exception:
         # First run: the tab does not exist yet.
-        return spreadsheet.add_worksheet(title=title, rows=1000, cols=len(HEADERS))
+        return spreadsheet.add_worksheet(title=title, rows=1000, cols=cols)
+
+
+def open_worksheet(config: Config):
+    """Authorise and return the worksheet. Imports gspread lazily.
+
+    Note the scope: `spreadsheets` only. gspread's open_by_key() talks solely
+    to the Sheets API, so the Drive API does NOT need to be enabled on the
+    project -- Drive is only required for opening a sheet by name or listing
+    them. PLAN.md s12 lists enabling Drive as outstanding; it is not a
+    blocker for this path.
+    """
+    spreadsheet = open_spreadsheet(config)
+    title = config.get("sheets.worksheet", "jobs")
+    return open_named(spreadsheet, title, cols=len(HEADERS))
 
 
 class SheetSync:
@@ -373,6 +405,77 @@ class SheetSync:
         self.pull()
         self._grid = None          # pull may have changed what push should see
         self.push()
+        return self.stats
+
+
+class TopView:
+    """A ranked, phone-sized second tab.
+
+    The `jobs` tab deliberately never re-sorts -- see SheetSync._ordered(): a
+    row that moves between runs is a row you start typing a status into and
+    get the wrong job. That rule is what makes `jobs` safe to edit and
+    unpleasant to read, since the interesting listing is at row 600 by
+    first_seen.
+
+    So ranking goes somewhere else rather than being traded against that.
+    This tab is a pure projection, rewritten top to bottom every sync, and
+    nothing here is ever read back -- which is exactly why it is free to
+    re-sort. `status` is shown so you can see what you have already actioned,
+    but it is display only; typing here would be typing into a cell that the
+    next sync overwrites, so the header row says so.
+
+    Everything on it has passed all three gates, so it is the digest's
+    reading list, kept between digests.
+    """
+
+    NOTE = ("READ ONLY — rebuilt every sync. Edit status on the `jobs` tab "
+            "(match on id) or with tools/mark.py.")
+
+    def __init__(self, worksheet, store: Store, config, *, dry_run: bool = False):
+        self.worksheet = worksheet
+        self.store = store
+        self.config = config
+        self.dry_run = dry_run
+        self.stats = SyncStats(dry_run=dry_run)
+
+    def rows(self) -> list[Job]:
+        from src.digest import is_surfaced         # noqa: PLC0415
+
+        limit = int(self.config.get("sheets.top_limit", 60))
+        jobs = [
+            j for j in self.store.all_jobs()
+            if is_surfaced(j) and j.status not in ("rejected", "not_interested")
+        ]
+        # Deadline first, then score -- the digest's order (PLAN.md s9), for
+        # the same reason: a deadline outranks a better role closing next
+        # month. Anything without a stated closing date sorts after everything
+        # that has one, rather than being treated as "closes never".
+        jobs.sort(key=lambda j: (j.closing_date or date.max, -j.score))
+        return jobs[:limit]
+
+    def write(self) -> SyncStats:
+        jobs = self.rows()
+        self.stats.rows_updated = len(jobs)
+        if self.dry_run:
+            return self.stats
+
+        values = [[self.NOTE] + [""] * (len(TOP_HEADERS) - 1),
+                  list(TOP_HEADERS)]
+        values += [
+            [_cell(getattr(job, attr)) for _, attr in TOP_COLUMNS] for job in jobs
+        ]
+
+        # Clear first: this tab shrinks as well as grows, and leftover rows
+        # from a longer previous run would read as current listings.
+        self.worksheet.clear()
+        self.worksheet.update(
+            values, f"A1:{_column_letter(len(TOP_HEADERS))}{len(values)}",
+            value_input_option="RAW",
+        )
+        try:
+            self.worksheet.freeze(rows=2)
+        except Exception as exc:                       # cosmetic only
+            self.stats.errors.append(f"could not freeze header: {exc}")
         return self.stats
 
 

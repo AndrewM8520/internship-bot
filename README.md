@@ -183,12 +183,13 @@ it just never had the text. Careers pages have it:
 
 | | before | after |
 |---|---|---|
-| `open` eligibility verdicts | 0 / 704 | **2**, one at high confidence |
-| rows with a complete description | 0 | **13 of 13** watchlist rows |
+| `open` eligibility verdicts | 0 / 704 | **2** |
+| rows with a complete description | 0 | **27 of 27** watchlist rows |
 | rows with a closing date | 4 (all SEEK Grad) | **20** |
 
-Small numbers, and they should be: 13 Australian listings across 5 employers.
-The point is that the number is no longer structurally zero.
+Small numbers, and they should be: 27 Australian listings across 10 employers,
+of which 2 pass all three gates. The point is that the count is no longer
+structurally zero — it was not a tuning problem, it was a missing-data one.
 
 ### The ladder
 
@@ -222,9 +223,28 @@ The probe reports the ATS, JSON-LD count, sample titles and — with
 `--stability` — whether the hash survives two identical requests thirty seconds
 apart. It prints the `config.yaml` block to paste in. It writes nothing.
 
-Found so far: **Boeing, ABB, Aurecon, SMEC** (Workday) and **Bosch**
-(SmartRecruiters). Still unknown: Cochlear, ResMed, Thales, BAE, Siemens, Arup,
-WSP, Jacobs, GHD, Downer, and the four NSW public-sector employers.
+**10 of 19 employers are wired up.** Every URL below was confirmed by calling
+the ATS, not by trusting a search result:
+
+| Employer | Serves via | Mode |
+|---|---|---|
+| Cochlear, ResMed, Thales, Boeing, ABB, Aurecon, SMEC | Workday | `api` |
+| Bosch, BAE Systems | SmartRecruiters | `hash` — robots blocks the API |
+| Arup | Taleo | `hash` — real listings page, no adapter |
+
+The other nine are blocked rather than pending, and each for a stated reason:
+
+- **WSP, Jacobs** — answer scripted requests with a bot wall (403 / empty 202).
+- **Ausgrid** — SuccessFactors, rendered client-side: the served HTML is 307
+  characters reading "Loading...". Nothing to hash, nothing to parse.
+- **TfNSW, Sydney Trains** — advertise through `iworkfor.nsw.gov.au`, also
+  behind a bot wall.
+- **Siemens, GHD, Downer, Sydney Water** — no listings page found that answers
+  a plain request. GHD's own careers page tells you to search SEEK or LinkedIn,
+  which the pipeline already covers.
+
+`PLAN.md` §3 is explicit that fighting bot detection is not what this project
+does, so the walled ones stay unfetched rather than being worked around.
 
 ### Three things learned the hard way
 
@@ -304,6 +324,28 @@ Ingest is deliberately not daily: at ~14 Adzuna calls a run, four runs a week
 is ~240 calls a month against a trial quota that third parties put near 1,000
 and that Adzuna does not publish.
 
+## The sheet has two tabs
+
+| Tab | What it is |
+|---|---|
+| `jobs` | Everything, 27 columns, **never re-sorted**. The one you edit. |
+| `top` | The best 60, ranked, 9 columns. **Read only** — rebuilt every sync. |
+
+`jobs` never re-sorts on purpose. A row that moves between runs is a row you
+start typing a status into on a phone and get the wrong job — so it stays in
+`first_seen` order forever, which makes it safe to edit and horrible to read,
+because the interesting listing is at row 600.
+
+Rather than trade one against the other, ranking lives on its own tab. `top`
+is a pure projection — nothing is ever read back off it — which is precisely
+what makes it free to re-sort. It holds only rows that passed all three gates,
+minus anything marked `rejected` or `not_interested`, ordered by **closing date
+first, then score**: the digest's order, for the digest's reason.
+
+Read on `top`, edit on `jobs` (match on `id`) or with `tools/mark.py`. Typing
+into `top` is harmless but pointless — the next sync overwrites it, and the
+first row of the tab says so.
+
 ## Marking a job
 
 `status`, `applied_date` and `notes` are yours. The pipeline can never write
@@ -358,9 +400,9 @@ Numbering follows `PLAN.md` §11.
 - [x] **6** Dedup (built into Phase 1)
 - [x] **7** Digest + urgent alert — sent for real 2026-08-12
 - [x] **8** systemd timers — installed and verified; lingering enabled 2026-08-13
-- [~] **9** Watchlist checker — built 2026-08-13. **5 of 19 employers have a
-      careers URL**; the rest need one found (see below). This is the phase
-      that produced the project's first `open` eligibility verdicts.
+- [~] **9** Watchlist checker — built 2026-08-13. **10 of 19 employers wired
+      up**; the other 9 are blocked for stated reasons, not unexamined. This
+      is the phase that produced the project's first `open` verdicts.
 - [ ] **10** *(optional)* LLM scoring pass — needs `profile.md`, still unwritten
 
 Plus one addition not in `PLAN.md`: the **role-level gate** (`src/rolelevel.py`),
@@ -368,16 +410,20 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-13):** 717 rows, 579 tests green, timers installed and
-firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled.
+**Live state (2026-08-13):** 731 rows, 589 tests green, sheet synced (both
+tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
+lingering enabled.
 
 ### Waiting on the user
 
 - [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
       no longer need a login session.
-- [ ] **Careers URLs for the other 14 watchlist employers.** See "Finding a
-      careers URL" below — this is the single highest-value outstanding item,
-      because the watchlist is the only source that returns full descriptions.
+- [ ] **A CareerHub email alert for Macquarie**, plus a `src/macquarie` Gmail
+      filter and label. The portal itself is behind SSO and must not be
+      scraped — see "Next phase" below. Highest-value outstanding item.
+- [ ] Careers URLs for the 9 unwired watchlist employers, if any become
+      reachable. All nine are currently blocked for a stated reason, so this
+      is not a matter of looking harder — see "The employer watchlist".
 - [ ] Indeed alerts were created 2026-08-12 but no mail had arrived yet.
       When `src/indeed` has a real alert: capture fixtures, write
       `src/parsers/indeed.py`, register it in `src/parsers/__init__._MODULES`.
@@ -414,23 +460,24 @@ they are posted. Ranked by actual value to a first-year:
 
 ### Next phase when he says go
 
-**Finish Phase 9 by finding the remaining 14 careers URLs.** The machinery is
-built and 5 employers are live; each new URL is a config line, not code. Use
-`tools/watchlist_probe.py` and read "Finding a careers URL" above first — the
-obvious approach of guessing hostnames does not work.
+**Macquarie, via an email alert rather than a scrape.** `PLAN.md` §5 ranks the
+uni portal as the best untapped source, and the URL is
+`careerhub.mq.edu.au/students/jobs/search`. It cannot be fetched: it redirects
+to Macquarie's SAML SSO, so reading it needs his university login.
 
-Two §5 sources are still untouched and both now ride on this machinery:
+**Do not go down that road.** MQ SSO credentials unlock his whole student
+account — email, enrolment, results — and putting them in `.env` to scrape a
+job board is a bad trade whatever the ToS says. It also breaks the project's
+founding decision (§3: aggregate alerts, never scrape behind a login).
 
-- **Macquarie careers portal** — still the best untapped source in the plan.
-  Blocked, not skipped: `mq.pageuppeople.com` exists but its listing path is
-  not one of the usual PageUp ones, and `careers.mq.edu.au` returns 403 to a
-  plain request. Needs a browser to find the real URL once; after that it is a
-  `hash` or `jsonld` entry like any other.
-- **Engineers Australia** — check for an RSS feed *first*, as §5 says.
+The right move is the one the architecture already supports: **CareerHub can
+email saved-search alerts.** Turn one on, add a `src/macquarie` Gmail filter
+and label, capture fixtures once mail arrives, and write a parser like the
+other four. That is Phase 5 work, needs no credential, and gets a source that
+never reaches an aggregator.
 
-`iworkfor.nsw.gov.au` sits behind a bot wall (403 plus a JS challenge) and
-carries TfNSW and Sydney Trains. `PLAN.md` §3 is explicit that fighting bot
-detection is not what this project does, so those two stay unfetched.
+**Engineers Australia** — still untouched. Check for an RSS feed *first*, as
+§5 says; a feed is cheap and stable where an email parser is neither.
 
 ### Known limits, do not treat as bugs
 
@@ -455,6 +502,13 @@ detection is not what this project does, so those two stay unfetched.
   terms to `relevance.exclude`.
 - **Prosple is not worth more effort** until an actual job alert arrives; its
   alerts are profile-based, not saved-search, so it may never send one.
+- **Macquarie CareerHub is not scraped** (2026-08-13). It sits behind MQ's
+  SAML SSO, and those credentials unlock his whole student account. An email
+  alert into a `src/macquarie` label is the sanctioned route. Do not put
+  university credentials in `.env`.
+- **The `top` sheet tab is read-only and `jobs` is never re-sorted.** Two
+  tabs exist precisely so ranking and editing do not have to fight. Do not
+  "improve" this by sorting `jobs`.
 - **Ingest is not daily.** Four runs a week is a quota decision, not an
   oversight.
 
