@@ -1,0 +1,188 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+A personal job aggregator for a first-year Mechatronics student in Sydney. It
+pulls listings from the Adzuna API, Gmail job-alert emails and employer careers
+pages into SQLite, classifies and ranks them, projects them to a Google Sheet,
+and emails a weekly digest.
+
+`PLAN.md` is the original design and is treated as a **historical document, not
+a spec** — several deliberate departures from it are recorded in `README.md`.
+`README.md` is the human-facing reference and carries measured numbers, a
+handoff section, and a "Decisions already made — do not silently reverse" list.
+Read both before changing behaviour.
+
+## Commands
+
+```bash
+./venv/bin/python -m pytest -q                     # 630 tests, ~20s
+./venv/bin/python -m pytest tests/test_score.py -q # one file
+./venv/bin/python -m pytest -q -k relocation       # one topic
+./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
+
+./venv/bin/python run_ingest.py                    # fetch, classify, rank, store
+./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
+./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
+./venv/bin/python tools/watchlist_probe.py --all   # what each careers page supports
+./venv/bin/python tools/mark.py --find acoustics   # set status/notes by hand
+```
+
+There is no linter or formatter configured, and no build step.
+
+### Iterate offline, always
+
+Every response is cached to disk *before* it is parsed, so the classifiers,
+dedup, scoring and parsers can be re-run for free:
+
+```bash
+./venv/bin/python run_ingest.py --replay --replay-mail --replay-watchlist \
+    --no-sheet --no-email
+```
+
+`--replay` reuses `data/raw/` (0 Adzuna calls), `--replay-mail` reuses
+`data/mail/` (no IMAP), `--replay-watchlist` reuses `data/watchlist/` (0 HTTP).
+Use these by default. A live Adzuna run spends an unmeasured trial quota, and a
+live watchlist run hits ~10 third-party sites.
+
+`--db <path>` points any entrypoint at a scratch database. Copy `data/jobs.db`
+and work against the copy before touching the real store.
+
+## Architecture
+
+### The pipeline
+
+`run_ingest.py` is the spine and the order in it is load-bearing:
+
+1. **Fetch** — `src/ingest/{adzuna,gmail,watchlist}.py`, each returning
+   `list[Job]` plus a stats dataclass. Every fetcher caches raw responses
+   before parsing.
+2. **Migrate/backfill** — `store.reclean_urls`, `backfill_*`, `migrate_norms`.
+   Runs first so matching compares like with like.
+3. **Dedupe** — `src/dedupe.py:reconcile` against the existing store.
+4. **Classify** — four independent classifiers (below), applied only to
+   inserted/updated rows.
+5. **Score** — `src/score.py`.
+6. **Persist**, then urgent alerts, then the sheet sync. Alerts before the
+   sheet: a deadline matters more than a spreadsheet refresh.
+
+`run_digest.py` and `run_sheet.py` read the same store independently, so a
+broken ingest cannot silently kill the digest.
+
+### SQLite is the source of truth
+
+`PLAN.md` §7 made the Google Sheet the store; this build inverts that. The
+sheet is a **projection** of `data/jobs.db`, with one exception: `status`,
+`applied_date` and `notes` travel sheet → SQLite only.
+
+That inversion is structural, not a matter of care. `store.COMPUTED_COLUMNS`
+excludes `USER_COLUMNS`, so no pipeline code path can write them.
+`store.set_user_columns()` is the only write path and `src/sheet.py:pull()` is
+its only caller. **Do not widen that allowlist.**
+
+`src/sheet.py:sync()` is pull-then-push, deliberately. Push-then-pull would
+overwrite an 8am phone edit with a stale computed row and then read it back as
+if the user had typed it — silent and unrecoverable.
+
+### Four classifiers, three gates
+
+Each answers a different question, and each treats silence differently. That
+asymmetry is the core design idea, not an inconsistency:
+
+| Module | Question | Silence means |
+|---|---|---|
+| `eligibility.py` | what **year** does it want? | ignorance → `unknown`, never `open` |
+| `rolelevel.py` | is it a **student role at all**? | absence → not a student role |
+| `relevance.py` | is it **engineering**? | `unclear` → filed, not shown |
+| `relocation.py` | will they **pay to get him there**? | penalised (see below) |
+
+The first three are **gates**: a listing must pass all three to reach the
+digest (`src/digest.py:is_surfaced`). `relocation` is **not** a gate — it only
+feeds scoring, and only for roles outside Sydney/NSW.
+
+`relocation` penalising silence contradicts the rule the other three follow.
+That was a deliberate, user-approved decision (2026-08-13) with the trade-off
+stated; see README "Can he afford to be there?". Do not "fix" the
+inconsistency.
+
+### Scoring: core vs bonus
+
+`src/score.py` splits factors into two halves and the distinction is what stops
+missing data from distorting rankings:
+
+- **CORE** (eligibility, keyword_fit, location, source) — a weighted average
+  renormalised over whichever factors are *applicable*. A missing one is
+  dropped from numerator and denominator, not scored as zero.
+- **BONUS** (closing_urgency, relocation, watchlist, salary) — additive, and
+  may be negative. Absent data contributes exactly nothing.
+
+Pure renormalisation misbehaves on bonus-shaped data: adding an applicable
+factor below the running average *lowers* the total, so a listing that stated
+its salary would rank below an identical one that stated nothing. Volunteering
+information must never cost a job rank.
+
+Before folding a new signal into an existing factor, check the magnitude.
+`relocation` was first written inside `location`; at that factor's 0.10 weight,
+renormalised, the entire effect was under 5 points. As its own bonus factor it
+is worth 10–15.
+
+`score_reason` must name every penalty, not just what helped — a low score with
+no stated cause cannot be argued with.
+
+### Sources
+
+**Adzuna** (`src/ingest/adzuna.py`) — the only real API. Returns a description
+*snippet* and no closing date at all, so `description_is_complete=False` always.
+
+**Gmail** (`src/ingest/gmail.py` + `src/parsers/`) — queried by **label**, not
+sender. One module per source, registered in `src/parsers/__init__._MODULES`; a
+source with no registered parser is never fetched. Adding a source is: write
+the module, add to `_MODULES`, add the label to `config.yaml`.
+
+**Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
+only component allowed to fetch a web page (`PLAN.md` §3), and the only source
+returning **full** descriptions. Extraction is a generic ladder — ATS JSON API
+(Workday/Greenhouse/Lever/SmartRecruiters) → `schema.org/JobPosting` → hash-only
+change detection. One adapter per ATS *family*; no employer gets its own parser.
+Employers are read through `src/watchlist.py`, which `score.py` and
+`relevance.py` also use so the list cannot drift.
+
+## Invariants worth not breaking
+
+- **Nothing is ever deleted.** Failing a gate files a row; it does not remove
+  it. Offshore watchlist listings are declined at the door (never stored),
+  which is source scoping, not deletion.
+- **Never claim `description_is_complete` for text you did not retrieve.** That
+  flag is the only thing between the eligibility classifier and inferring
+  `open` from silence. Workday's list call carries no description; only the
+  per-listing detail call may set it.
+- **The `jobs` sheet tab is never re-sorted** — a row that moves between runs
+  is a row the user types the wrong status into. Ranking lives on the separate
+  read-only `top` tab, which is safe to re-sort precisely because nothing is
+  ever read back off it.
+- **Tests never touch the network.** `tests/conftest.py` strips credentials
+  *and* blocks the HTTP transport adapter. Stripping alone was insufficient
+  once the watchlist landed — it needs no credential, so pipeline tests started
+  calling Boeing for real. Inject a fake session; do not unblock the adapter.
+- **Parsers are written against real captured payloads**, never a
+  reconstruction — an earlier synthetic fixture produced a parser that found
+  zero jobs in the real thing. `tests/fixtures/watchlist/` holds real ATS
+  responses; email fixtures are redacted and `tests/test_redact.py` checks
+  every `.eml` on disk.
+- **Word boundaries in the keyword lexicons are load-bearing.** "housing"
+  matched inside "Automated Warehousing"; `\bhr\b` matched "8 hr shifts".
+
+## Configuration
+
+`config.yaml` holds every tunable: Adzuna queries and call budget, Gmail labels,
+classifier lexicons, scoring weights, the employer watchlist and its careers
+URLs. Retuning should not need a code change. Its comments carry the *reasons*
+and measured before/after numbers — keep that convention when editing it.
+
+Secrets live in `.env` (gitignored) and are read via `Config.secret()`.
+`service-account.json` is the Google service-account key. Neither is ever
+committed.
+
+Scheduling is user systemd units in `deploy/`, installed by `deploy/install.sh`,
+with `Persistent=true` so a run missed while the machine was off fires after
+the next boot.
