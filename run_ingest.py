@@ -26,6 +26,8 @@ from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
 from src.relevance import RelevanceClassifier
 from src.relevance import classify_job as classify_relevance
+from src.relocation import RelocationClassifier
+from src.relocation import classify_job as classify_relocation
 from src.rolelevel import RoleLevelClassifier
 from src.rolelevel import classify_job as classify_role
 from src.report import (
@@ -231,6 +233,9 @@ def main(argv=None) -> int:
         backfilled = store.backfill_relevance(RelevanceClassifier(config))
         if backfilled:
             print(f"  classified relevance for {backfilled} existing rows")
+        backfilled = store.backfill_relocation(RelocationClassifier(config))
+        if backfilled:
+            print(f"  classified relocation support for {backfilled} existing rows")
         migrated = store.migrate_norms(NORM_VERSION)
         if migrated:
             print(f"  migrated {migrated} rows to normalisation v{NORM_VERSION}")
@@ -250,6 +255,7 @@ def main(argv=None) -> int:
         classifier = EligibilityClassifier(config)
         roles = RoleLevelClassifier(config)
         relevance = RelevanceClassifier(config)
+        relocation = RelocationClassifier(config)
         for job in touched:
             verdict = classify_job(job, classifier)
             job.eligibility_verdict = verdict.verdict
@@ -264,6 +270,11 @@ def main(argv=None) -> int:
             rel = classify_relevance(job, relevance)
             job.relevance = rel.level
             job.relevance_evidence = rel.evidence
+            # Not a gate: nothing is filtered on this. It only tells scoring
+            # whether an out-of-Sydney role is affordable. See src/score.py.
+            move = classify_relocation(job, relocation)
+            job.relocation_support = move.level
+            job.relocation_evidence = move.evidence
 
         apply_scores(touched, Scorer(config))
 

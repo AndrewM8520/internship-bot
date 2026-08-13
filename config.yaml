@@ -273,6 +273,10 @@ scoring:
     closing_urgency: 0.20
     keyword_fit: 0.15
     location: 0.10
+    # Affordability, not preference -- see scoring.relocation below. Second
+    # only to closing_urgency among the bonus factors, because a role he
+    # cannot pay to reach is worth as little as one whose deadline has passed.
+    relocation: 0.15
     watchlist: 0.06
     salary: 0.02
     source: 0.02
@@ -291,6 +295,42 @@ scoring:
     national: 0.50
     unknown: 0.40
     other_state: 0.35          # relocation is acceptable, so never zero
+
+  # DECIDED 2026-08-13. PLAN.md s12's "interstate relocation: yes" was about
+  # willingness; this is about affordability. 551 of 731 stored rows are
+  # outside commuting range, and an unpaid interstate internship is a bill.
+  #
+  # Applied ONLY to roles outside sydney_metro / nsw_regional -- a Sydney role
+  # never needs to answer the question. See src/relocation.py.
+  #
+  # He was asked directly and chose to sink silence rather than merely reward
+  # stated support, knowing the cost: only 14 of 731 rows mention relocation
+  # at all and none of those had a full description, so silence usually means
+  # the snippet ran out. It is a multiplier and never a filter -- the row
+  # keeps its place in the sheet and score_reason says why it sank.
+  # Additive points at weights.relocation (0.15 -> +/-15 on a 0-100 score).
+  # Folding this into `location` instead was tried and abandoned: at that
+  # factor's 0.10 weight, and renormalised as a core factor, the whole effect
+  # came to under 5 points, which is not a decision changing anything.
+  # Tuned against an otherwise-identical listing, which lands at 40.8 in
+  # Sydney: paid 38.0, silent 25.3, refused 19.3.
+  #
+  # supported_value is deliberately small. Stated support REMOVES the
+  # affordability objection, it does not make Perth better than Sydney -- he
+  # still has to move. At 1.0 a FIFO role outscored the identical Sydney one
+  # (49.3 vs 40.8), which is the wrong answer.
+  relocation:
+    supported_value: 0.25      # flights/accommodation/FIFO stated -> +4
+    unstated_value: -0.6       # outside Sydney and silent         -> -9
+    refused_value: -1.0        # "at your own expense"             -> -15
+
+# src/relocation.py -- "will they pay to get him there?"
+# Patterns here are ADDED to the defaults in the module, not a replacement.
+relocation:
+  signals: []
+  # Negators are checked first: "relocation assistance is not provided"
+  # contains a positive signal by construction.
+  negators: []
 
   source_values:
     adzuna: 0.40

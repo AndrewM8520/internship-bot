@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 579 tests
+./venv/bin/python -m pytest -q                     # 630 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -143,6 +143,58 @@ matches it against the description too, so a first attempt that also excluded
 `lead manager head specialist consultant` cut `engineering-intern` from 67
 results to 10 — internship ads say "work with our specialist team" all the
 time. The minimal list scored better on **both** recall and precision.
+
+## Can he afford to be there?
+
+`PLAN.md` §12 records "interstate relocation: yes". That was about
+**willingness**. Affordability is a different question, and it turns out to be
+the bigger one: **557 of 746 rows are outside commuting range**. An unpaid
+interstate internship is a bill, not an opportunity — unless the employer pays
+flights and accommodation, which mining, defence and FIFO roles routinely do.
+
+So `src/relocation.py` asks one narrow factual question of every listing:
+does the ad **state** that it provides flights, accommodation, a
+living-away-from-home allowance, relocation assistance or visa sponsorship?
+
+| Verdict | Meaning | Score effect |
+|---|---|---|
+| `provided` | it says so, and the phrase is kept as evidence | +4 |
+| `refused` | "at your own expense", "no relocation assistance" | −15 |
+| `unclear` | it says nothing | −9 |
+| — | Sydney or NSW regional | **not applicable**, exactly 0 |
+
+Measured on the store: an otherwise-identical listing scores **40.8 in Sydney,
+38.0 interstate with support, 25.3 silent, 19.3 refused.**
+
+**Penalising silence is a deliberate departure** from how everything else here
+treats missing data — an absent closing date costs nothing, an unstated year
+level stays `unknown`. It was chosen with the trade-off on the table: only 14
+of 746 rows mention relocation at all, and not one of those had a complete
+description, so silence usually means the snippet ran out rather than that the
+employer won't pay. The cost is that a real interstate opportunity which simply
+didn't say so ranks low.
+
+What keeps it honest is that it is a **score, not a filter**. Nothing is hidden
+and nothing is deleted, and `score_reason` names the penalty:
+
+```
+outside Sydney, no relocation support stated (-9); eligibility unknown/low
+(+22); location other_state (+3); source adzuna (+1)
+```
+
+Two design notes worth not undoing:
+
+- **It is its own BONUS factor, not an adjustment inside `location`.** Folded
+  into `location` at that factor's 0.10 weight and renormalised, the entire
+  effect came to under 5 points — not enough to change any decision.
+- **`supported_value` is small on purpose.** Stated support removes the
+  affordability objection; it does not make Perth better than home. At 1.0 a
+  FIFO role outscored the identical Sydney one, which is the wrong answer.
+
+Word boundaries in the lexicon are load-bearing: a first pass matched
+"housing" inside "Automated Warehousing" and "camp" inside "campaign". A false
+`provided` promotes a role he cannot actually afford to take, which is the
+exact error the module exists to prevent.
 
 ## The digest
 
@@ -328,8 +380,8 @@ and that Adzuna does not publish.
 
 | Tab | What it is |
 |---|---|
-| `jobs` | Everything, 27 columns, **never re-sorted**. The one you edit. |
-| `top` | The best 60, ranked, 9 columns. **Read only** — rebuilt every sync. |
+| `jobs` | Everything, 29 columns, **never re-sorted**. The one you edit. |
+| `top` | The best 60, ranked, 10 columns. **Read only** — rebuilt every sync. |
 
 `jobs` never re-sorts on purpose. A row that moves between runs is a row you
 start typing a status into on a phone and get the wrong job — so it stays in
@@ -410,7 +462,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-13):** 731 rows, 589 tests green, sheet synced (both
+**Live state (2026-08-13):** 746 rows, 630 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 
@@ -418,9 +470,12 @@ lingering enabled.
 
 - [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
       no longer need a login session.
-- [ ] **A CareerHub email alert for Macquarie**, plus a `src/macquarie` Gmail
-      filter and label. The portal itself is behind SSO and must not be
-      scraped — see "Next phase" below. Highest-value outstanding item.
+- [x] ~~A CareerHub alert for Macquarie~~ — **subscribed 2026-08-13**, but it
+      delivers to his *university* address, which he cannot change and which
+      the bot cannot read. **Macquarie is a manual check**, as `PLAN.md` §5
+      always allowed. If he ever wants it automated, the one clean route is a
+      forwarding rule from the uni mailbox to `bot-inbox@gmail.com`
+      plus a `src/macquarie` label — no credentials, no scraping.
 - [ ] Careers URLs for the 9 unwired watchlist employers, if any become
       reachable. All nine are currently blocked for a stated reason, so this
       is not a matter of looking harder — see "The employer watchlist".
@@ -460,24 +515,22 @@ they are posted. Ranked by actual value to a first-year:
 
 ### Next phase when he says go
 
-**Macquarie, via an email alert rather than a scrape.** `PLAN.md` §5 ranks the
-uni portal as the best untapped source, and the URL is
-`careerhub.mq.edu.au/students/jobs/search`. It cannot be fetched: it redirects
-to Macquarie's SAML SSO, so reading it needs his university login.
+**Engineers Australia** — the last untouched §5 source. Check for an RSS feed
+*first*; a feed is cheap and stable where an email parser is neither.
 
-**Do not go down that road.** MQ SSO credentials unlock his whole student
-account — email, enrolment, results — and putting them in `.env` to scrape a
-job board is a bad trade whatever the ToS says. It also breaks the project's
-founding decision (§3: aggregate alerts, never scrape behind a login).
+After that, the honest answer is that the ingest side is close to done and the
+remaining wins are in **tuning against real data**: the relocation lexicon will
+miss phrasings until real FIFO and vacation-program ads come through, and the
+`role_level` gate is what decides whether the watchlist's full descriptions
+turn into anything he actually applies to.
 
-The right move is the one the architecture already supports: **CareerHub can
-email saved-search alerts.** Turn one on, add a `src/macquarie` Gmail filter
-and label, capture fixtures once mail arrives, and write a parser like the
-other four. That is Phase 5 work, needs no credential, and gets a source that
-never reaches an aggregator.
-
-**Engineers Australia** — still untouched. Check for an RSS feed *first*, as
-§5 says; a feed is cheap and stable where an email parser is neither.
+**Do not automate Macquarie by scraping CareerHub.** It redirects to MQ's SAML
+SSO, and those credentials unlock his entire student account — email,
+enrolment, results. It also breaks the project's founding decision (§3:
+aggregate alerts, never scrape behind a login). He is subscribed to CareerHub
+alerts, they go to his uni address, and he checks them by hand. If that ever
+needs automating, the route is a forwarding rule into the bot inbox, not a
+credential in `.env`.
 
 ### Known limits, do not treat as bugs
 
@@ -509,6 +562,9 @@ never reaches an aggregator.
 - **The `top` sheet tab is read-only and `jobs` is never re-sorted.** Two
   tabs exist precisely so ranking and editing do not have to fight. Do not
   "improve" this by sorting `jobs`.
+- **Silence about relocation is penalised** (2026-08-13). This contradicts
+  the "absence is not evidence" rule the rest of the project follows, and it
+  was chosen deliberately with that stated. See "Can he afford to be there?".
 - **Ingest is not daily.** Four runs a week is a quota decision, not an
   oversight.
 

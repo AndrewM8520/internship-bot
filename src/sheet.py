@@ -53,6 +53,8 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("eligibility_evidence", "eligibility_evidence"),
     ("role_level_evidence", "role_level_evidence"),
     ("relevance_evidence", "relevance_evidence"),
+    ("relocation_support", "relocation_support"),
+    ("relocation_evidence", "relocation_evidence"),
     ("closing_date", "closing_date"),
     ("score_reason", "score_reason"),
     ("url", "url"),
@@ -88,6 +90,10 @@ TOP_COLUMNS: tuple[tuple[str, str], ...] = (
     ("title", "title"),
     ("company", "company"),
     ("location", "location"),
+    # Right next to location, because for anything outside Sydney the two only
+    # mean something together: "Perth" and "Perth, flights + accommodation"
+    # are completely different propositions.
+    ("relocation", "relocation_support"),
     ("closes", "closing_date"),
     ("eligibility", "eligibility_verdict"),
     ("score", "score"),

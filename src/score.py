@@ -47,6 +47,9 @@ FACTOR_KINDS = {
     "closing_urgency": BONUS,
     "watchlist": BONUS,
     "salary": BONUS,
+    # Additive, and the only factor that is routinely negative. A Sydney role
+    # never pays it: it is inapplicable there, not zero.
+    "relocation": BONUS,
 }
 
 
@@ -106,6 +109,11 @@ class Scorer:
         ]
         self.title_multiplier = float(kw.get("title_multiplier", 2.0))
         self.saturation = float(kw.get("saturation", 8.0))
+
+        reloc = config.get("scoring.relocation", {}) or {}
+        self.relocation_supported = float(reloc.get("supported_value", 1.0))
+        self.relocation_unstated = float(reloc.get("unstated_value", -0.6))
+        self.relocation_refused = float(reloc.get("refused_value", -1.0))
 
         # Via src/watchlist.py so this and src/relevance.py cannot drift apart,
         # and so an entry carrying a careers_url for Phase 9 still scores.
@@ -177,6 +185,57 @@ class Scorer:
             job.location_bucket,
         )
 
+    def _relocation(self, job: Job) -> Factor:
+        """Can he afford to be there? Separate from whether he wants to be.
+
+        PLAN.md s12 records "interstate relocation: yes", and that was about
+        WILLINGNESS. 557 of 746 stored rows are outside commuting range, and
+        an unpaid interstate internship is a bill rather than an opportunity.
+
+        This is its own factor rather than an adjustment inside `location`
+        for two reasons. It is tunable without disturbing the Sydney >
+        regional > interstate preference, which is a different judgement. And
+        it is a BONUS, so it is additive: a flat +/- in points that does not
+        get renormalised away. Folded into `location` at weight 0.10 the
+        entire effect was under 5 points, which is not the answer he asked
+        for.
+
+          says it pays  -> a real boost; effectively it becomes affordable
+          says nothing  -> a penalty (DECIDED 2026-08-13)
+          says it won't -> the full penalty
+          Sydney/NSW    -> not applicable, contributes exactly nothing
+
+        Penalising silence is a deliberate departure from how this project
+        treats missing data everywhere else -- an absent closing date costs
+        nothing, an unstated year level stays `unknown`. He was asked directly
+        and chose it with the trade-off stated: only 14 of 746 rows mention
+        relocation at all and none of those had a complete description, so
+        silence usually means the snippet ran out rather than that the
+        employer will not pay. The cost is that a real interstate opportunity
+        which simply did not say so ranks low.
+
+        What keeps that honest is that it is a score, not a filter. Nothing is
+        hidden, nothing is deleted, the row keeps its place in the sheet, and
+        score_reason names the penalty -- so the ranking can be argued with
+        rather than merely trusted.
+        """
+        from src.relocation import PROVIDED, REFUSED, needs_relocation
+
+        weight = self.weights.get("relocation", 0.15)
+        if not needs_relocation(job.location_bucket):
+            return Factor("relocation", 0.0, weight, False,
+                          "commutable; relocation not required")
+
+        support = job.relocation_support
+        if support == PROVIDED:
+            return Factor("relocation", self.relocation_supported, weight, True,
+                          f"relocation support stated: {job.relocation_evidence}"[:80])
+        if support == REFUSED:
+            return Factor("relocation", self.relocation_refused, weight, True,
+                          "relocation explicitly not provided")
+        return Factor("relocation", self.relocation_unstated, weight, True,
+                      "outside Sydney, no relocation support stated")
+
     def is_watchlisted(self, company_norm: str) -> bool:
         if not company_norm:
             return False
@@ -217,6 +276,7 @@ class Scorer:
             self._closing_urgency(job),
             self._keyword_fit(job),
             self._location(job),
+            self._relocation(job),
             self._watchlist(job),
             self._salary(job),
             self._source(job),
@@ -249,9 +309,19 @@ class Scorer:
             for name, pts in top if pts > 0
         ) or "no positive signal"
 
-        expired = by_name["closing_urgency"]
-        if expired.applicable and expired.value < 0:
-            reason = f"{expired.detail} ({points['closing_urgency']:+.0f}); {reason}"
+        # Every penalty is named, and named FIRST. A score that lists only the
+        # things that helped cannot be argued with -- the reader sees a low
+        # number and no cause. This began as a special case for an expired
+        # deadline; the relocation penalty is the second one, and generalising
+        # means the third costs nothing.
+        penalties = sorted(
+            ((name, pts) for name, pts in points.items() if pts < 0),
+            key=lambda kv: kv[1],
+        )
+        if penalties:
+            reason = "; ".join(
+                f"{by_name[name].detail} ({pts:+.0f})" for name, pts in penalties
+            ) + f"; {reason}"
 
         return ScoreResult(
             score=round(score, 1), reason=reason, factors=factors, points=points

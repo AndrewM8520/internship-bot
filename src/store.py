@@ -178,6 +178,8 @@ class Store:
         "role_level_evidence": "TEXT NOT NULL DEFAULT ''",
         "relevance": "TEXT NOT NULL DEFAULT 'unclear'",
         "relevance_evidence": "TEXT NOT NULL DEFAULT ''",
+        "relocation_support": "TEXT NOT NULL DEFAULT 'unclear'",
+        "relocation_evidence": "TEXT NOT NULL DEFAULT ''",
     }
 
     def _add_missing_columns(self) -> list[str]:
@@ -515,6 +517,25 @@ class Store:
             result = classify_job(job, classifier)
             self.conn.execute(
                 "UPDATE jobs SET relevance = ?, relevance_evidence = ? WHERE id = ?",
+                (result.level, result.evidence, job.id),
+            )
+        if rows:
+            self.conn.commit()
+        return len(rows)
+
+    def backfill_relocation(self, classifier) -> int:
+        """Classify rows that predate the relocation classifier. Idempotent."""
+        from src.relocation import classify_job
+
+        rows = self.conn.execute(
+            "SELECT * FROM jobs WHERE relocation_evidence = ''"
+        ).fetchall()
+        for row in rows:
+            job = row_to_job(row)
+            result = classify_job(job, classifier)
+            self.conn.execute(
+                "UPDATE jobs SET relocation_support = ?, relocation_evidence = ? "
+                "WHERE id = ?",
                 (result.level, result.evidence, job.id),
             )
         if rows:

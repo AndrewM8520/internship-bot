@@ -291,6 +291,25 @@ def _sheet_url() -> str:
 
 # -- rendering ---------------------------------------------------------------
 
+def _relocation_note(job: Job) -> str:
+    """Shown only when it changes the decision.
+
+    A Sydney role needs no note, and neither does the silence that most
+    out-of-range rows carry -- flagging "no relocation stated" on 500 listings
+    is noise. What is worth a line is the rare ad that says it pays, because
+    that is the difference between a job he can take and one he cannot.
+    """
+    from src.relocation import PROVIDED, REFUSED, needs_relocation
+
+    if not needs_relocation(job.location_bucket):
+        return ""
+    if job.relocation_support == PROVIDED:
+        return "relocation support stated"
+    if job.relocation_support == REFUSED:
+        return "relocation NOT provided"
+    return ""
+
+
 def _deadline_note(job: Job, today: date) -> str:
     days = _days_left(job, today)
     if days is None:
@@ -318,6 +337,7 @@ def render_text(digest: Digest) -> str:
             lines.append(f"  {job.score:5.1f}  {job.company or '?'} — {job.title}")
             detail = "  ".join(x for x in (
                 job.location or "location unknown",
+                _relocation_note(job),
                 VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict),
                 note,
             ) if x)
@@ -415,8 +435,11 @@ def render_html(digest: Digest) -> str:
                 f'<div style="color:#333">{_esc(job.company or "?")}'
                 f'<span style="color:#888"> · {_esc(job.location or "location unknown")}'
                 f' · score {job.score:.0f}</span></div>'
-                f'<div style="color:#666;font-size:13px">'
-                f'{_esc(VERDICT_LABEL.get(job.eligibility_verdict, ""))}'
+                + (f'<div style="color:#0a7d33;font-size:13px">'
+                   f'{_esc(_relocation_note(job))}</div>'
+                   if _relocation_note(job) else '')
+                + f'<div style="color:#666;font-size:13px">'
+                + f'{_esc(VERDICT_LABEL.get(job.eligibility_verdict, ""))}'
                 + (f' · {note_html}' if note else '')
                 + '</div>'
                 + (f'<div style="color:#888;font-size:12px">'

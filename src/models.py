@@ -73,6 +73,11 @@ class Job:
     relevance: str = "unclear"
     relevance_evidence: str = ""
 
+    # Fourth question, and only for roles outside commuting range: does the ad
+    # say it pays to get him there? See src/relocation.py.
+    relocation_support: str = "unclear"
+    relocation_evidence: str = ""
+
     # --- other computed -----------------------------------------------------
     citizenship_required: bool = False        # informational; weight 0
     salary_min: float | None = None
