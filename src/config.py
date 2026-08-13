@@ -14,6 +14,7 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 MAIL_DIR = DATA_DIR / "mail"
+WATCHLIST_DIR = DATA_DIR / "watchlist"
 DB_PATH = DATA_DIR / "jobs.db"
 
 #: Written verbatim by tools/init_env.py and echoed in MissingSecret.

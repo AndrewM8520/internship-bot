@@ -1,11 +1,11 @@
 # internship-bot
 
-Adzuna + Gmail alert mail → SQLite → Google Sheet → a weekly digest email,
-with urgent alerts for anything closing inside five days.
+Adzuna + Gmail alert mail + employer careers pages → SQLite → Google Sheet →
+a weekly digest email, with urgent alerts for anything closing inside five days.
 
 See `PLAN.md` for the full design, and `src/eligibility.py`, `src/rolelevel.py`,
-`src/dedupe.py`, `src/sheet.py` for where this build deliberately departs
-from it.
+`src/dedupe.py`, `src/sheet.py`, `src/parsers/jobposting.py` for where this
+build deliberately departs from it.
 
 ## Setup
 
@@ -30,12 +30,14 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_ingest.py --sources adzuna   # one source
 ./venv/bin/python run_ingest.py --replay           # cached Adzuna JSON, 0 API calls
 ./venv/bin/python run_ingest.py --replay-mail      # cached .eml, no mailbox connection
+./venv/bin/python run_ingest.py --replay-watchlist # cached careers pages, 0 requests
+./venv/bin/python run_ingest.py --no-watchlist     # skip the careers-page check
 ./venv/bin/python run_ingest.py --no-sheet         # skip the Google Sheet
 ./venv/bin/python run_ingest.py --limit 5 --json   # machine-readable
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 468 tests
+./venv/bin/python -m pytest -q                     # 579 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -168,6 +170,103 @@ passes, not only when it is found. `alerts_sent` guarantees each job alerts
 once; a `--dry-run-email` preview deliberately does *not* record, so it cannot
 suppress the real thing.
 
+## The employer watchlist
+
+Phase 9. `PLAN.md` §6 asked for a hash per careers page — "something changed at
+Cochlear, go look". This does that *and* extracts listings where it can,
+because the extraction turned out to be the more valuable half.
+
+**This is the only source that returns a full job description.** Adzuna returns
+a snippet and every alert email carries a teaser, which is why 704 stored rows
+contained **zero** `open` eligibility verdicts. The classifier was never wrong;
+it just never had the text. Careers pages have it:
+
+| | before | after |
+|---|---|---|
+| `open` eligibility verdicts | 0 / 704 | **2**, one at high confidence |
+| rows with a complete description | 0 | **13 of 13** watchlist rows |
+| rows with a closing date | 4 (all SEEK Grad) | **20** |
+
+Small numbers, and they should be: 13 Australian listings across 5 employers.
+The point is that the number is no longer structurally zero.
+
+### The ladder
+
+Tried in order per employer, and **every rung is generic** — §6 warns against
+writing ~19 bespoke page parsers and it is right, so no employer has one.
+
+1. **`api`** — the page is a known ATS with a public JSON endpoint. One adapter
+   per ATS *family* (Workday, Greenhouse, Lever, SmartRecruiters) covers every
+   employer on it, including ones added later.
+2. **`jsonld`** — the page emits `schema.org/JobPosting`. Google requires it for
+   Google Jobs, so a lot of career sites do.
+3. **`hash`** — neither worked. Falls back to exactly what §6 asked for.
+
+`skip` for a page that is JavaScript-only or whose hash will not sit still.
+
+### Finding a careers URL
+
+**Do not guess hostnames.** Every `*.myworkdayjobs.com` name resolves and
+answers `422` whether the tenant exists or not, so a plausible URL proves
+nothing. Twenty guesses returned twenty 422s.
+
+What works is following the employer's real careers page to whatever ATS serves
+it, then calling that ATS:
+
+```bash
+./venv/bin/python tools/watchlist_probe.py --url https://... --name cochlear
+./venv/bin/python tools/watchlist_probe.py --all --stability
+```
+
+The probe reports the ATS, JSON-LD count, sample titles and — with
+`--stability` — whether the hash survives two identical requests thirty seconds
+apart. It prints the `config.yaml` block to paste in. It writes nothing.
+
+Found so far: **Boeing, ABB, Aurecon, SMEC** (Workday) and **Bosch**
+(SmartRecruiters). Still unknown: Cochlear, ResMed, Thales, BAE, Siemens, Arup,
+WSP, Jacobs, GHD, Downer, and the four NSW public-sector employers.
+
+### Three things learned the hard way
+
+- **`api.smartrecruiters.com/robots.txt` is `Disallow: /`**, with an explicit
+  `Allow` only for LinkedInBot. The adapter works — it was verified against
+  Bosch's board before robots was read — but robots is honoured, so Bosch runs
+  in `hash` mode. The adapter stays for any employer whose ATS host allows it.
+- **Workday's `searchText` is full-text, not a title filter.** Asking Aurecon
+  for "intern" returns 129 hits, most of them senior engineers whose ads say
+  "internal" or "international". The three gates handle it, but the *detail*
+  budget shouldn't be wasted on them, so `src/rolelevel.py` picks which
+  listings get a description fetch — the same classifier that will judge them
+  later, run offline first.
+- **Australian state abbreviations are not unique.** "USA - Everett, WA" parses
+  as Western Australia, and a Boeing internship in Washington State reached the
+  digest. `watchlist_check.australia_only` now checks for a country name as
+  well as the location bucket.
+
+### Why it is country-filtered
+
+These are multinationals: Boeing lists 730 roles worldwide, ABB 2000, Bosch
+4800. An unfiltered pass put **172 of 190** new rows in Pretoria, Petaling Jaya
+and Beijing and buried the one in Sydney. Every other source here is already
+country-scoped — Adzuna's AU endpoint, Australian saved searches — so this one
+is too. `PLAN.md` §12's "relocation: yes" means Perth, not Pretoria.
+
+Offshore listings are declined at the door rather than stored and filtered,
+exactly as Adzuna's non-AU results are never fetched. Set
+`watchlist_check.australia_only: false` to keep them.
+
+### Being a good citizen
+
+`PLAN.md` §3 makes this the one component allowed to fetch a web page. It stays
+narrow: `robots.txt` honoured, an identifying User-Agent, a delay between
+employers, a per-request timeout and a wall-clock cap on the whole pass. A
+partial pass is a normal outcome — unchecked employers keep their previous hash
+and are picked up next run.
+
+Every response is cached to `data/watchlist/<utc-timestamp>/` **before** it is
+parsed, so `--replay-watchlist` re-runs extraction in half a second with zero
+requests.
+
 ## Scheduling
 
 ```bash
@@ -258,23 +357,27 @@ Numbering follows `PLAN.md` §11.
       Indeed are waiting on mail, not on code**
 - [x] **6** Dedup (built into Phase 1)
 - [x] **7** Digest + urgent alert — sent for real 2026-08-12
-- [x] **8** systemd timers — installed and verified
-- [ ] **9** Watchlist checker — **next phase, deliberately paused** until
-      Indeed/Prosple alerts arrive
-- [ ] **10** *(optional)* LLM scoring pass
+- [x] **8** systemd timers — installed and verified; lingering enabled 2026-08-13
+- [~] **9** Watchlist checker — built 2026-08-13. **5 of 19 employers have a
+      careers URL**; the rest need one found (see below). This is the phase
+      that produced the project's first `open` eligibility verdicts.
+- [ ] **10** *(optional)* LLM scoring pass — needs `profile.md`, still unwritten
 
 Plus one addition not in `PLAN.md`: the **role-level gate** (`src/rolelevel.py`),
-added after the sheet filled with senior engineers. See "Two gates, not one".
+added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-12):** 704 rows, 309 pass both gates, sheet synced,
-468 tests green, timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00.
+**Live state (2026-08-13):** 717 rows, 579 tests green, timers installed and
+firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled.
 
 ### Waiting on the user
 
-- [ ] `sudo loginctl enable-linger aj` — **without this the timers do not run
-      unless he is logged in.** The single most important outstanding item.
+- [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
+      no longer need a login session.
+- [ ] **Careers URLs for the other 14 watchlist employers.** See "Finding a
+      careers URL" below — this is the single highest-value outstanding item,
+      because the watchlist is the only source that returns full descriptions.
 - [ ] Indeed alerts were created 2026-08-12 but no mail had arrived yet.
       When `src/indeed` has a real alert: capture fixtures, write
       `src/parsers/indeed.py`, register it in `src/parsers/__init__._MODULES`.
@@ -311,21 +414,35 @@ they are posted. Ranked by actual value to a first-year:
 
 ### Next phase when he says go
 
-**Phase 9, the employer watchlist.** `config.yaml` already lists ~19 employers
-in three tiers, used only for a scoring bonus today. `PLAN.md` §6 wants
-careers-page hash change detection ("something changed at Cochlear, go look"),
-plus Engineers Australia (check for RSS first) and the Macquarie careers portal
-from §5. He is keen on this one: the big vacation programs open on fixed annual
-cycles and are often filled before they reach an aggregator.
+**Finish Phase 9 by finding the remaining 14 careers URLs.** The machinery is
+built and 5 employers are live; each new URL is a config line, not code. Use
+`tools/watchlist_probe.py` and read "Finding a careers URL" above first — the
+obvious approach of guessing hostnames does not work.
+
+Two §5 sources are still untouched and both now ride on this machinery:
+
+- **Macquarie careers portal** — still the best untapped source in the plan.
+  Blocked, not skipped: `mq.pageuppeople.com` exists but its listing path is
+  not one of the usual PageUp ones, and `careers.mq.edu.au` returns 403 to a
+  plain request. Needs a browser to find the real URL once; after that it is a
+  `hash` or `jsonld` entry like any other.
+- **Engineers Australia** — check for an RSS feed *first*, as §5 says.
+
+`iworkfor.nsw.gov.au` sits behind a bot wall (403 plus a JS challenge) and
+carries TfNSW and Sydney Trains. `PLAN.md` §3 is explicit that fighting bot
+detection is not what this project does, so those two stay unfetched.
 
 ### Known limits, do not treat as bugs
 
-- **Zero `open` eligibility verdicts across the entire store.** Adzuna returns
-  a description *snippet*, so year-level language is almost never present, and
-  the classifier refuses to infer `open` from silence. This is correct
-  behaviour, measured, and not fixable in code — only richer sources fix it.
-- **4 of 704 rows have a closing date**, all from SEEK Grad email. Adzuna has
-  no expiry field at all.
+- **Almost no `open` eligibility verdicts.** Adzuna returns a description
+  *snippet* and alert emails carry a teaser, so year-level language is usually
+  absent and the classifier refuses to infer `open` from silence. Phase 9
+  broke the 0/704 deadlock — careers pages carry the full ad — but only for
+  the handful of employers with a known careers URL. More URLs is the fix;
+  more aggregators is not.
+- **20 rows have a closing date** — 4 from SEEK Grad, 16 from the watchlist.
+  Adzuna has no expiry field at all, and Workday's `endDate` is optional, so
+  this stays sparse.
 - The Adzuna trial quota is still unmeasured; the API returns no rate-limit
   headers, so the only evidence will be a run that starts failing.
 
@@ -352,5 +469,13 @@ cycles and are often filled before they reach an aggregator.
   zero jobs in the real thing.
 - Fixtures are redacted and `tests/test_redact.py` checks every `.eml` on
   disk. Add captures freely; the invariant tests pick them up automatically.
-- The test suite never touches the network — `tests/conftest.py` strips
-  credentials for the session.
+- The test suite never touches the network. `tests/conftest.py` strips
+  credentials **and blocks the HTTP transport outright** — the watchlist needs
+  no credential, so stripping alone stopped being enough the moment it landed,
+  and the pipeline tests started calling Boeing for real. Tests that need HTTP
+  inject a fake session.
+- **Nothing in the pipeline may claim `description_is_complete` for a
+  description it did not actually retrieve.** That flag is the only thing
+  standing between the eligibility classifier and inferring `open` from
+  silence. Workday's list call carries no description at all; only the
+  per-listing detail call may set it.

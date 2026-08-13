@@ -113,6 +113,24 @@ CREATE TABLE IF NOT EXISTS alerts_sent (
     sent_at  TEXT NOT NULL,
     PRIMARY KEY (job_id, kind)
 );
+
+-- Per-employer careers-page state (PLAN.md s6). content_hash is what makes
+-- "something changed at Cochlear" answerable without parsing the page.
+--
+-- consecutive_errors is the rot detector, and the direct analogue of the
+-- `empty` column in the mail summary: a moved careers URL does not raise, it
+-- quietly returns a 404 body or a page with no listings on it. A count that
+-- keeps climbing is the only signal that an employer has silently dropped out.
+CREATE TABLE IF NOT EXISTS watchlist_state (
+    slug               TEXT PRIMARY KEY,
+    url                TEXT NOT NULL DEFAULT '',
+    content_hash       TEXT NOT NULL DEFAULT '',
+    last_checked       TEXT,
+    last_changed       TEXT,
+    http_status        INTEGER,
+    consecutive_errors INTEGER NOT NULL DEFAULT 0,
+    listing_count      INTEGER NOT NULL DEFAULT 0
+);
 """
 
 
@@ -343,6 +361,77 @@ class Store:
             "                ELSE excluded.last_uid END, "
             "last_run = excluded.last_run",
             (folder, uidvalidity, last_uid, last_run),
+        )
+        self.conn.commit()
+
+    # -- careers-page watermark ----------------------------------------------
+
+    def get_watchlist_state(self, slug: str) -> dict | None:
+        cur = self.conn.execute(
+            "SELECT slug, url, content_hash, last_checked, last_changed, "
+            "http_status, consecutive_errors, listing_count "
+            "FROM watchlist_state WHERE slug = ?",
+            (slug,),
+        )
+        row = cur.fetchone()
+        return dict(row) if row else None
+
+    def all_watchlist_state(self) -> list[dict]:
+        cur = self.conn.execute(
+            "SELECT slug, url, content_hash, last_checked, last_changed, "
+            "http_status, consecutive_errors, listing_count "
+            "FROM watchlist_state ORDER BY slug"
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+    def set_watchlist_state(
+        self,
+        slug: str,
+        *,
+        url: str,
+        content_hash: str,
+        checked: date | str,
+        changed: bool,
+        http_status: int | None = None,
+        error: bool = False,
+        listing_count: int = 0,
+    ) -> None:
+        """Record one careers-page check.
+
+        `changed` is decided by the caller, not inferred from the hash here:
+        the FIRST sight of an employer has nothing to compare against, and
+        reporting that as "changed" would make every newly-added employer fire
+        a spurious "go look" on the run that introduces it.
+
+        An errored check deliberately leaves content_hash alone. Overwriting a
+        good hash with the hash of a 404 page would report "changed" twice --
+        once when the site broke and again when it came back.
+        """
+        if isinstance(checked, date):
+            checked = checked.isoformat()
+        prior = self.get_watchlist_state(slug)
+        last_changed = (prior or {}).get("last_changed")
+        if changed and not error:
+            last_changed = checked
+        errors = ((prior or {}).get("consecutive_errors", 0) + 1) if error else 0
+        if error and prior:
+            content_hash = prior.get("content_hash", "") or content_hash
+            listing_count = prior.get("listing_count", 0)
+
+        self.conn.execute(
+            "INSERT INTO watchlist_state (slug, url, content_hash, last_checked, "
+            "last_changed, http_status, consecutive_errors, listing_count) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(slug) DO UPDATE SET "
+            "url = excluded.url, "
+            "content_hash = excluded.content_hash, "
+            "last_checked = excluded.last_checked, "
+            "last_changed = excluded.last_changed, "
+            "http_status = excluded.http_status, "
+            "consecutive_errors = excluded.consecutive_errors, "
+            "listing_count = excluded.listing_count",
+            (slug, url, content_hash, checked, last_changed, http_status,
+             errors, listing_count),
         )
         self.conn.commit()
 

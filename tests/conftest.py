@@ -38,3 +38,35 @@ def _no_live_credentials():
         for key, value in saved.items():
             if value is not None:
                 os.environ[key] = value
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_outbound_http():
+    """Make the no-network guarantee actually enforced, not merely intended.
+
+    Clearing credentials is enough for Adzuna, Gmail and the sheet, because
+    none of them can connect without one. Phase 9's watchlist checker needs no
+    credential at all -- it fetches public careers pages -- so the moment it
+    was wired into run_ingest.main(), test_pipeline's `--replay` runs started
+    making real requests to Boeing and ABB and the suite hung.
+
+    Blocking at the transport adapter catches any future source with the same
+    shape, whoever writes it. Tests that need HTTP inject a fake session, so
+    nothing legitimate goes through here.
+    """
+    import requests.adapters
+
+    original = requests.adapters.HTTPAdapter.send
+
+    def blocked(self, request, *args, **kwargs):
+        raise RuntimeError(
+            f"the test suite tried to reach {request.url!r}. Tests never touch "
+            f"the network -- inject a fake session, or pass the flag that "
+            f"disables this source."
+        )
+
+    requests.adapters.HTTPAdapter.send = blocked
+    try:
+        yield
+    finally:
+        requests.adapters.HTTPAdapter.send = original

@@ -380,25 +380,107 @@ keywords:
     - chartered
 
 # PLAN.md s6. Matched against company_norm.
+# src/ingest/watchlist.py -- Phase 9, the careers-page checker (PLAN.md s6).
+# PLAN.md s3 makes this the only component allowed to fetch a web page, so it
+# stays deliberately small and polite.
+watchlist_check:
+  enabled: true
+  timeout_seconds: 20
+  delay_seconds: 1.0           # between employers, not between requests
+  # Wall-clock cap for the whole pass. Twenty sites we do not control can hang
+  # in twenty different ways; a partial pass is fine because unchecked
+  # employers keep their previous hash and are picked up next run.
+  max_seconds: 240
+  honour_robots: true
+  # These are multinationals: Boeing lists 730 roles worldwide, ABB 2000,
+  # Bosch 4800. An unfiltered pass put 172 of 190 new rows in Pretoria,
+  # Petaling Jaya and Beijing and buried the one in Sydney. Every other source
+  # here is already country-scoped (Adzuna's AU endpoint, Australian saved
+  # searches), so this one is too. PLAN.md s12's "relocation: yes" means
+  # Perth, not Pretoria.
+  australia_only: true
+  # Workday and SmartRecruiters need one extra request per listing to get the
+  # full description. Capped so an employer with 400 open roles cannot turn
+  # one careers check into 400 requests. New listings are fetched first.
+  max_detail_fetches_per_employer: 12
+  min_description_chars: 200
+  # Workday returns the newest 20 of however many thousand roles, with no
+  # relevance ordering. Boeing has 730 open worldwide and the unfiltered 20
+  # came back as helicopter technicians in Germany. These are the terms asked
+  # for instead; results are merged and de-duplicated across them.
+  #
+  # Greenhouse and Lever ignore this -- they return the whole board in one
+  # call, so searching could only lose rows.
+  search_terms:
+    - intern
+    - vacation
+    - graduate
+    - student
+    - cadet
+  # How many changed careers pages the digest will list before truncating.
+  digest_limit: 8
+
+# PLAN.md s6. Three uses, one list, read through src/watchlist.py:
+#   - a flat scoring bonus            (scoring.weights.watchlist)
+#   - relevant by definition          (src/relevance.py)
+#   - a careers page to check         (Phase 9, entries with a careers_url)
+#
+# An entry may be a bare name (scored and treated as relevant, never fetched)
+# or a mapping with a careers_url. `mode` is set by tools/watchlist_probe.py,
+# which MEASURES what each page supports rather than guessing:
+#
+#   auto   try the ATS API, then JSON-LD, then fall back to hashing  (default)
+#   api    known ATS with a public JSON endpoint
+#   jsonld the page carries schema.org/JobPosting blocks
+#   hash   no extraction: "something changed at Cochlear, go look"
+#   skip   do not fetch -- JS-only page, or a hash that will not sit still
+# URLs below were found by following each employer's public careers page to
+# whatever ATS actually serves it, then CALLING that ATS to confirm -- not by
+# guessing hostnames. Guessing does not work: every *.myworkdayjobs.com
+# hostname resolves and answers 422 whether the tenant exists or not, so a
+# plausible-looking URL proves nothing.
+#
+# An employer with no careers_url is still scored and still counts as
+# relevant. It is simply not fetched, which is the correct state for one whose
+# careers page has not been identified yet.
 watchlist:
   tier1:
     - cochlear
     - resmed
-    - boeing
+    - name: boeing
+      careers_url: https://boeing.wd1.myworkdayjobs.com/en-US/EXTERNAL_CAREERS
+      mode: api                  # workday, 730 roles worldwide
     - thales
     - bae systems
-    - bosch
-    - abb
+    # SmartRecruiters' API is off limits: api.smartrecruiters.com/robots.txt
+    # is `User-agent: * / Disallow: /`, with an explicit Allow only for
+    # LinkedInBot. The adapter works -- it was verified against this very
+    # board before robots was read -- and honouring robots is not negotiable,
+    # so this drops to hashing the public careers page instead. The adapter
+    # stays for any employer whose ATS host does allow it.
+    - name: bosch
+      careers_url: https://careers.smartrecruiters.com/BoschGroup
+      mode: hash
+    - name: abb
+      careers_url: https://abb.wd3.myworkdayjobs.com/External_Career_Page
+      mode: api                  # workday, 2000 roles worldwide
     - siemens
   tier2:
-    - aurecon
+    - name: aurecon
+      careers_url: https://aurecongroup.wd3.myworkdayjobs.com/aurecon
+      mode: api                  # workday, 248 roles
     - arup
     - wsp
     - jacobs
     - ghd
-    - smec
+    - name: smec
+      careers_url: https://surbanajurong.wd3.myworkdayjobs.com/careersatsmec
+      mode: api                  # workday under the Surbana Jurong tenant
     - downer
   tier3:
+    # iworkfor.nsw.gov.au sits behind a bot wall (403 + a JS challenge) and
+    # PLAN.md s3 is explicit that fighting bot detection is not what this
+    # project does. TfNSW and Sydney Trains both advertise through it.
     - transport for nsw
     - sydney water
     - ausgrid

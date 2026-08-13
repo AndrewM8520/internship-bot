@@ -314,10 +314,11 @@ Each phase produces something that works before moving on.
 - [x] Service account created + JSON key downloaded to `service-account.json`, `chmod 600`
 - [x] Sheet created — still needs the service account email added as **Editor**
 - [x] Alert emails arriving (confirmed 2026-08-12)
-- [ ] Sheet ID recorded in `.env`
-- [ ] `.env` populated — nothing that touches Adzuna, Gmail or the sheet can run without it
-- [ ] `profile.md` written
-- [ ] GradConnection fixtures captured (`tools/capture_mail.py`), parser written
+- [x] Sheet ID recorded in `.env`
+- [x] `.env` populated — nothing that touches Adzuna, Gmail or the sheet can run without it
+- [x] GradConnection fixtures captured (`tools/capture_mail.py`), parser written
+- [x] `loginctl enable-linger` (2026-08-13) — the timers now run without a login session
+- [ ] `profile.md` written — only needed for §8.4, the optional LLM pass
 
 ---
 

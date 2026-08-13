@@ -43,7 +43,13 @@ def cached_mail(tmp_path, monkeypatch):
 
 def run(tmp_path, *extra):
     db = str(tmp_path / "jobs.db")
-    code = run_ingest.main(["--replay", "--db", db, "--no-sheet", *extra])
+    # --no-watchlist because these fixtures are Adzuna and mail. `--replay`
+    # replays cached Adzuna responses only; the careers-page checker has its
+    # own --replay-watchlist, and letting it run live here would put a real
+    # HTTP request inside every pipeline test.
+    code = run_ingest.main(
+        ["--replay", "--db", db, "--no-sheet", "--no-watchlist", *extra]
+    )
     assert code == 0
     return db
 
@@ -86,10 +92,10 @@ def test_cross_posted_variant_folds_into_one_row(cached_run):
 def test_second_run_finds_nothing_new(cached_run, capsys):
     """Idempotency: the core dedup proof."""
     db = str(cached_run / "jobs.db")
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
     first = capsys.readouterr().out
 
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
     second = capsys.readouterr().out
 
     assert "0 new" not in first
@@ -111,7 +117,7 @@ def _row_count_after_first_run(output: str) -> int:
 def test_user_status_survives_a_rerun(cached_run):
     """PLAN.md s7's critical rule, exercised through the real entrypoint."""
     db = str(cached_run / "jobs.db")
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
 
     store = Store(db)
     target = store.all_jobs()[0]
@@ -122,7 +128,7 @@ def test_user_status_survives_a_rerun(cached_run):
     store.conn.commit()
     store.close()
 
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
 
     store = Store(db)
     got = store.get(target.id)
@@ -135,7 +141,7 @@ def test_user_status_survives_a_rerun(cached_run):
 def test_norm_version_bump_preserves_ids_and_user_data(cached_run):
     """Bump the normalisation version and confirm nothing is orphaned."""
     db = str(cached_run / "jobs.db")
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
 
     store = Store(db)
     before = {j.id: j.title for j in store.all_jobs()}
@@ -148,7 +154,7 @@ def test_norm_version_bump_preserves_ids_and_user_data(cached_run):
     store.conn.commit()
     store.close()
 
-    run_ingest.main(["--replay", "--db", db])
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
 
     store = Store(db)
     after = {j.id: j.title for j in store.all_jobs()}
@@ -224,7 +230,8 @@ def test_graduating_2029_or_later_is_classified_open(cached_run):
 def run_both(tmp_path, *extra):
     db = str(tmp_path / "jobs.db")
     code = run_ingest.main(
-        ["--replay", "--replay-mail", "--db", db, "--no-sheet", *extra]
+        ["--replay", "--replay-mail", "--db", db, "--no-sheet", "--no-watchlist",
+         *extra]
     )
     assert code == 0
     return db

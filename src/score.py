@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
+from src.watchlist import names as watchlist_names
 
 
 CORE = "core"
@@ -106,10 +107,9 @@ class Scorer:
         self.title_multiplier = float(kw.get("title_multiplier", 2.0))
         self.saturation = float(kw.get("saturation", 8.0))
 
-        wl = config.get("watchlist", {}) or {}
-        self.watchlist = {
-            entry for tier in wl.values() for entry in (tier or [])
-        }
+        # Via src/watchlist.py so this and src/relevance.py cannot drift apart,
+        # and so an entry carrying a careers_url for Phase 9 still scores.
+        self.watchlist = set(watchlist_names(config))
 
     # -- individual factors --------------------------------------------------
 

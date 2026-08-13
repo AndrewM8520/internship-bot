@@ -168,6 +168,67 @@ def print_mail_summary(stats) -> None:
                  "against tests/fixtures/email/.", YELLOW))
 
 
+def print_watchlist_summary(stats) -> None:
+    """Per-employer careers-page check (PLAN.md s6).
+
+    Two columns carry the signal and they are not the same question:
+
+      `changed` -- the page moved. For a `hash` employer this IS the output.
+      `listings` -- how many jobs came off it, and `full` how many arrived
+        with a complete description. `full` is the number that matters: it is
+        the only route in this whole project to an honest `open` eligibility
+        verdict, because every other source ships a snippet.
+
+    An employer sitting at 0/0 in `hash` mode is working as designed. One that
+    used to extract listings and now reports 0 is the rot signal, the same way
+    `empty` is for mail.
+    """
+    if not stats or (not stats.per_employer and not stats.errors
+                     and not stats.skipped):
+        return
+
+    print()
+    print(_c(_rule("="), BOLD))
+    print(_c("  WATCHLIST", BOLD))
+    print(_c(_rule("="), BOLD))
+
+    if stats.replayed:
+        print(f"  source            replay from data/watchlist/{stats.replayed_from} "
+              f"({_c('no requests made', GREEN)})")
+    elif stats.run_id:
+        print(f"  cached to         data/watchlist/{stats.run_id}")
+
+    if stats.per_employer:
+        print(f"  {'employer':<20}{'mode':<9}{'changed':>9}{'listings':>10}{'full':>6}"
+              f"   {'note'}")
+        print(f"  {_rule('-')[:66]}")
+    for employer_stats in sorted(stats.per_employer.values(), key=lambda s: s.name):
+        if employer_stats.error:
+            changed = _c("err", RED)
+        elif employer_stats.first_seen:
+            changed = _c("baseline", DIM)      # first sight, nothing to compare
+        elif employer_stats.changed:
+            changed = _c("YES", YELLOW)
+        else:
+            changed = _c("no", DIM)
+        full = employer_stats.described
+        note = employer_stats.ats or ""
+        if employer_stats.dropped_offshore:
+            note = f"{note}  −{employer_stats.dropped_offshore} offshore"
+        print(f"  {_truncate(employer_stats.name, 20):<20}"
+              f"{employer_stats.mode:<9}{changed:>9}"
+              f"{employer_stats.listings:>10}{full:>6}   "
+              f"{_c(note, DIM)}")
+        if employer_stats.error:
+            print(f"    {_c('!', RED)} {employer_stats.error}")
+
+    if stats.skipped:
+        print(_c(f"  not checked: {', '.join(stats.skipped)}", DIM))
+    if stats.hit_time_budget:
+        print(_c("  hit the time budget — the rest keep their previous hash and "
+                 "are picked up next run", YELLOW))
+
+
 def print_sheet_summary(stats) -> None:
     if stats is None:
         return
@@ -256,9 +317,18 @@ def print_eligibility_diagnostics(jobs: list[Job]) -> None:
     snippet = sum(1 for j in jobs if not j.description_is_complete)
     print()
     print(f"  {unknown}/{total} ({unknown / total * 100:.0f}%) could not be classified.")
-    print(_c(f"  {snippet}/{total} descriptions were snippets rather than full text, "
-             f"which is\n  why. Adzuna does not return full descriptions; absence of "
-             f"year-level\n  language in a snippet is not evidence of eligibility.", DIM))
+    if snippet:
+        print(_c(f"  {snippet}/{total} descriptions were snippets rather than full "
+                 f"text, which is\n  why. Adzuna does not return full descriptions; "
+                 f"absence of year-level\n  language in a snippet is not evidence of "
+                 f"eligibility.", DIM))
+    else:
+        # A watchlist-only run reaches here. Blaming snippets when every
+        # description was complete would misread the one case where the
+        # classifier had everything it needed and the ad still said nothing.
+        print(_c(f"  Every description was complete, so this is not a data "
+                 f"problem: these\n  listings genuinely state no year level. "
+                 f"`unknown` is the honest answer.", DIM))
 
 
 def print_listings(jobs: list[Job], *, limit: int | None = None) -> None:
@@ -330,11 +400,13 @@ def print_next_steps(jobs: list[Job]) -> None:
     print()
 
 
-def emit_json(jobs: list[Job], fetch_stats, dedupe_stats, mail_stats=None) -> None:
+def emit_json(jobs: list[Job], fetch_stats, dedupe_stats, mail_stats=None,
+              watchlist_stats=None) -> None:
     payload = {
         "generated": date.today().isoformat(),
         "fetch": asdict(fetch_stats) if fetch_stats else None,
         "mail": asdict(mail_stats) if mail_stats else None,
+        "watchlist": asdict(watchlist_stats) if watchlist_stats else None,
         "dedupe": asdict(dedupe_stats),
         "jobs": [
             {

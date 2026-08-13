@@ -33,6 +33,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from src.watchlist import names as watchlist_names
+
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
 OFF_TOPIC = "off_topic"
@@ -90,8 +92,7 @@ class RelevanceClassifier:
             for group in ("discipline", "domain_bonus"):
                 for term in config.get(f"keywords.{group}", []) or []:
                     include_terms.append(re.escape(str(term)))
-            for tier in (config.get("watchlist", {}) or {}).values():
-                watchlist.extend(str(c).lower() for c in tier or [])
+            watchlist.extend(watchlist_names(config))
             extra = config.get("relevance.include", None)
             if extra:
                 include_terms.extend(str(p) for p in extra)

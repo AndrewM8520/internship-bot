@@ -1,0 +1,588 @@
+"""Employer careers-page checker (PLAN.md s6, Phase 9).
+
+PLAN.md s3 makes this the ONE component allowed to fetch a web page: everything
+else in the project is an aggregator over email and one real API. That licence
+is narrow and this module keeps it narrow -- robots.txt is honoured, the
+User-Agent identifies the bot, there is a delay between employers, and the
+whole pass is capped by a wall-clock budget. Four runs a week against twenty
+public careers pages is the entire footprint.
+
+Two things come out of a check, and they are independent:
+
+  * a CHANGE FLAG, from a hash of the page's stable visible text. This is what
+    s6 actually asked for -- "something changed at Cochlear, go look" -- and it
+    works even for a site nothing can parse.
+  * LISTINGS, when the employer sits on a known ATS or emits JSON-LD. See
+    src/parsers/jobposting.py for why this does not amount to the ~19 bespoke
+    parsers s6 warns against.
+
+An employer can produce either, both, or neither. Neither is a normal outcome
+for a JavaScript-only careers page, not an error, and it still leaves the hash
+doing useful work.
+
+Every response is written to data/watchlist/<utc-timestamp>/ BEFORE it is
+parsed, exactly as src/ingest/adzuna.py caches Adzuna JSON and tools/
+capture_mail.py caches .eml. That is what makes --replay-watchlist free: the
+extraction ladder can be iterated over real payloads without going near the
+network, and without any employer noticing.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.robotparser
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path
+from typing import Any
+from urllib.parse import urljoin, urlparse
+
+import requests
+
+from src.config import WATCHLIST_DIR, Config
+from src.models import Job
+from src.parsers import jobposting
+from src.watchlist import Employer, employers as all_employers, fetchable
+
+SOURCE = "watchlist"
+
+#: Identifies the bot and points at a human. PLAN.md s3's whole argument for
+#: being an aggregator is that we are not pretending to be a browser.
+USER_AGENT = (
+    "internship-bot/1.0 (personal job-alert aggregator; "
+    "checks ~20 careers pages 4x/week)"
+)
+
+
+@dataclass
+class EmployerStats:
+    name: str = ""
+    slug: str = ""
+    tier: str = ""
+    url: str = ""
+    mode: str = ""              # the mode actually used, after `auto` resolved
+    ats: str = ""
+    changed: bool = False
+    first_seen: bool = False    # no prior hash: not a change, just a baseline
+    listings: int = 0
+    #: Of those listings, how many arrived with a COMPLETE description. The
+    #: number this whole phase is measured on -- see print_watchlist_summary.
+    described: int = 0
+    dropped_offshore: int = 0
+    #: The ATS answered and its payload parsed, whatever survived filtering.
+    #: Distinguishes "Boeing has no Australian student roles this week" from
+    #: "Boeing did not answer", which look identical in the listings column
+    #: and mean opposite things.
+    api_responded: bool = False
+    details_fetched: int = 0
+    http_status: int | None = None
+    calls: int = 0
+    error: str = ""
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+@dataclass
+class WatchlistStats:
+    per_employer: dict[str, EmployerStats] = field(default_factory=dict)
+    run_id: str | None = None
+    replayed_from: str | None = None
+    skipped: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    hit_time_budget: bool = False
+
+    @property
+    def replayed(self) -> bool:
+        return self.replayed_from is not None
+
+    @property
+    def checked(self) -> int:
+        return len(self.per_employer)
+
+    @property
+    def changed(self) -> list[EmployerStats]:
+        return [s for s in self.per_employer.values() if s.changed]
+
+    @property
+    def listings(self) -> int:
+        return sum(s.listings for s in self.per_employer.values())
+
+
+# -- politeness ---------------------------------------------------------------
+
+
+class RobotsCache:
+    """One robots.txt per host, fetched at most once per run.
+
+    A host that cannot be reached for robots.txt is treated as ALLOWED. The
+    alternative -- fail closed -- means a momentary blip silently drops an
+    employer from the run and reports it as a policy decision, which is a
+    worse failure than one extra request to a public careers page.
+    """
+
+    def __init__(self, session: requests.Session, timeout: int = 10):
+        self.session = session
+        self.timeout = timeout
+        self._parsers: dict[str, Any] = {}
+
+    def allowed(self, url: str, agent: str = USER_AGENT) -> bool:
+        parsed = urlparse(url)
+        if not parsed.scheme or not parsed.netloc:
+            return False
+        root = f"{parsed.scheme}://{parsed.netloc}"
+        if root not in self._parsers:
+            parser = urllib.robotparser.RobotFileParser()
+            parser.set_url(urljoin(root, "/robots.txt"))
+            try:
+                resp = self.session.get(
+                    urljoin(root, "/robots.txt"), timeout=self.timeout
+                )
+                if resp.status_code == 200:
+                    parser.parse(resp.text.splitlines())
+                else:
+                    parser.parse([])        # no robots.txt == no restrictions
+            except requests.RequestException:
+                parser = None
+            self._parsers[root] = parser
+        parser = self._parsers[root]
+        if parser is None:
+            return True
+        return parser.can_fetch(agent, url)
+
+
+def _run_dir(run_id: str) -> Path:
+    return WATCHLIST_DIR / run_id
+
+
+def newest_cached_run() -> str | None:
+    if not WATCHLIST_DIR.exists():
+        return None
+    runs = sorted(p.name for p in WATCHLIST_DIR.iterdir() if p.is_dir())
+    return runs[-1] if runs else None
+
+
+def _cache(out_dir: Path | None, slug: str, suffix: str, body: str) -> None:
+    """Write before parsing. A parser bug must never cost a second fetch."""
+    if out_dir is None:
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"{slug}{suffix}").write_text(body, encoding="utf-8")
+
+
+def _read_cache(run_dir: Path, slug: str, suffix: str) -> str | None:
+    path = run_dir / f"{slug}{suffix}"
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+# -- one employer -------------------------------------------------------------
+
+
+class _Checker:
+    def __init__(self, config: Config, store, session: requests.Session,
+                 out_dir: Path | None, replay_dir: Path | None):
+        self.config = config
+        self.store = store
+        self.session = session
+        self.out_dir = out_dir
+        self.replay_dir = replay_dir
+        self.timeout = int(config.get("watchlist_check.timeout_seconds", 20))
+        self.max_details = int(
+            config.get("watchlist_check.max_detail_fetches_per_employer", 12)
+        )
+        self.min_description = int(
+            config.get("watchlist_check.min_description_chars", 200)
+        )
+        self.search_terms = [
+            str(t) for t in (config.get("watchlist_check.search_terms", []) or [])
+        ]
+        self.australia_only = bool(
+            config.get("watchlist_check.australia_only", True)
+        )
+        self.robots = RobotsCache(session, self.timeout)
+        self.honour_robots = bool(config.get("watchlist_check.honour_robots", True))
+
+    # -- transport -----------------------------------------------------------
+
+    def _get(self, url: str, stats: EmployerStats, *, method: str = "GET",
+             json_body=None, params=None) -> tuple[int | None, str | None]:
+        if self.honour_robots and not self.robots.allowed(url):
+            return None, None
+        stats.calls += 1
+        headers = {"User-Agent": USER_AGENT, "Accept": "*/*"}
+        if json_body is not None:
+            headers["Accept"] = "application/json"
+        resp = self.session.request(
+            method, url, timeout=self.timeout, headers=headers,
+            json=json_body, params=params,
+        )
+        stats.http_status = resp.status_code
+        if resp.status_code != 200:
+            return resp.status_code, None
+        return resp.status_code, resp.text
+
+    def _payload(self, slug: str, suffix: str, stats: EmployerStats, url: str,
+                 **kwargs) -> Any:
+        """Fetch-or-replay one JSON document, caching it before it is parsed."""
+        if self.replay_dir is not None:
+            body = _read_cache(self.replay_dir, slug, suffix)
+        else:
+            _status, body = self._get(url, stats, **kwargs)
+            if body is not None:
+                _cache(self.out_dir, slug, suffix, body)
+        if not body:
+            return None
+        try:
+            return json.loads(body)
+        except ValueError:
+            return None
+
+    # -- the ladder ----------------------------------------------------------
+
+    def _try_api(self, employer: Employer, stats: EmployerStats,
+                 today: date) -> list[Job] | None:
+        plan = jobposting.api_plan(employer.careers_url)
+        if plan is None:
+            return None
+        stats.ats = plan.family
+
+        jobs: list[Job] = []
+        refs: dict[str, str] = {}
+        seen: set[str] = set()
+        for label, body in jobposting.search_bodies(plan, self.search_terms):
+            payload = self._payload(
+                employer.slug, f".api.{label}.json", stats, plan.url,
+                method=plan.method, json_body=body or None,
+                params=plan.params or None,
+            )
+            if payload is None:
+                continue
+            found, found_refs = jobposting.parse_listing_payload(
+                plan, payload, employer.name, today, employer.slug
+            )
+            # The searches overlap heavily -- "intern" and "student" return
+            # much the same roles -- so merge on source_ids rather than
+            # letting dedupe sort it out later at the cost of the detail
+            # budget being spent twice on the same listing.
+            for job in found:
+                if job.source_ids in seen:
+                    continue
+                seen.add(job.source_ids)
+                jobs.append(job)
+            refs.update(found_refs)
+
+        if not jobs:
+            return None
+        stats.api_responded = True
+
+        # BEFORE the detail calls, not after: a detail fetch spent on a role in
+        # Beijing is a request that buys nothing, and the cap is small.
+        jobs = self._australia_only(jobs, stats)
+        if not jobs:
+            return None
+
+        # Only Workday and SmartRecruiters need a second call per listing, and
+        # only they get one. It is capped: an employer with 730 open roles must
+        # not turn one careers check into 730 requests.
+        #
+        # Which listings get the budget matters more than the cap itself.
+        # Workday's searchText is a full-text search over descriptions, so
+        # asking for "intern" also returns every role whose ad says "internal"
+        # or "international" -- Aurecon's 129 hits are mostly senior engineers.
+        # Spending detail calls on those buys nothing: the role-level gate is
+        # going to file them on the title alone. So the same classifier that
+        # will judge them later picks the order now, cheaply and offline, and
+        # among equals the listings we have never seen go first.
+        if refs:
+            known = self._known_source_ids()
+            student_titles = self._student_titles(jobs)
+            ordered = sorted(
+                jobs,
+                key=lambda j: (j.source_ids not in student_titles,
+                               j.source_ids in known),
+            )
+            for job in ordered:
+                if stats.details_fetched >= self.max_details:
+                    break
+                ref = refs.get(job.source_ids)
+                if not ref:
+                    continue
+                url = jobposting.detail_url(plan, ref)
+                if not url:
+                    continue
+                detail = self._payload(
+                    employer.slug, f".detail.{_safe(job.source_ids)}.json", stats, url
+                )
+                stats.details_fetched += 1
+                if detail is not None:
+                    jobposting.apply_detail(plan.family, job, detail)
+        return jobs
+
+    def _australia_only(self, jobs: list[Job], stats: EmployerStats) -> list[Job]:
+        """Drop listings that are not in Australia.
+
+        Every other source in this project is already country-scoped: Adzuna
+        is called against its AU endpoint, and the alert inboxes are fed by
+        Australian saved searches. The watchlist is the first source that is
+        not, because these are multinationals -- Boeing has 730 roles
+        worldwide, ABB 2000, Bosch 4800. An unfiltered pass put 172 of 190 new
+        rows in Pretoria, Petaling Jaya and Beijing, and buried the one in
+        Sydney.
+
+        This is scoping a source, not deleting data: the rows are declined at
+        the door and never stored, exactly as Adzuna's non-AU results are
+        never fetched. PLAN.md s12's "interstate relocation: yes" is about
+        Perth and Brisbane, not Pretoria.
+
+        The test is src/normalise.py's location bucket, which is `unknown`
+        precisely when it does not recognise an Australian city or state -- so
+        the AU vocabulary lives in one place rather than being restated here.
+        """
+        if not jobs or not self.australia_only:
+            return jobs
+        kept = [
+            j for j in jobs
+            if j.location_bucket != "unknown" and not _names_another_country(j.location)
+        ]
+        stats.dropped_offshore += len(jobs) - len(kept)
+        return kept
+
+    def _student_titles(self, jobs: list[Job]) -> set[str]:
+        """source_ids of the listings whose TITLE reads as student-level.
+
+        Reuses src/rolelevel.py rather than keeping a second keyword list here
+        -- the whole point of that module is knowing what a student role is
+        called, and a private copy would drift from it the first time
+        config.yaml's role-level patterns were tuned.
+        """
+        from src.rolelevel import SURFACED_LEVELS, RoleLevelClassifier
+
+        classifier = RoleLevelClassifier(self.config)
+        return {
+            j.source_ids for j in jobs
+            if classifier.classify(j.title).level in SURFACED_LEVELS
+        }
+
+    def _known_source_ids(self) -> set[str]:
+        if self.store is None:
+            return set()
+        try:
+            return {j.source_ids for j in self.store.all_jobs()}
+        except Exception:
+            return set()
+
+    def _page(self, employer: Employer, stats: EmployerStats) -> str | None:
+        if self.replay_dir is not None:
+            return _read_cache(self.replay_dir, employer.slug, ".html")
+        _status, body = self._get(employer.careers_url, stats)
+        if body is not None:
+            _cache(self.out_dir, employer.slug, ".html", body)
+        return body
+
+    def check(self, employer: Employer, today: date) -> tuple[list[Job], EmployerStats]:
+        stats = EmployerStats(
+            name=employer.name, slug=employer.slug, tier=employer.tier,
+            url=employer.careers_url, mode=employer.mode,
+            ats=jobposting.detect_ats(employer.careers_url) or "",
+        )
+        jobs: list[Job] = []
+        html: str | None = None
+
+        try:
+            # Rung 1: a known ATS with a public JSON endpoint.
+            if employer.mode in ("auto", "api"):
+                found = self._try_api(employer, stats, today)
+                if found:
+                    jobs = found
+                    stats.mode = "api"
+
+            # The page itself is still fetched even when the API worked: the
+            # hash is what covers everything the API does not say, and it is
+            # the only thing an `api` employer would otherwise have to fall
+            # back on when the ATS endpoint changes shape.
+            if employer.mode != "api" or not jobs:
+                html = self._page(employer, stats)
+
+            # Rung 2: schema.org/JobPosting embedded in the page.
+            if not jobs and html and employer.mode in ("auto", "jsonld"):
+                found = jobposting.parse_jsonld(
+                    html, employer.name, employer.careers_url, today, employer.slug
+                )
+                if found:
+                    jobs = found
+                    stats.mode = "jsonld"
+
+            # Rung 3: no extraction. The hash is the whole answer.
+            # Reported as `hash` whatever config asked for -- an employer
+            # configured `api` whose API gave nothing IS a hash-mode employer
+            # this run, and saying otherwise hides the regression.
+            if not jobs and not stats.api_responded:
+                stats.mode = "hash"
+            elif stats.api_responded:
+                stats.mode = "api"
+
+            jobs = self._australia_only(jobs, stats)
+
+            # An employer whose ATS answered but whose roles are all offshore
+            # is a working check with nothing to report, not a failure. Only a
+            # genuine no-answer is an error -- otherwise `consecutive_errors`,
+            # the rot detector, cries wolf every week for Boeing.
+            if html is None and not jobs and not stats.api_responded:
+                stats.error = (
+                    f"no response (HTTP {stats.http_status})" if stats.http_status
+                    else "no response"
+                )
+                return [], stats
+
+        except requests.RequestException as exc:
+            stats.error = str(exc)[:200]
+            return [], stats
+        except Exception as exc:               # a bad payload shape, not a crash
+            stats.error = f"{type(exc).__name__}: {exc}"[:200]
+            return [], stats
+
+        stats.listings = len(jobs)
+        stats.described = sum(1 for j in jobs if j.description_is_complete)
+        self._record(employer, stats, html)
+        return jobs, stats
+
+    def _record(self, employer: Employer, stats: EmployerStats,
+                html: str | None) -> None:
+        """Compare against the stored hash and write the new one."""
+        if self.store is None or html is None:
+            return
+        digest = jobposting.content_hash(html)
+        prior = self.store.get_watchlist_state(employer.slug) or {}
+        previous = prior.get("content_hash") or ""
+        stats.first_seen = not previous
+        stats.changed = bool(previous) and previous != digest
+        self.store.set_watchlist_state(
+            employer.slug,
+            url=employer.careers_url,
+            content_hash=digest,
+            checked=date.today(),
+            changed=stats.changed,
+            http_status=stats.http_status,
+            error=False,
+            listing_count=stats.listings,
+        )
+
+
+#: Workday writes locations as "USA - Everett, WA" / "GBR - Bristol, UK".
+_ISO3_PREFIX = re.compile(r"^\s*([A-Z]{3})\s*-")
+
+#: Not a geocoder -- a guard against ONE specific collision. Australian state
+#: abbreviations are not unique: "USA - Everett, WA" parses as Western
+#: Australia and put a Boeing role in Washington State through the filter and
+#: into the digest. Anything naming another country is offshore whatever its
+#: state letters say. Only countries these employers actually post from need
+#: to be here; the bucket test catches the rest.
+_OTHER_COUNTRIES = re.compile(
+    r"\b(usa|u\.s\.a|united states|america|canada|united kingdom|england|"
+    r"scotland|ireland|germany|france|spain|italy|netherlands|poland|sweden|"
+    r"norway|finland|denmark|switzerland|austria|czech|india|china|japan|"
+    r"korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|"
+    r"new zealand|south africa|brazil|mexico|chile|uae|saudi|qatar|turkey)\b",
+    re.IGNORECASE,
+)
+
+
+def _names_another_country(location: str) -> bool:
+    text = location or ""
+    match = _ISO3_PREFIX.match(text)
+    if match and match.group(1).upper() != "AUS":
+        return True
+    return bool(_OTHER_COUNTRIES.search(text))
+
+
+def _safe(value: str) -> str:
+    return "".join(c if c.isalnum() or c in "-_" else "-" for c in value)[:80]
+
+
+# -- entry point --------------------------------------------------------------
+
+
+def fetch(
+    config: Config,
+    store=None,
+    *,
+    replay: bool = False,
+    only: set[str] | None = None,
+    session: requests.Session | None = None,
+) -> tuple[list[Job], WatchlistStats]:
+    """Check every fetchable watchlist employer.
+
+    replay=True re-parses the newest cached run and makes zero requests, which
+    is what lets the extraction ladder be tuned without touching the network.
+    """
+    today = date.today()
+    stats = WatchlistStats()
+    employers = fetchable(config)
+    if only:
+        employers = [e for e in employers if e.name in only or e.slug in only]
+
+    # Reported so the summary distinguishes "we chose not to" from "it broke".
+    # An employer with no careers_url yet and one demoted to `skip` after the
+    # probe found an unstable hash are different states and read differently.
+    stats.skipped.extend(
+        f"{e.name} ({'no url' if not e.careers_url else e.mode})"
+        for e in all_employers(config) if not e.fetchable
+    )
+
+    if not employers:
+        return [], stats
+
+    out_dir = replay_dir = None
+    if replay:
+        run_id = newest_cached_run()
+        if run_id is None:
+            stats.errors.append(
+                "--replay-watchlist requested but data/watchlist/ has no cached runs"
+            )
+            return [], stats
+        stats.replayed_from = run_id
+        replay_dir = _run_dir(run_id)
+    else:
+        stats.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        out_dir = _run_dir(stats.run_id)
+
+    sess = session or requests.Session()
+    checker = _Checker(config, store, sess, out_dir, replay_dir)
+    delay = float(config.get("watchlist_check.delay_seconds", 1.0))
+    budget = float(config.get("watchlist_check.max_seconds", 240))
+    started = time.monotonic()
+
+    jobs: list[Job] = []
+    for index, employer in enumerate(employers):
+        if not replay and time.monotonic() - started > budget:
+            # Whatever has been checked is already recorded and the rest keep
+            # their previous hash, so the next run simply picks them up. A
+            # partial pass is a normal outcome, not a failure.
+            stats.hit_time_budget = True
+            stats.skipped.extend(e.name for e in employers[index:])
+            break
+        found, employer_stats = checker.check(employer, today)
+        stats.per_employer[employer.slug] = employer_stats
+        if employer_stats.error:
+            stats.errors.append(f"{employer.name}: {employer_stats.error}")
+            if store is not None:
+                store.set_watchlist_state(
+                    employer.slug,
+                    url=employer.careers_url,
+                    content_hash="",
+                    checked=today,
+                    changed=False,
+                    http_status=employer_stats.http_status,
+                    error=True,
+                )
+        jobs.extend(found)
+        if not replay and delay and index < len(employers) - 1:
+            time.sleep(delay)
+
+    return jobs, stats

@@ -59,6 +59,23 @@ class Section:
 
 
 @dataclass
+class ChangedPage:
+    """A watchlist careers page whose hash moved (PLAN.md s6).
+
+    Deliberately NOT a Section: the payload is a nudge, not a listing. These
+    are the employers nothing could be extracted from, so there is no title,
+    no closing date and no score to rank on -- only "something changed at
+    Cochlear, go look". Forcing it into the Job-shaped sections would mean
+    inventing fields that do not exist.
+    """
+
+    name: str
+    url: str
+    changed_on: date | None = None
+    listings: int = 0
+
+
+@dataclass
 class Digest:
     sections: list[Section]
     subject: str
@@ -66,10 +83,14 @@ class Digest:
     generated: date
     since: date | None
     sheet_url: str = ""
+    changed_pages: list[ChangedPage] = field(default_factory=list)
 
     @property
     def is_empty(self) -> bool:
-        return not any(section.jobs for section in self.sections)
+        return (
+            not any(section.jobs for section in self.sections)
+            and not self.changed_pages
+        )
 
 
 def is_surfaced(job: Job) -> bool:
@@ -205,7 +226,61 @@ def build(
         generated=today,
         since=since,
         sheet_url=_sheet_url(),
+        changed_pages=changed_pages(store, config, today=today, since=since),
     )
+
+
+def changed_pages(store, config, *, today: date, since: date | None) -> list[ChangedPage]:
+    """Watchlist careers pages that moved since the last digest.
+
+    Read from watchlist_state rather than from the ingest run, so a page that
+    changed on Wednesday still appears in Saturday's digest. The ingest that
+    noticed it has long since exited.
+    """
+    try:
+        rows = store.all_watchlist_state()
+    except Exception:
+        return []                        # pre-Phase-9 store; nothing to report
+    if not rows:
+        return []
+
+    from src.watchlist import employers as watchlist_employers
+
+    display = {e.slug: e.name for e in watchlist_employers(config)}
+    # With no previous digest, "since the last one" means the last week rather
+    # than all history -- otherwise the first digest after this phase ships
+    # lists every employer at once.
+    cutoff = since or (today - timedelta(days=7))
+    limit = int(config.get("watchlist_check.digest_limit", 8))
+
+    out = []
+    for row in rows:
+        changed_on = _to_date(row.get("last_changed"))
+        if changed_on is None or changed_on <= cutoff:
+            continue
+        # A page we could extract listings from has already contributed them to
+        # the ranked sections above. Repeating it here as a bare "go look" is
+        # noise, and worse, it reads as if the listings were missed.
+        if row.get("listing_count"):
+            continue
+        slug = row.get("slug", "")
+        out.append(ChangedPage(
+            name=display.get(slug, slug.replace("-", " ")),
+            url=row.get("url", ""),
+            changed_on=changed_on,
+            listings=int(row.get("listing_count") or 0),
+        ))
+    out.sort(key=lambda p: (p.changed_on or today), reverse=True)
+    return out[:limit]
+
+
+def _to_date(value) -> date | None:
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
 
 
 def _sheet_url() -> str:
@@ -255,6 +330,21 @@ def render_text(digest: Digest) -> str:
             lines.append(f"  … {section.hidden} more in the sheet")
         lines.append("")
 
+    # Last, and deliberately so. PLAN.md s9 orders the digest by urgency and
+    # this is reconnaissance: a careers page that changed is a lead, not a
+    # deadline.
+    if digest.changed_pages:
+        lines.append(f"CAREERS PAGES THAT CHANGED  ({len(digest.changed_pages)})")
+        lines.append("-" * 68)
+        lines.append("  Nothing could be read off these automatically — the hash")
+        lines.append("  moved, which is the signal to go and look.")
+        lines.append("")
+        for page in digest.changed_pages:
+            when = f"{page.changed_on:%a %d %b}" if page.changed_on else ""
+            lines.append(f"  {page.name}{('  — ' + when) if when else ''}")
+            lines.append(f"         {page.url}")
+        lines.append("")
+
     if digest.is_empty:
         lines.append("Nothing new to show this week.")
         lines.append("")
@@ -271,7 +361,7 @@ def render_text(digest: Digest) -> str:
     )
     lines.append(
         f"{s['with_deadline']}/{s['surfaced']} have a stated closing date — "
-        f"only the email sources supply one"
+        f"the email sources and the employer watchlist supply one; Adzuna never does"
     )
     if digest.sheet_url:
         lines.append(digest.sheet_url)
@@ -340,6 +430,26 @@ def render_html(digest: Digest) -> str:
                 f'… {section.hidden} more in the sheet</div>'
             )
 
+    if digest.changed_pages:
+        body.append(
+            '<h3 style="margin:22px 0 2px;font-size:15px">Careers pages that '
+            'changed <span style="color:#888;font-weight:normal">'
+            f'({len(digest.changed_pages)})</span></h3>'
+            '<div style="color:#666;font-size:13px;margin-bottom:10px">'
+            'Nothing could be read off these automatically — the page changed, '
+            'which is the signal to go and look.</div>'
+        )
+        for page in digest.changed_pages:
+            when = f"{page.changed_on:%a %d %b}" if page.changed_on else ""
+            body.append(
+                '<div style="padding:8px 0;border-top:1px solid #eee">'
+                f'<a href="{_esc(page.url)}" style="color:#0b57d0;'
+                f'text-decoration:none;font-weight:600">{_esc(page.name)}</a>'
+                + (f'<span style="color:#888;font-size:13px"> · changed '
+                   f'{_esc(when)}</span>' if when else '')
+                + '</div>'
+            )
+
     if digest.is_empty:
         body.append('<p>Nothing new to show this week.</p>')
 
@@ -351,8 +461,8 @@ def render_html(digest: Digest) -> str:
         f"<b>{s['applied']}</b> applied · <b>{s['shortlisted']}</b> shortlisted<br>"
         f"{s['filed_for_2028']} filed as penultimate/graduate-only for 2028 — "
         f"in the sheet, not here<br>"
-        f"{s['with_deadline']}/{s['surfaced']} have a stated closing date; only the "
-        f"email sources supply one</div>"
+        f"{s['with_deadline']}/{s['surfaced']} have a stated closing date; the email "
+        f"sources and the employer watchlist supply one, Adzuna never does</div>"
     )
     if digest.sheet_url:
         body.append(

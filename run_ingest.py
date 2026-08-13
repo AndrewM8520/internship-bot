@@ -22,6 +22,7 @@ from src.config import MissingSecret, ensure_data_dirs, load_config
 from src.dedupe import find_duplicate_pairs, reconcile
 from src.eligibility import EligibilityClassifier, classify_job
 from src.ingest import adzuna, gmail
+from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
 from src.relevance import RelevanceClassifier
 from src.relevance import classify_job as classify_relevance
@@ -35,6 +36,7 @@ from src.report import (
     print_next_steps,
     print_run_summary,
     print_sheet_summary,
+    print_watchlist_summary,
 )
 from src.score import Scorer, apply_scores
 from src.store import Store
@@ -57,6 +59,11 @@ def parse_args(argv=None):
                    help="max listings to print per section")
     p.add_argument("--json", action="store_true", dest="as_json",
                    help="emit machine-readable JSON instead of the console report")
+    p.add_argument("--replay-watchlist", action="store_true", dest="replay_watchlist",
+                   help="re-parse the newest cached careers pages; makes no "
+                        "requests")
+    p.add_argument("--no-watchlist", action="store_true", dest="no_watchlist",
+                   help="skip the employer careers-page check")
     p.add_argument("--no-sheet", action="store_true", dest="no_sheet",
                    help="skip the Google Sheet sync at the end of the run")
     p.add_argument("--no-email", action="store_true", dest="no_email",
@@ -108,6 +115,30 @@ def _fire_urgent(config, store, args):
     return []
 
 
+def _check_watchlist(config, store, args, requested):
+    """Check the employer careers pages (PLAN.md s6, Phase 9).
+
+    Failures are swallowed and reported, for the same reason the sheet sync
+    and the urgent alerts are. This is twenty HTTP requests to sites nobody
+    here controls; one of them being down, slow or newly behind a bot wall
+    must not cost a run that has already spent Adzuna quota. Every employer
+    keeps its previous hash, so the next run simply picks it up.
+    """
+    if args.no_watchlist or not config.get("watchlist_check.enabled", True):
+        return None, []
+    if requested is not None and "watchlist" not in requested:
+        return None, []
+    try:
+        jobs, stats = watchlist_ingest.fetch(
+            config, store, replay=args.replay_watchlist
+        )
+        return stats, jobs
+    except Exception as exc:
+        print(f"\nwatchlist check failed (the run itself is fine): {exc}\n",
+              file=sys.stderr)
+    return None, []
+
+
 def _sync_sheet(config, store, args):
     """Push the run's results to the Google Sheet, if it is configured.
 
@@ -142,7 +173,7 @@ def main(argv=None) -> int:
     store = Store(args.db) if args.db else Store()
     try:
         jobs = []
-        fetch_stats = mail_stats = None
+        fetch_stats = mail_stats = watchlist_stats = None
 
         if requested is None or "adzuna" in requested:
             try:
@@ -165,6 +196,13 @@ def main(argv=None) -> int:
                 # Adzuna results are already in hand; losing them because the
                 # mailbox is not configured yet would waste the API calls.
                 print(f"\nskipping mail ingest: {exc}\n", file=sys.stderr)
+
+        # Careers pages last of the three sources: they are the slowest and the
+        # least reliable, and everything already fetched is in hand by now.
+        watchlist_stats, watchlist_jobs = _check_watchlist(
+            config, store, args, requested
+        )
+        jobs.extend(watchlist_jobs)
 
         # Bring any rows written by an older normalisation up to date first, so
         # matching compares like with like. Ids are preserved, so nothing the
@@ -224,12 +262,14 @@ def main(argv=None) -> int:
         sheet_stats = _sync_sheet(config, store, args)
 
         if args.as_json:
-            emit_json(touched, fetch_stats, result.stats, mail_stats)
+            emit_json(touched, fetch_stats, result.stats, mail_stats,
+                      watchlist_stats)
             return 0
 
         elapsed = time.monotonic() - started
         print_run_summary(fetch_stats, result.stats, store.count(), elapsed)
         print_mail_summary(mail_stats)
+        print_watchlist_summary(watchlist_stats)
         print_sheet_summary(sheet_stats)
         print_eligibility_diagnostics(touched)
         print_listings(touched, limit=args.limit)
