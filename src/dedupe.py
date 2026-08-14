@@ -57,10 +57,41 @@ def titles_match(a: Job, b: Job, threshold: float) -> bool:
     return jaccard(title_tokens(a.title_norm), title_tokens(b.title_norm)) >= threshold
 
 
+#: Sources whose native id is the EMPLOYER's own requisition id, issued by
+#: the ATS this pipeline read directly. Two different ids from one of these,
+#: at one company, are two openings -- the employer said so by raising two
+#: requisitions -- and merging them makes one listing's url and identity
+#: vanish into the other's row.
+#:
+#: Aggregators are deliberately not on this list, because for them a differing
+#: id is not evidence of anything. Adzuna lists one Cochlear internship twice
+#: under two ids (`test_cross_posted_variant_folds_into_one_row`), and Indeed's
+#: activation mail has no usable link at all so its row falls back to a content
+#: hash and merges with the daily alert's real `jk` later
+#: (`test_indeeds_two_templates_collapse_to_one_row`, README "Prosple and
+#: Indeed"). Both of those merges are the intended behaviour.
+_AUTHORITATIVE_ID_SOURCES = ("watchlist",)
+
+
+def _requisition_ids(job: Job, prefix: str) -> set[str]:
+    return {s for s in job.source_id_set if s.startswith(f"{prefix}:")}
+
+
+def _distinct_requisitions(a: Job, b: Job) -> bool:
+    """Two rows the SAME ATS gave different requisition ids."""
+    for prefix in _AUTHORITATIVE_ID_SOURCES:
+        ids_a, ids_b = _requisition_ids(a, prefix), _requisition_ids(b, prefix)
+        if ids_a and ids_b and not (ids_a & ids_b):
+            return True
+    return False
+
+
 def is_same_job(a: Job, b: Job, threshold: float) -> bool:
     """Company blocking + title token-set similarity + location compatibility."""
     if a.source_id_set & b.source_id_set:
         return True
+    if _distinct_requisitions(a, b):
+        return False
     if not a.company_norm or a.company_norm != b.company_norm:
         return False
     if not titles_match(a, b, threshold):

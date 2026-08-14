@@ -104,6 +104,42 @@ def test_indeeds_two_templates_collapse_to_one_row():
     assert survivors[0].url == "https://au.indeed.com/viewjob?jk=25b2bd2685963208"
 
 
+def test_two_requisitions_at_one_employer_stay_two_rows():
+    """`is_same_job` treats a shared source id as sufficient but never as
+    necessary, so two Workday reqs with the same title, company and location
+    merged -- and one listing's url and identity vanished into the other's
+    row. The ATS issued two ids: that is the employer saying these are two
+    openings."""
+    first = mk("Vacation Student - Civil", "Aurecon", "Sydney NSW",
+               "watchlist:aurecon:REQ-1001",
+               url="https://aurecon.wd3.myworkdayjobs.com/job/REQ-1001")
+    second = mk("Vacation Student - Civil", "Aurecon", "Sydney NSW",
+                "watchlist:aurecon:REQ-1002",
+                url="https://aurecon.wd3.myworkdayjobs.com/job/REQ-1002")
+
+    survivors, _ = collapse_intra_run([first, second], THRESHOLD)
+    assert len(survivors) == 2
+    assert {j.url for j in survivors} == {first.url, second.url}
+
+
+def test_an_aggregators_differing_id_is_not_evidence_of_distinctness():
+    """Only an ATS id counts. Adzuna lists one job twice under two ids and
+    Indeed's activation mail falls back to a content hash, so for them a
+    different id means nothing -- both merges above are deliberate."""
+    a = mk("Engineering Intern", "Cochlear", "Sydney NSW", "adzuna:4900001")
+    b = mk("Engineering Internship", "Cochlear", "Sydney NSW", "adzuna:4900010")
+    assert is_same_job(a, b, THRESHOLD)
+
+
+def test_a_watchlist_row_still_merges_with_the_same_job_from_an_aggregator():
+    """The rule is about two ids from ONE ATS, not about the watchlist row
+    refusing to join anything."""
+    ats = mk("Vacation Student - Civil", "Aurecon", "Sydney NSW",
+             "watchlist:aurecon:REQ-1001")
+    email = mk("Vacation Student - Civil", "Aurecon", "Sydney NSW", "prosple:99")
+    assert is_same_job(ats, email, THRESHOLD)
+
+
 def test_location_formatting_differences_do_not_fork_the_row():
     """The exact failure a location-in-the-hash key would produce."""
     variants = [
