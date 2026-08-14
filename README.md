@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 864 tests
+./venv/bin/python -m pytest -q                     # 868 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -99,10 +99,11 @@ engineers, a Senior Anthropologist and a Chef de Cuisine.
 | `relevance` (`src/relevance.py`) | is it **engineering**? | `unclear` — filed, not shown |
 
 Measured on the live store (2026-08-14, 876 rows): **876 stored → 813 pass
-eligibility → 394 also pass role level → 301 also pass relevance.** These are
-a snapshot, not a constant: they move with every ingest, and the last figure
-dropped by 3 when the relevance gate stopped matching keywords inside longer
-words.
+eligibility → 374 also pass role level → 294 also pass relevance.** These are
+a snapshot, not a constant: they move with every ingest, and with every
+lexicon correction — tightening the relevance gate and the role-level
+description rescue moved the last figure from 304 to 294, and widening
+`assistant` to `assistants?` gave 6 of those back.
 
 `relevance` has two escape hatches, because requiring a discipline keyword
 drops real work. A **watchlist employer** is relevant by definition —
@@ -132,7 +133,7 @@ costs attention every single week and teaches you to skim past the digest;
 wrongly filing a student role costs one listing that is still in the sheet.
 
 Measured on the live store (2026-08-14): **813 rows passed the eligibility
-gate alone, 394 passed both.** When this gate was built, all 237 rows it
+gate alone, 374 passed both.** When this gate was built, all 237 rows it
 filtered from a 704-row store were checked by hand and every one was a genuine
 full-time role. Nothing is deleted — `role_level` is a sheet column, so filter
 on it there.
@@ -627,7 +628,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-14):** 876 rows, 864 tests green, sheet synced (both
+**Live state (2026-08-14):** 876 rows, 868 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 

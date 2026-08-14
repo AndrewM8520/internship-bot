@@ -401,8 +401,8 @@ next week.
 
 ## Resolution — 2026-08-14
 
-Every finding above is fixed on `master`. Full suite: **864 passed** (746 at
-audit time; the 118 new tests are the fixes' own coverage). The live store was
+Every finding above is fixed on `master`. Full suite: **868 passed** (746 at
+audit time; the 122 new tests are the fixes' own coverage). The live store was
 reclassified twice, once per batch, each time through `store.update_computed`
 (COMPUTED_COLUMNS only, so `status` / `applied_date` / `notes` could not be
 touched — verified 0 user-column changes both times) with a timestamped backup
@@ -476,10 +476,24 @@ Mechanical Engineer RPEQ           was: description: "part-time"
 Medical Laboratory Scientist       was: description: "Part Time"
 ```
 
-**Two are arguable, and worth a decision** (not acted on — outside this
-audit's scope): `Workshop trade assistants (Canning Vale)` and `Trade
-Assistants` are exactly the informal-market work PLAN.md §2.2 targets, and they
-were reaching the digest only through the description rescue. Their titles do
-say "assistants" — but the title lexicon's `\bassistant\b` does not match the
-plural. That gap predates this change; L2 is simply what exposed it. Widening
-it to `\bassistants?\b` would bring both back through the front door.
+**Two were arguable** — `Workshop trade assistants (Canning Vale)` and `Trade
+Assistants`, exactly the informal-market work PLAN.md §2.2 targets, reaching
+the digest only through the description rescue. Their titles do say
+"assistants"; the title lexicon's `\bassistant\b` did not match the plural.
+That gap predated L2 — narrowing the rescue is simply what exposed it.
+
+**Decided and fixed** (`1b3e270`): the entry lexicon now reads
+`\bassistants?\b`. Seven stored rows moved `unclear` → `entry` and six
+rejoined the digest, every one a trade-assistant opening advertised in the
+plural because the employer is filling several of them:
+
+```
+Workshop trade assistants (Canning Vale Workshop)   Workshop General Hands and Trade Assistants (x2)
+Trade Assistants                                    Trade Assistants - Immediate Start
+Electrical Fitters And Trade Assistants (Switchboards)
+```
+
+Backup: `data/jobs-backup-20260814T120941Z.db`. Nothing but `role_level` and
+its evidence was written — role level feeds no scoring factor, so no score
+moved. **Surfaced: 288 → 294.** Net effect of L2 plus this widening: 301 → 294,
+i.e. 13 professional roles filed and 6 genuine informal-market ones recovered.
