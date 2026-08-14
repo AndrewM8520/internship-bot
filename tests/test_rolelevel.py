@@ -47,11 +47,24 @@ class TestEntryRoles:
         "Lab Assistant",
         "Entry-Level Design Drafter",
         "Work Ready Virtual Experience Program",
+        # Plural: an employer filling several of the same opening titles it
+        # that way, and the singular pattern matched none of them. These
+        # reached the digest only through the description rescue, so
+        # narrowing that rescue is what exposed the gap.
+        "Trade Assistants",
+        "Workshop trade assistants (Canning Vale)",
+        "BOILERMAKER'S/TRADE ASSISTANTS",
     ])
     def test_recognised(self, title):
         """PLAN.md s2.2's informal market: small shops hire first-years as
         casual CAD and workshop help and never say 'internship'."""
         assert level(title) in ("entry", "student")
+
+    def test_a_senior_title_is_still_senior_in_the_plural(self):
+        """student -> professional -> entry is load-bearing: widening the
+        entry lexicon must not start claiming titles a stronger level owns."""
+        assert level("Senior Project Assistants") == "professional"
+        assert level("Research Assistants - Vacation Program") == "student"
 
 
 class TestTheRolesThatPromptedThis:

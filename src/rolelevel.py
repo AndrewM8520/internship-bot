@@ -52,7 +52,12 @@ _DEFAULTS = {
         r"\bplacement\b", r"co-?op\b", r"scholarship",
     ],
     "entry": [
-        r"\bjunior\b", r"\bjnr\b", r"\bassistant\b", r"\bcasual\b",
+        # `assistants?`: employers advertising several of the same opening
+        # title it in the plural ("Trade Assistants", "Workshop trade
+        # assistants"), and the singular pattern missed every one of them.
+        # They reached the digest only through the description rescue, so
+        # narrowing that rescue is what exposed the gap.
+        r"\bjunior\b", r"\bjnr\b", r"\bassistants?\b", r"\bcasual\b",
         r"entry[- ]level", r"\bdrafter\b", r"draftsperson", r"draughts(?:man|person)",
         r"no experience", r"\bstarter\b", r"\bwork ?ready\b",
         # PLAN.md s2.2's informal market: "Lab Operations Associate
