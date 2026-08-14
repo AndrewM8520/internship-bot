@@ -151,6 +151,51 @@ def test_network_error_is_recorded_and_does_not_abort_the_run():
     assert stats.errors
 
 
+class TestCredentialsStayOutOfTheLog:
+    """`app_id` / `app_key` travel as query params, so requests puts them in
+    the url -- and a RequestException stringifies WITH that url. That string
+    goes into stats.errors, is printed by src/report.py, and under the systemd
+    units is persisted to the journal. Same standard the url cleaning already
+    applies to Adzuna's `utm_source=<app id>` redirect leak."""
+
+    MESSAGE = (
+        "HTTPSConnectionPool(host='api.adzuna.com', port=443): Max retries "
+        "exceeded with url: /v1/api/jobs/au/search/1?app_id=ab12cd34&"
+        "app_key=deadbeefcafe1234 (Caused by ConnectTimeoutError())"
+    )
+
+    class LeakySession:
+        def __init__(self, message):
+            self.message = message
+            self.calls = []
+
+        def get(self, url, params=None, timeout=None):
+            self.calls.append((url, params))
+            raise requests.ConnectionError(self.message)
+
+    def test_the_recorded_error_carries_neither_credential(self):
+        session = self.LeakySession(self.MESSAGE)
+        _jobs, stats = adzuna.fetch(cfg(max_calls_per_run=3), session=session)
+        assert stats.errors
+        for error in stats.errors:
+            assert "ab12cd34" not in error
+            assert "deadbeefcafe1234" not in error
+
+    def test_it_still_says_what_went_wrong_and_where(self):
+        session = self.LeakySession(self.MESSAGE)
+        _jobs, stats = adzuna.fetch(cfg(max_calls_per_run=1), session=session)
+        assert "ConnectionError" in stats.errors[0]
+        assert "api.adzuna.com" in stats.errors[0]
+        assert "q1 p1" in stats.errors[0]
+
+    def test_scrubbing_is_by_param_name_not_by_known_value(self):
+        """So it holds for a credential this process never read -- a proxy's
+        own key, a redirect, a value that changed since startup."""
+        scrubbed = adzuna._safe_error(requests.RequestException(self.MESSAGE))
+        assert "app_id=<redacted>" in scrubbed
+        assert "app_key=<redacted>" in scrubbed
+
+
 def test_replay_makes_no_calls_and_reports_its_source(tmp_path):
     session = FakeSession(results_per_page=1)
     adzuna.fetch(cfg(max_calls_per_run=2), session=session)

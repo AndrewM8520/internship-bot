@@ -43,6 +43,24 @@ BASE_URL = "https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
 
+#: `app_id` / `app_key` travel as QUERY PARAMS, so requests puts them in the
+#: url -- and a RequestException stringifies with that url in it ("Max retries
+#: exceeded with url: /v1/api/jobs/au/search/1?app_id=...&app_key=..."). That
+#: string goes into stats.errors, is printed by src/report.py and, under the
+#: systemd units, is persisted to the journal. Scrubbed by name rather than by
+#: value so it holds even for a credential this process never read.
+_CREDENTIAL_PARAM = re.compile(r"\b(app_id|app_key)=[^&\s'\"]*", re.IGNORECASE)
+
+
+def _safe_error(exc: BaseException) -> str:
+    """An exception rendered for a log, with the credentials taken out.
+
+    Same standard the url cleaning applies to Adzuna's `utm_source=<app id>`
+    redirect leak: the app id is a secret wherever it turns up.
+    """
+    scrubbed = _CREDENTIAL_PARAM.sub(r"\1=<redacted>", str(exc))
+    return f"{type(exc).__name__}: {scrubbed}"
+
 
 class QuotaExceeded(RuntimeError):
     """The per-run call budget was exhausted."""
@@ -239,7 +257,7 @@ def fetch(
             try:
                 resp = sess.get(url, params=params, timeout=timeout)
             except requests.RequestException as exc:
-                stats.errors.append(f"{name} p{page}: {exc}")
+                stats.errors.append(f"{name} p{page}: {_safe_error(exc)}")
                 break
 
             for header, value in resp.headers.items():
