@@ -164,9 +164,20 @@ def open_spreadsheet(config: Config):
 
 
 def open_named(spreadsheet, title: str, *, cols: int):
+    """The tab, created on first sight.
+
+    Catches WorksheetNotFound and nothing else. A bare `except Exception`
+    read every transient API or auth error as "the tab does not exist" and
+    answered it by CREATING one -- which either duplicates the tab or fails
+    with a second, less relevant error, both of which hide the real one.
+    """
+    try:
+        from gspread.exceptions import WorksheetNotFound
+    except ImportError:                     # pragma: no cover - gspread is a dep
+        WorksheetNotFound = Exception
     try:
         return spreadsheet.worksheet(title)
-    except Exception:
+    except WorksheetNotFound:
         # First run: the tab does not exist yet.
         return spreadsheet.add_worksheet(title=title, rows=1000, cols=cols)
 

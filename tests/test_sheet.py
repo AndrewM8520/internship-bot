@@ -428,3 +428,48 @@ class TestTopView:
         assert TOP_HEADERS[0] == "title"
         assert len(TOP_HEADERS) <= 10
         assert TOP_HEADERS[-1] == "id"      # present for mark.py, last on screen
+
+
+class TestOpenNamed:
+    """A bare `except Exception` read every transient API or auth error as
+    "the tab does not exist" and answered it by CREATING one -- which either
+    duplicates the tab or fails with a second, less relevant error. Either
+    way the real error is the one the reader never sees."""
+
+    class FakeSpreadsheet:
+        def __init__(self, raises):
+            self.raises = raises
+            self.added = []
+
+        def worksheet(self, title):
+            if self.raises is not None:
+                raise self.raises
+            return f"existing:{title}"
+
+        def add_worksheet(self, title, rows, cols):
+            self.added.append((title, rows, cols))
+            return f"created:{title}"
+
+    def test_a_missing_tab_is_created(self):
+        from gspread.exceptions import WorksheetNotFound
+
+        from src.sheet import open_named
+
+        book = self.FakeSpreadsheet(WorksheetNotFound("top"))
+        assert open_named(book, "top", cols=10) == "created:top"
+        assert book.added == [("top", 1000, 10)]
+
+    def test_an_existing_tab_is_returned_untouched(self):
+        from src.sheet import open_named
+
+        book = self.FakeSpreadsheet(None)
+        assert open_named(book, "jobs", cols=31) == "existing:jobs"
+        assert book.added == []
+
+    def test_a_transient_api_error_is_raised_not_answered_with_a_new_tab(self):
+        from src.sheet import open_named
+
+        book = self.FakeSpreadsheet(TimeoutError("upstream took too long"))
+        with pytest.raises(TimeoutError):
+            open_named(book, "jobs", cols=31)
+        assert book.added == [], "a timeout must never create a second tab"
