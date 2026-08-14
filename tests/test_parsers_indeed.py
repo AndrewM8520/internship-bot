@@ -137,3 +137,42 @@ class TestNotAnAlert:
                         b"Subject: Your resume was viewed")
         )
         assert indeed.parse(other, TODAY) == []
+
+
+class TestTheSubjectFallback:
+    """The sender gate is the real discriminator; the subject is what carries
+    the load if the address ever changes. A bare `\\bat\\b` accepted almost
+    every subject Indeed sends, so those messages would pass the gate, parse
+    to zero listings and land in the `empty` column -- the parser-rot signal
+    the project relies on, poisoned by the mail that was never an alert."""
+
+    def _from_a_stranger(self, subject: str):
+        raw = DAILY.read_bytes()
+        message = email.message_from_bytes(
+            raw.replace(b"donotreply@jobalert.indeed.com", b"messages@indeed.com")
+               .replace(b"Subject: 2026/27 Student Engineer - Transit at Hatch",
+                        f"Subject: {subject}".encode())
+        )
+        return indeed.parse(message, TODAY)
+
+    @pytest.mark.parametrize("subject", [
+        "Your resume was viewed at Hatch",
+        "Look at these employers hiring now",
+        "Thanks for signing up at Indeed",
+        "Take a look at your account settings",
+    ])
+    def test_ordinary_mail_no_longer_slips_through_on_the_word_at(self, subject):
+        assert self._from_a_stranger(subject) == []
+
+    @pytest.mark.parametrize("subject", [
+        "New jobs for you",
+        "Your job alert: mechanical intern",
+        "3 new vacancies in Sydney NSW",
+    ])
+    def test_alert_shaped_subjects_still_pass(self, subject):
+        assert self._from_a_stranger(subject), subject
+
+    def test_the_real_daily_alert_is_gated_on_its_sender(self):
+        """Its subject IS the listing -- "<title> at <company>" -- so there is
+        no alert vocabulary in it to match. The sender is what passes it."""
+        assert _parse(DAILY)

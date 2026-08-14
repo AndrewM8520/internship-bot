@@ -47,7 +47,19 @@ SOURCE = "indeed"
 
 _ALERT_SENDERS = ("donotreply@jobalert.indeed.com", "alert@indeed.com",
                   "noreply@indeed.com")
-_ALERT_SUBJECT = re.compile(r"job alert|new job|jobs? for you|\bat\b", re.IGNORECASE)
+#: The daily alert's subject IS the listing -- "Mechanical Intern at Arup" --
+#: so there is no alert vocabulary in it to match on. A bare `\bat\b` was the
+#: attempt, and it accepts virtually every subject Indeed sends: with the
+#: sender gate missing (an address change is the realistic trigger) every
+#: receipt, verification and marketing mail would pass this gate, parse to
+#: zero listings, and land in the `empty` column -- which is the parser-rot
+#: signal the project relies on, so poisoning it costs the one warning there
+#: is. The alert-shaped phrasings are enough; anything else is caught by the
+#: sender.
+_ALERT_SUBJECT = re.compile(
+    r"job alert|new job|jobs? for you|new (?:vacanc|role|opportunit)",
+    re.IGNORECASE,
+)
 
 _JOB_URL = re.compile(r"[?&]jk=([A-Za-z0-9]+)", re.IGNORECASE)
 #: "1 new engineering intern vacancy in All Sydney NSW" -- the only delimiter
