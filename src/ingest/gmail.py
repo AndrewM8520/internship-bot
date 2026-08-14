@@ -49,8 +49,24 @@ class SourceStats:
     messages_parsed: int = 0
     listings: int = 0
     empty_messages: int = 0      # parsed to zero listings: the parser-rot signal
+    #: A message the server would not hand over this run. It holds the
+    #: watermark back, so the UID is retried rather than skipped forever.
+    fetch_failures: int = 0
+    #: Messages whose parser raised. Counted as `empty` too, because a
+    #: crashing parser and a silently-finding-nothing parser are the same
+    #: kind of rot and the `empty` column is where that is watched.
+    parser_errors: int = 0
     uid_range: str = ""
     error: str = ""
+
+
+@dataclass
+class PendingState:
+    """One folder's watermark, held until the listings are safely stored."""
+
+    folder: str
+    uidvalidity: int
+    last_uid: int
 
 
 @dataclass
@@ -60,6 +76,8 @@ class MailFetchStats:
     run_id: str | None = None
     skipped_sources: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    #: Watermarks earned by this fetch and not yet written. See commit_state.
+    pending_state: list[PendingState] = field(default_factory=list)
 
     @property
     def replayed(self) -> bool:
@@ -187,7 +205,19 @@ def _parse_raw(raw: bytes, source: str, today: date, stats: SourceStats) -> list
         stats.error = f"unparseable message: {exc}"
         return []
     stats.messages_parsed += 1
-    jobs = parse_message(source, msg, today)
+    try:
+        jobs = parse_message(source, msg, today)
+    except Exception as exc:
+        # A template change is "guaranteed to break eventually", and until now
+        # a parser raising on ONE message killed the whole run -- the
+        # per-folder handler upstream catches IMAP and OS errors only. Folder
+        # B's parser bug therefore lost folder A's already-fetched listings.
+        # Counted as `empty` as well as an error, because the empty column is
+        # where parser rot is watched.
+        stats.parser_errors += 1
+        stats.empty_messages += 1
+        stats.error = f"parser raised: {type(exc).__name__}: {exc}"[:200]
+        return []
     if not jobs:
         stats.empty_messages += 1
     stats.listings += len(jobs)
@@ -248,6 +278,7 @@ def fetch(
                     _fetch_folder(
                         conn, store, run_id, source, folder, today,
                         source_stats, lookback, max_messages,
+                        stats.pending_state,
                     )
                 )
             except (imaplib.IMAP4.error, OSError) as exc:
@@ -267,6 +298,7 @@ def fetch(
 def _fetch_folder(
     conn, store, run_id: str, source: str, folder: str, today: date,
     stats: SourceStats, lookback: int, max_messages: int,
+    pending: list[PendingState],
 ) -> list[Job]:
     # readonly=True issues EXAMINE. The server enforces read-only from here.
     status, _ = conn.select(f'"{folder}"', readonly=True)
@@ -295,18 +327,50 @@ def _fetch_folder(
 
     jobs: list[Job] = []
     highest = last_uid or 0
+    stalled_at: int | None = None
     for uid in uids:
         raw = _fetch_raw(conn, uid)
         if raw is None:
+            # A transient FETCH failure used to be skipped while later UIDs
+            # advanced the watermark past it, so the message was never fetched
+            # again. The watermark stops here instead; the UIDs after it are
+            # re-fetched next run and dedupe collapses the repeats.
+            stats.fetch_failures += 1
+            stalled_at = uid if stalled_at is None else stalled_at
             continue
         # Cache BEFORE parsing, so a parser bug never costs the message.
         _cache(run_id, source, uid, raw)
         jobs.extend(_parse_raw(raw, source, today, stats))
-        highest = max(highest, uid)
+        if stalled_at is None:
+            highest = max(highest, uid)
 
-    if store is not None and validity is not None and highest:
-        store.set_mail_state(folder, validity, highest, today)
+    if validity is not None and highest and highest != last_uid:
+        # Earned, not committed. See commit_state.
+        pending.append(PendingState(folder, validity, highest))
     return jobs
+
+
+def commit_state(store, stats: MailFetchStats, today: date) -> int:
+    """Write the watermarks this fetch earned. Call AFTER the jobs are stored.
+
+    Each folder's watermark used to be committed the moment that folder was
+    fetched, but the listings only reach SQLite at the end of the run. Anything
+    raising in between -- most realistically a parser, on a changed template --
+    lost the fetched listings while the watermark claimed they were handled,
+    and `UID SEARCH` never offered those messages again. Recovery meant
+    noticing, then --replay-mail from the disk cache.
+
+    So the watermark now follows the data: it is written once the store has
+    the listings, which is the only point at which "handled" is true.
+
+    Idempotent: committing twice writes the same values, and a run that dies
+    before this point simply re-fetches, where dedupe collapses the repeats.
+    """
+    if store is None:
+        return 0
+    for entry in stats.pending_state:
+        store.set_mail_state(entry.folder, entry.uidvalidity, entry.last_uid, today)
+    return len(stats.pending_state)
 
 
 def _replay(

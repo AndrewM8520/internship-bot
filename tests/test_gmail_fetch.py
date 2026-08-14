@@ -154,10 +154,14 @@ class TestCaching:
         monkeypatch.setattr(gmail, "parse_message", exploding_parse)
         monkeypatch.setattr(gmail, "known_sources", lambda: frozenset({"gradconnection"}))
 
-        with pytest.raises(ValueError):
-            gmail.fetch(config, None, connection=FakeIMAP(uids=(1,)))
+        jobs, stats = gmail.fetch(config, None, connection=FakeIMAP(uids=(1,)))
 
         assert seen_on_disk == [1], "the .eml must exist before the parser runs"
+        assert jobs == []
+        source = stats.per_source["gradconnection"]
+        assert source.parser_errors == 1
+        assert source.empty_messages == 1, "parser rot is watched in the empty column"
+        assert "parser bug" in source.error
 
     def test_replay_reparses_cached_mail_with_no_connection(
         self, config, fake_parse, mail_dir
@@ -175,13 +179,93 @@ class TestCaching:
         assert any("no cached runs" in e for e in stats.errors)
 
 
+def fetch_and_commit(config, store, conn):
+    """What run_ingest.py does: fetch, store the listings, THEN the watermark.
+
+    The order is the fix for the watermark advancing past mail that was never
+    persisted, so the tests go through it rather than around it.
+    """
+    jobs, stats = gmail.fetch(config, store, connection=conn)
+    gmail.commit_state(store, stats, date.today())
+    return jobs, stats
+
+
+class TestWatermarkFollowsTheData:
+    """The watermark is earned by a fetch and committed by the caller, once
+    the listings are in SQLite. Committed at fetch time, any exception in
+    between -- a parser on a changed template, most realistically -- lost the
+    listings while the watermark claimed they had been handled, and IMAP
+    never offered those messages again."""
+
+    def test_fetch_alone_does_not_move_the_watermark(
+        self, config, fake_parse, mail_dir, tmp_path
+    ):
+        store = Store(tmp_path / "t.db")
+        jobs, stats = gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2, 3)))
+        assert len(jobs) == 3
+        assert store.get_mail_state("src/gradconnection") is None
+        assert [(p.folder, p.last_uid) for p in stats.pending_state] == \
+            [("src/gradconnection", 3)]
+        store.close()
+
+    def test_a_crash_before_the_commit_leaves_the_mail_refetchable(
+        self, config, fake_parse, mail_dir, tmp_path
+    ):
+        store = Store(tmp_path / "t.db")
+        gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2, 3)))
+        # …run dies here: nothing committed, so the next run re-reads.
+        jobs, _ = fetch_and_commit(config, store, FakeIMAP(uids=(1, 2, 3)))
+        assert len(jobs) == 3
+        assert store.get_mail_state("src/gradconnection")["last_uid"] == 3
+        store.close()
+
+    def test_committing_twice_is_idempotent(
+        self, config, fake_parse, mail_dir, tmp_path
+    ):
+        store = Store(tmp_path / "t.db")
+        _jobs, stats = gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2)))
+        assert gmail.commit_state(store, stats, date.today()) == 1
+        gmail.commit_state(store, stats, date.today())
+        assert store.get_mail_state("src/gradconnection")["last_uid"] == 2
+        store.close()
+
+    def test_a_storeless_run_commits_nothing_and_does_not_raise(
+        self, config, fake_parse, mail_dir
+    ):
+        _jobs, stats = gmail.fetch(config, None, connection=FakeIMAP(uids=(1, 2)))
+        assert gmail.commit_state(None, stats, date.today()) == 0
+
+    def test_a_uid_the_server_would_not_hand_over_holds_the_watermark_back(
+        self, config, fake_parse, mail_dir, tmp_path
+    ):
+        """A transient FETCH failure used to be skipped while the UIDs after it
+        advanced the watermark past it, so that message was never offered
+        again. Stopping at the gap costs a re-fetch of the ones after it, and
+        dedupe collapses those."""
+        store = Store(tmp_path / "t.db")
+        partial = FakeIMAP(uids=(1, 2, 3),
+                           messages={1: _message("alert 1"), 3: _message("alert 3")})
+        jobs, stats = fetch_and_commit(config, store, partial)
+
+        assert len(jobs) == 2, "the messages that did arrive are still parsed"
+        assert stats.per_source["gradconnection"].fetch_failures == 1
+        assert store.get_mail_state("src/gradconnection")["last_uid"] == 1
+
+        # Next run: 2 and 3 are both offered again.
+        again = FakeIMAP(uids=(1, 2, 3))
+        jobs2, _ = fetch_and_commit(config, store, again)
+        assert len(jobs2) == 2
+        assert store.get_mail_state("src/gradconnection")["last_uid"] == 3
+        store.close()
+
+
 class TestWatermark:
     def test_watermark_advances_and_skips_already_seen_mail(
         self, config, fake_parse, mail_dir, tmp_path
     ):
         store = Store(tmp_path / "t.db")
         conn = FakeIMAP(uids=(1, 2, 3), uidvalidity=99)
-        jobs, _ = gmail.fetch(config, store, connection=conn)
+        jobs, _ = fetch_and_commit(config, store, conn)
         assert len(jobs) == 3
         assert store.get_mail_state("src/gradconnection") == {
             "uidvalidity": 99, "last_uid": 3, "last_run": date.today().isoformat(),
@@ -189,7 +273,7 @@ class TestWatermark:
 
         # Second run, nothing new. The server still returns UID 3 for "4:*".
         conn2 = FakeIMAP(uids=(1, 2, 3), uidvalidity=99)
-        jobs2, _ = gmail.fetch(config, store, connection=conn2)
+        jobs2, _ = fetch_and_commit(config, store, conn2)
         assert jobs2 == [], "already-seen mail must not be re-parsed"
         store.close()
 
@@ -197,10 +281,10 @@ class TestWatermark:
         self, config, fake_parse, mail_dir, tmp_path
     ):
         store = Store(tmp_path / "t.db")
-        gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2), uidvalidity=99))
+        fetch_and_commit(config, store, FakeIMAP(uids=(1, 2), uidvalidity=99))
 
         conn = FakeIMAP(uids=(1, 2, 3, 4), uidvalidity=99)
-        jobs, _ = gmail.fetch(config, store, connection=conn)
+        jobs, _ = fetch_and_commit(config, store, conn)
         assert len(jobs) == 2
         assert store.get_mail_state("src/gradconnection")["last_uid"] == 4
         store.close()
@@ -211,10 +295,10 @@ class TestWatermark:
         """After a renumber the stored UID points at a different message.
         Trusting it would silently skip real mail."""
         store = Store(tmp_path / "t.db")
-        gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2, 3), uidvalidity=99))
+        fetch_and_commit(config, store, FakeIMAP(uids=(1, 2, 3), uidvalidity=99))
 
         conn = FakeIMAP(uids=(1, 2, 3), uidvalidity=100)
-        jobs, stats = gmail.fetch(config, store, connection=conn)
+        jobs, stats = fetch_and_commit(config, store, conn)
 
         assert len(jobs) == 3, "the whole window must be re-read after a renumber"
         assert "UIDVALIDITY" in stats.per_source["gradconnection"].error
@@ -296,7 +380,7 @@ class TestLocalDates:
     def test_the_watermark_uses_the_local_date(self, config, fake_parse,
                                                mail_dir, tmp_path):
         store = Store(tmp_path / "t.db")
-        gmail.fetch(config, store, connection=FakeIMAP(uids=(1, 2)))
+        fetch_and_commit(config, store, FakeIMAP(uids=(1, 2)))
         state = store.get_mail_state("src/gradconnection")
         assert state["last_run"] == date.today().isoformat()
         store.close()

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from datetime import date
 
 from src.config import MissingSecret, ensure_data_dirs, load_config
 from src.dedupe import find_duplicate_pairs, reconcile
@@ -286,6 +287,13 @@ def main(argv=None) -> int:
 
         existing_ids = {j.id for j in existing}
         store.upsert_many(touched, existing_ids)
+
+        # Only now are the fetched messages truly handled, so only now do the
+        # mailbox watermarks move. Committed earlier, a parser raising between
+        # fetch and this line lost the listings while the watermark said they
+        # had been dealt with, and IMAP never offered them again.
+        if mail_stats is not None:
+            gmail.commit_state(store, mail_stats, date.today())
 
         # Before the sheet: a deadline four days out matters more than a
         # spreadsheet refresh, and the sheet is the more likely to fail.
