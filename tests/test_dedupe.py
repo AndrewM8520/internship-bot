@@ -239,6 +239,42 @@ def test_merge_prefers_the_longer_description_and_any_closing_date():
     assert merged.closing_date == date(2026, 9, 1)
 
 
+def test_a_longer_teaser_never_displaces_a_complete_description():
+    """Completeness outranks length. A watchlist row carries the full ad; an
+    alert email carries a teaser that can easily be longer, and merging on
+    length alone threw away the full text AND cleared
+    `description_is_complete` with it. That flag is the only thing between the
+    eligibility classifier and inferring `open` from silence -- the store
+    holds 28 of them -- so a lost one silently reverts the row to `unknown`
+    at the next reclassification."""
+    existing = [mk("Graduate Engineer", "WSP", "Sydney", "watchlist:1")]
+    existing[0].description = "Full ad. Open to all year levels. "
+    existing[0].description_is_complete = True
+
+    fresh = mk("Graduate Engineer", "WSP", "Sydney", "prosple:9")
+    fresh.description = "Teaser! " * 60          # far longer, still a teaser
+    fresh.description_is_complete = False
+
+    merged = reconcile([fresh], existing, threshold=THRESHOLD).to_update[0]
+    assert merged.description_is_complete is True
+    assert merged.description.startswith("Full ad.")
+
+
+def test_a_complete_description_still_replaces_an_incomplete_one():
+    """The rule is completeness first, THEN length -- not "never replace"."""
+    existing = [mk("Graduate Engineer", "WSP", "Sydney", "prosple:9")]
+    existing[0].description = "Teaser! " * 60
+    existing[0].description_is_complete = False
+
+    fresh = mk("Graduate Engineer", "WSP", "Sydney", "watchlist:1")
+    fresh.description = "Short but complete."
+    fresh.description_is_complete = True
+
+    merged = reconcile([fresh], existing, threshold=THRESHOLD).to_update[0]
+    assert merged.description == "Short but complete."
+    assert merged.description_is_complete is True
+
+
 # --- post-migration duplicate detection ------------------------------------
 
 def test_find_duplicate_pairs_keeps_the_older_row():

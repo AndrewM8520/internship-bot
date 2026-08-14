@@ -79,8 +79,18 @@ def _absorb(target: Job, other: Job) -> None:
         target.last_seen = other.last_seen
     if not target.url and other.url:
         target.url = other.url
-    # Prefer whichever record actually carries a description.
-    if len(other.description) > len(target.description):
+    # Prefer whichever record actually carries a description -- but rank
+    # COMPLETENESS above length, because length alone loses the scarcer thing.
+    # A watchlist row holds the full ad; an alert email holds a teaser that can
+    # easily be longer, and merging on length replaced the full text AND
+    # cleared `description_is_complete` with it. That flag is the only thing
+    # between the eligibility classifier and inferring `open` from silence, so
+    # a lost one silently reverts the row to `unknown` at the next
+    # reclassification. WSP is a live candidate: watchlist-listed and
+    # Prosple-delivered.
+    if (other.description_is_complete, len(other.description)) > (
+        target.description_is_complete, len(target.description)
+    ):
         target.description = other.description
         target.description_is_complete = other.description_is_complete
     if target.closing_date is None and other.closing_date is not None:
