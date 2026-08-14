@@ -472,7 +472,12 @@ watchlist_check:
   # full description. Capped so an employer with 400 open roles cannot turn
   # one careers check into 400 requests. New listings are fetched first.
   max_detail_fetches_per_employer: 12
-  min_description_chars: 200
+  # No min_description_chars knob: the threshold that decides whether a
+  # description may claim `description_is_complete` is deliberately not
+  # tunable from here. It guards the one flag standing between the
+  # eligibility classifier and inferring `open` from silence, and a config
+  # value set too low would quietly let a teaser claim to be a full ad. It
+  # lives in src/parsers/jobposting.py as COMPLETE_DESCRIPTION_CHARS.
   # Workday returns the newest 20 of however many thousand roles, with no
   # relevance ordering. Boeing has 730 open worldwide and the unfiltered 20
   # came back as helicopter technicians in Germany. These are the terms asked

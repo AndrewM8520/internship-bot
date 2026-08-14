@@ -307,12 +307,20 @@ class Scorer:
 
         score = max(0.0, min(100.0, sum(points.values())))
 
-        top = sorted(points.items(), key=lambda kv: kv[1], reverse=True)[:3]
         by_name = {f.name: f for f in factors}
+        positives = sorted(
+            ((name, pts) for name, pts in points.items() if pts > 0),
+            key=lambda kv: kv[1], reverse=True,
+        )
         reason = "; ".join(
-            f"{name} {by_name[name].detail} ({pts:+.0f})"
-            for name, pts in top if pts > 0
+            f"{name} {by_name[name].detail} ({pts:+.0f})" for name, pts in positives[:3]
         ) or "no positive signal"
+        # Only the three biggest are named -- eight factors would be a
+        # paragraph, not a reason -- but the rest are accounted for, so the
+        # numbers shown add up to the number shown.
+        if positives[3:]:
+            rest = sum(pts for _name, pts in positives[3:])
+            reason += f"; +{len(positives[3:])} smaller factor(s) ({rest:+.0f})"
 
         # Every penalty is named, and named FIRST. A score that lists only the
         # things that helped cannot be argued with -- the reader sees a low
@@ -327,6 +335,15 @@ class Scorer:
             reason = "; ".join(
                 f"{by_name[name].detail} ({pts:+.0f})" for name, pts in penalties
             ) + f"; {reason}"
+
+        # The clamp is part of the arithmetic, so it is part of the reason.
+        # Without this the named contributions sum to something the score is
+        # not, and the reader is left to guess which line is wrong.
+        raw = sum(points.values())
+        if raw > 100.0:
+            reason += f" [capped at 100, raw {raw:.0f}]"
+        elif raw < 0.0:
+            reason += f" [floored at 0, raw {raw:.0f}]"
 
         return ScoreResult(
             score=round(score, 1), reason=reason, factors=factors, points=points

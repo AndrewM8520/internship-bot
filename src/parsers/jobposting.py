@@ -85,6 +85,15 @@ def detect_ats(url: str) -> str | None:
     return None
 
 
+#: Below this, a JSON-LD `description` is a teaser rather than the ad. Not a
+#: config knob on purpose: it guards `description_is_complete`, the one flag
+#: standing between the eligibility classifier and inferring `open` from
+#: silence, and a value set too low in config.yaml would quietly let a teaser
+#: claim to be a full ad. config.yaml used to carry a `min_description_chars`
+#: that nothing read, which is worse than either.
+COMPLETE_DESCRIPTION_CHARS = 400
+
+
 # -- hashing ------------------------------------------------------------------
 
 _SCRIPT_STYLE = re.compile(
@@ -619,7 +628,7 @@ def parse_jsonld(
             # Anything that short cannot be a complete ad, and letting it claim
             # otherwise is how the classifier would start inferring `open` from
             # silence again.
-            description_is_complete=len(description) >= 400,
+            description_is_complete=len(description) >= COMPLETE_DESCRIPTION_CHARS,
             posted=_parse_date(posting.get("datePosted")),
             closing=_parse_date(posting.get("validThrough")),
             today=today,

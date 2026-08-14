@@ -182,7 +182,39 @@ def test_score_reason_is_populated_and_auditable(scorer):
     result = scorer.score(mk())
     assert result.reason
     assert "eligibility" in result.reason
-    assert result.reason.count(";") <= 2, "keep it to three factors"
+    # Three NAMED factors, plus at most one line accounting for the rest.
+    # Eight factors spelled out is a paragraph, not a reason.
+    named = [part for part in result.reason.split(";") if "smaller factor" not in part]
+    assert len(named) <= 3, "keep it to three named factors"
+
+
+def test_the_numbers_in_the_reason_add_up_to_the_score(scorer):
+    """Only the top three positives are named, which used to mean the stated
+    contributions summed to something other than the stated score, with no
+    hint that anything was missing."""
+    result = scorer.score(mk(
+        eligibility_verdict="open", location_bucket="sydney_metro",
+        company_norm="cochlear", salary_min=80000, salary_is_estimated=False,
+        title="Mechatronics Engineering Intern",
+    ))
+    stated = sum(float(part.rsplit("(", 1)[1].split(")")[0])
+                 for part in result.reason.split("; ") if part.endswith(")"))
+    assert stated == pytest.approx(result.score, abs=1.0)
+
+
+def test_a_clamped_score_says_so(scorer):
+    """The clamp is part of the arithmetic, so it is part of the reason --
+    otherwise the named lines sum to something the score is not and the
+    reader is left guessing which line is wrong."""
+    capped = scorer.score(mk(
+        eligibility_verdict="open", location_bucket="sydney_metro",
+        company_norm="cochlear", closing_date=date(2026, 8, 12),
+        salary_min=120000, salary_is_estimated=False,
+        title="Mechatronics Engineering Intern",
+        description="robotics automation CAD solidworks matlab prototyping",
+    ))
+    if capped.score == 100.0:
+        assert "capped at 100" in capped.reason
 
 
 def test_score_is_bounded(scorer):

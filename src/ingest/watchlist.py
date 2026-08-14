@@ -203,9 +203,6 @@ class _Checker:
         self.max_details = int(
             config.get("watchlist_check.max_detail_fetches_per_employer", 12)
         )
-        self.min_description = int(
-            config.get("watchlist_check.min_description_chars", 200)
-        )
         self.search_terms = [
             str(t) for t in (config.get("watchlist_check.search_terms", []) or [])
         ]

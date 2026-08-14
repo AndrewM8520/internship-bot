@@ -110,11 +110,25 @@ def _sentence_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _containing_sentence(spans: list[tuple[int, int]], pos: int) -> tuple[int, int]:
+def _containing_sentence(
+    spans: list[tuple[int, int]], pos: int, length: int
+) -> tuple[int, int]:
+    """The sentence `pos` sits in, or the whole text if it sits in none.
+
+    A match starting on a sentence-break character belongs to no span, and
+    the old (0, 0) answer made the negator window degenerate -- it clipped to
+    nothing, so "we are NOT able to offer this" would stop negating. Falling
+    back to the whole text is the safe direction: a wider window can only
+    find more negators, and this classifier's whole discipline is that it
+    would rather miss than assert.
+
+    Unreachable with the current signal patterns; cheap insurance against the
+    next one that starts with punctuation.
+    """
     for lo, hi in spans:
         if lo <= pos < hi:
             return lo, hi
-    return 0, 0
+    return 0, length
 
 
 class EligibilityClassifier:
@@ -162,7 +176,7 @@ class EligibilityClassifier:
         "We are not able to sponsor visas. Penultimate year students only."
         must not read as a negation.
         """
-        s_lo, s_hi = _containing_sentence(spans, start)
+        s_lo, s_hi = _containing_sentence(spans, start, len(text))
         lo = max(s_lo, start - self.window_before)
         hi = min(s_hi, end + self.window_after)
         window = text[lo:start] + " " + text[end:hi]
