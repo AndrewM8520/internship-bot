@@ -17,7 +17,8 @@ MAIL_DIR = DATA_DIR / "mail"
 WATCHLIST_DIR = DATA_DIR / "watchlist"
 DB_PATH = DATA_DIR / "jobs.db"
 
-#: Written verbatim by tools/init_env.py and echoed in MissingSecret.
+#: Echoed in MissingSecret and in .env.example. (An earlier comment here
+#: credited a tools/init_env.py that does not exist and never did.)
 ENV_KEYS = (
     ("ADZUNA_APP_ID", "Adzuna application id"),
     ("ADZUNA_APP_KEY", "Adzuna application key"),

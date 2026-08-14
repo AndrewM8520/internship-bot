@@ -186,8 +186,9 @@ class Scorer:
         """Can he afford to be there? Separate from whether he wants to be.
 
         PLAN.md s12 records "interstate relocation: yes", and that was about
-        WILLINGNESS. 557 of 746 stored rows are outside commuting range, and
-        an unpaid interstate internship is a bill rather than an opportunity.
+        WILLINGNESS. 659 of 876 stored rows are outside commuting range
+        (measured 2026-08-14), and an unpaid interstate internship is a bill
+        rather than an opportunity.
 
         This is its own factor rather than an adjustment inside `location`
         for two reasons. It is tunable without disturbing the Sydney >
@@ -205,7 +206,7 @@ class Scorer:
         Penalising silence is a deliberate departure from how this project
         treats missing data everywhere else -- an absent closing date costs
         nothing, an unstated year level stays `unknown`. He was asked directly
-        and chose it with the trade-off stated: only 14 of 746 rows mention
+        and chose it with the trade-off stated: only 16 of 876 rows mention
         relocation at all and none of those had a complete description, so
         silence usually means the snippet ran out rather than that the
         employer will not pay. The cost is that a real interstate opportunity

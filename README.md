@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 802 tests
+./venv/bin/python -m pytest -q                     # 864 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -98,8 +98,11 @@ engineers, a Senior Anthropologist and a Chef de Cuisine.
 | `role_level` (`src/rolelevel.py`) | is it a **student role at all**? | absence — not a student role |
 | `relevance` (`src/relevance.py`) | is it **engineering**? | `unclear` — filed, not shown |
 
-Measured on the live store: **704 stored → 656 pass eligibility → 309 also
-pass role level → 235 also pass relevance.**
+Measured on the live store (2026-08-14, 876 rows): **876 stored → 813 pass
+eligibility → 394 also pass role level → 301 also pass relevance.** These are
+a snapshot, not a constant: they move with every ingest, and the last figure
+dropped by 3 when the relevance gate stopped matching keywords inside longer
+words.
 
 `relevance` has two escape hatches, because requiring a discipline keyword
 drops real work. A **watchlist employer** is relevant by definition —
@@ -128,10 +131,11 @@ The two errors are not symmetric either. Wrongly surfacing a professional role
 costs attention every single week and teaches you to skim past the digest;
 wrongly filing a student role costs one listing that is still in the sheet.
 
-Measured on the live store: **389 rows passed the eligibility gate alone, 152
-passed both.** Every one of the 237 filtered was checked by hand and was a
-genuine full-time role. Nothing is deleted — `role_level` is a sheet column,
-so filter on it there.
+Measured on the live store (2026-08-14): **813 rows passed the eligibility
+gate alone, 394 passed both.** When this gate was built, all 237 rows it
+filtered from a 704-row store were checked by hand and every one was a genuine
+full-time role. Nothing is deleted — `role_level` is a sheet column, so filter
+on it there.
 
 ### Query precision, measured
 
@@ -159,7 +163,8 @@ time. The minimal list scored better on **both** recall and precision.
 
 `PLAN.md` §12 records "interstate relocation: yes". That was about
 **willingness**. Affordability is a different question, and it turns out to be
-the bigger one: **557 of 746 rows are outside commuting range**. An unpaid
+the bigger one: **659 of 876 rows are outside commuting range**
+(2026-08-14). An unpaid
 interstate internship is a bill, not an opportunity — unless the employer pays
 flights and accommodation, which mining, defence and FIFO roles routinely do.
 
@@ -179,8 +184,8 @@ Measured on the store: an otherwise-identical listing scores **40.8 in Sydney,
 
 **Penalising silence is a deliberate departure** from how everything else here
 treats missing data — an absent closing date costs nothing, an unstated year
-level stays `unknown`. It was chosen with the trade-off on the table: only 14
-of 746 rows mention relocation at all, and not one of those had a complete
+level stays `unknown`. It was chosen with the trade-off on the table: only 16
+of 876 rows mention relocation at all, and not one of those had a complete
 description, so silence usually means the snippet ran out rather than that the
 employer won't pay. The cost is that a real interstate opportunity which simply
 didn't say so ranks low.
@@ -286,15 +291,16 @@ a snippet and every alert email carries a teaser, which is why 704 stored rows
 contained **zero** `open` eligibility verdicts. The classifier was never wrong;
 it just never had the text. Careers pages have it:
 
-| | before | after |
-|---|---|---|
-| `open` eligibility verdicts | 0 / 704 | **2** |
-| rows with a complete description | 0 | **27 of 27** watchlist rows |
-| rows with a closing date | 4 (all SEEK Grad) | **20** |
+| | before | after (Phase 9) | live 2026-08-14 |
+|---|---|---|---|
+| `open` eligibility verdicts | 0 / 704 | **2** | **3** |
+| rows with a complete description | 0 | **27 of 27** watchlist rows | **28 of 28** |
+| rows with a closing date | 4 (all SEEK Grad) | **20** | 55 (Prosple carries most) |
 
-Small numbers, and they should be: 27 Australian listings across 10 employers,
-of which 2 pass all three gates. The point is that the count is no longer
-structurally zero — it was not a tuning problem, it was a missing-data one.
+Small numbers, and they should be: 28 Australian listings across 10 employers,
+of which a handful pass all three gates. The point is that the count is no
+longer structurally zero — it was not a tuning problem, it was a missing-data
+one.
 
 ### The ladder
 
@@ -507,6 +513,15 @@ journalctl --user -u internship-ingest -n 40   # what the last run did
 Saturday appears in both: the 07:30 ingest is 90 minutes before the digest, so
 Saturday's email is built on fresh data rather than Friday's.
 
+**A failed run says so, twice.** Both units carry
+`OnFailure=internship-failure@%n.service`, which mails you the unit name and
+the last 25 journal lines through the same `Mailer` the digest uses — no new
+credential. And because that mail can fail too (an expired app password breaks
+both the ingest and the notice), the digest itself prints how long it has been
+since anything was ingested, once that passes `digest.stale_after_days`.
+Without either, a three-week outage looked exactly like three quiet weeks: the
+digest kept arriving from the stale store and `0 new` was the only tell.
+
 **You do not need the machine on at those times.** Both timers set
 `Persistent=true`, so a run missed while the PC was off fires shortly after
 the next boot instead of being silently skipped. Boot it Friday night or
@@ -530,7 +545,7 @@ and that Adzuna does not publish.
 
 | Tab | What it is |
 |---|---|
-| `jobs` | Everything, 29 columns, **never re-sorted**. The one you edit. |
+| `jobs` | Everything, 31 columns, **never re-sorted**. The one you edit. |
 | `top` | The best 60, ranked, 10 columns. **Read only** — rebuilt every sync. |
 
 `jobs` never re-sorts on purpose. A row that moves between runs is a row you
@@ -612,7 +627,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-14):** 876 rows, 802 tests green, sheet synced (both
+**Live state (2026-08-14):** 876 rows, 864 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 
@@ -697,7 +712,7 @@ credential in `.env`.
   broke the 0/704 deadlock — careers pages carry the full ad — but only for
   the handful of employers with a known careers URL. More URLs is the fix;
   more aggregators is not.
-- **54 rows have a closing date** — 31 from Prosple, the rest from SEEK Grad
+- **55 rows have a closing date** — 31 from Prosple, the rest from SEEK Grad
   and the watchlist. Adzuna has no expiry field at all, Workday's `endDate` is
   optional, and Indeed states none ever, so outside Prosple this stays sparse.
 - The Adzuna trial quota is still unmeasured; the API returns no rate-limit

@@ -2,10 +2,10 @@
 
 A fourth question, independent of the other three, and it only matters for one
 kind of listing. Sydney is commutable, so a Sydney role never needs an answer.
-Everywhere else does: 551 of 731 stored rows are outside commuting range, and
-an unpaid interstate internship is not an opportunity, it is a bill. PLAN.md
-s12 records "interstate relocation: yes" -- that was about willingness, and
-willingness is not the same as affordability.
+Everywhere else does: 659 of 876 stored rows are outside commuting range
+(measured 2026-08-14), and an unpaid interstate internship is not an
+opportunity, it is a bill. PLAN.md s12 records "interstate relocation: yes" --
+that was about willingness, and willingness is not the same as affordability.
 
 So the question here is narrow and factual: does the ad STATE that it provides
 flights, accommodation, a living-away allowance, or relocation assistance?
@@ -16,7 +16,7 @@ flights, accommodation, a living-away allowance, or relocation assistance?
   unclear  -- it says nothing
 
 `unclear` is the overwhelmingly common answer and it is NOT the same as
-`refused`. Only 14 of 731 stored rows mention relocation at all, and not one
+`refused`. Only 16 of 876 stored rows mention relocation at all, and not one
 of those had a complete description -- they are snippet matches. So silence
 here means the text ran out, not that the employer will not pay.
 

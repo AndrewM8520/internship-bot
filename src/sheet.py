@@ -81,7 +81,7 @@ COMPUTED_HEADERS = tuple(h for h in HEADERS if h not in USER_HEADERS)
 
 ID_COLUMN = 0
 
-#: The phone view. 27 columns is a spreadsheet; on a phone it is a horizontal
+#: The phone view. 31 columns is a spreadsheet; on a phone it is a horizontal
 #: scroll where the title has left the screen by the time you reach the score.
 #: This is the same data, ranked, cut to what answers "is this worth a tap".
 #:
