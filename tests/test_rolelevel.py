@@ -111,6 +111,38 @@ class TestDescriptionFallback:
         ).from_title is True
 
 
+class TestTheDescriptionLexiconIsNarrower:
+    """The rescue is right; trusting the whole TITLE lexicon in prose was
+    not. Each of these promoted a possibly-professional listing through the
+    role gate on wording that says nothing about the role -- the expensive
+    direction, because a wrongly surfaced professional role costs attention
+    every week."""
+
+    @pytest.mark.parametrize("description", [
+        "Casual dress code and a great culture.",
+        "We offer scholarship opportunities to staff.",
+        "Flexible part-time options are available.",
+        "Weekend work is occasionally required.",
+        "You will support the placement of equipment on site.",
+        "Reporting to a junior partner in the practice.",
+    ])
+    def test_incidental_prose_does_not_promote(self, description):
+        assert level("Mechanical Engineer", description) == "unclear"
+
+    @pytest.mark.parametrize("description", [
+        "A 12 week internship based in our Sydney office.",
+        "This cadetship runs across two years of your degree.",
+        "An apprenticeship with day release to TAFE.",
+        "Work experience placements for students.",
+        "Our summer program runs from November.",
+        "Applications for the vacation program close in August.",
+        "No prior experience is required.",
+        "This is an entry-level opening.",
+    ])
+    def test_the_arrangement_itself_is_still_rescued(self, description):
+        assert level("Mechanical Engineer", description) in ("student", "entry")
+
+
 class TestEvidence:
     def test_every_verdict_carries_its_reason(self):
         for title in ("Engineering Intern", "Senior Engineer", "Software Engineer"):

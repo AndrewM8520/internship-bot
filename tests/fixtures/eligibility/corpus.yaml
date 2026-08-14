@@ -80,6 +80,27 @@ cases:
       Applications are welcome from candidates graduating between 2029 and
       2031.
 
+  - id: graduating-from-2027-onwards
+    title: Engineering Intern
+    complete: true
+    expected: open
+    note: >-
+      "or later" and "from 2027 onwards" say the same thing, and only the
+      first was read that way -- the open-ended marker required the word
+      "or". Without the expansion the accepted set is exactly {2027}, so a
+      2029 graduate was filed graduates_only at HIGH confidence: an eligible
+      listing hidden from the digest, confidently.
+    text: >-
+      Open to students graduating from 2027 onwards who are studying an
+      accredited engineering degree.
+
+  - id: graduating-in-or-after-2027
+    title: Engineering Intern
+    complete: true
+    expected: open
+    text: >-
+      We welcome applications from students graduating in or after 2027.
+
   # ------------------------------------------------- open, via negation ----
   - id: not-restricted-to-penultimate
     title: Engineering Intern

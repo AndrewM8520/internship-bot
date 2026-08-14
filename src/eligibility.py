@@ -49,7 +49,18 @@ _GRAD_YEAR = re.compile(
     r"graduat\w*(?P<tail>[^.;!?]{0,60})", re.IGNORECASE
 )
 _YEAR = re.compile(r"\b(20\d\d)\b")
-_OPEN_ENDED_LATER = re.compile(r"\bor\s+(?:later|beyond|after|onwards?)\b", re.IGNORECASE)
+#: "2027 or later" and "graduating from 2027 onwards" say the same thing, and
+#: only the first used to be read that way -- the pattern required the word
+#: "or". Without the open-ended expansion the accepted set is exactly {2027},
+#: so a 2029 graduate was filed `graduates_only` at HIGH confidence: an
+#: eligible listing hidden from the digest, confidently.
+_OPEN_ENDED_LATER = re.compile(
+    r"\bor\s+(?:later|beyond|after|onwards?)\b"
+    r"|\b(?:from\s+)?20\d\d\s+(?:and\s+)?(?:onwards?|beyond|later)\b"
+    r"|\bin\s+or\s+after\b"
+    r"|\b(?:from|after)\s+20\d\d\s+onward",
+    re.IGNORECASE,
+)
 _OPEN_ENDED_EARLIER = re.compile(r"\bor\s+(?:earlier|before|prior)\b", re.IGNORECASE)
 _CREDIT_POINTS = re.compile(
     r"(?:completed|complete|minimum of|at least|have)\s+"

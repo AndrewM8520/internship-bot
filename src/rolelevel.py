@@ -78,6 +78,34 @@ _DEFAULTS = {
 #: "our graduate program" on a senior ad must not promote it.
 _DESCRIPTION_TRUSTED = ("student", "entry")
 
+#: …and only these PHRASES, which is a much shorter list than the title one.
+#:
+#: The rescue itself is right -- "Mechanical Engineering - Summer 2027" whose
+#: text says "12 week internship" is a student role. The breadth was not.
+#: Trusting the full title lexicon in prose promoted on wording that is not
+#: about the role at all: "casual dress code" -> entry, "we offer scholarship
+#: opportunities to staff" -> student, "flexible part-time options" -> entry.
+#: Each of those is a role-gate pass for a possibly professional listing,
+#: which is the expensive direction (README "Three gates").
+#:
+#: So a description has to name the ARRANGEMENT -- an internship, a
+#: cadetship, an apprenticeship, work experience -- not merely use a word
+#: that also appears in one.
+_DESCRIPTION_DEFAULTS = {
+    "student": [
+        r"intern(?:ship)?s?\b", r"cadet(?:ship)?s?\b", r"apprentice(?:ship)?s?\b",
+        r"work experience", r"industrial placement",
+        r"vacation (?:program(?:me)?|student|work|scheme)",
+        r"summer (?:program(?:me)?|scholar)",
+        r"undergraduate (?:program(?:me)?|placement)",
+    ],
+    "entry": [
+        r"entry[- ]level",
+        r"no (?:prior |previous )?experience (?:is )?(?:required|necessary|needed)",
+        r"first[- ]year students?",
+    ],
+}
+
 
 @dataclass
 class RoleLevelResult:
@@ -96,9 +124,13 @@ class RoleLevelClassifier:
             level: [re.compile(p, re.IGNORECASE) for p in patterns]
             for level, patterns in merged.items()
         }
+        self.description_patterns = {
+            level: [re.compile(p, re.IGNORECASE) for p in patterns]
+            for level, patterns in _DESCRIPTION_DEFAULTS.items()
+        }
 
-    def _first_match(self, level: str, text: str):
-        for pattern in self.patterns.get(level, []):
+    def _first_match(self, level: str, text: str, patterns=None):
+        for pattern in (patterns or self.patterns).get(level, []):
             found = pattern.search(text)
             if found:
                 return found.group(0)
@@ -123,9 +155,11 @@ class RoleLevelClassifier:
 
         # Only now fall back to the body, and only for the levels worth
         # rescuing: an ad titled "Mechanical Engineering - Summer 2027" whose
-        # text says "12 week internship".
+        # text says "12 week internship". A narrower lexicon than the title's
+        # -- see _DESCRIPTION_DEFAULTS -- because prose says "casual dress
+        # code" and means nothing about the role.
         for level in _DESCRIPTION_TRUSTED:
-            hit = self._first_match(level, description or "")
+            hit = self._first_match(level, description or "", self.description_patterns)
             if hit:
                 return RoleLevelResult(level, f'description: "{hit}"', from_title=False)
 

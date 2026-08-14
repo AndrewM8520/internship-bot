@@ -148,3 +148,25 @@ def test_graduation_year_is_read_from_config_not_hardcoded():
     assert late.classify(text, text_is_complete=True, title="Intern").verdict == (
         "penultimate_only"
     )
+
+
+@pytest.mark.parametrize("text", [
+    "Open to students graduating from 2027 onwards.",
+    "For students graduating 2027 onwards.",
+    "Applications welcome from those graduating in or after 2027.",
+    "Open to students graduating 2027 and onwards.",
+])
+def test_open_ended_later_does_not_require_the_word_or(clf, text):
+    """The marker required "or", so "from 2027 onwards" expanded to exactly
+    {2027} and a 2029 graduate was filed graduates_only at HIGH confidence --
+    an eligible listing hidden from the digest, confidently."""
+    result = clf.classify(text, text_is_complete=True, title="Engineering Intern")
+    assert result.verdict == "open", result.evidence
+
+
+def test_a_single_stated_year_is_still_that_year_only(clf):
+    """The expansion must not swallow the ordinary case: "graduating in 2027"
+    is a 2027 requirement, and this reader graduates in 2029."""
+    result = clf.classify("Open to students graduating in 2027.",
+                          text_is_complete=True, title="Engineering Intern")
+    assert result.verdict == "graduates_only"
