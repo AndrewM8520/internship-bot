@@ -475,3 +475,82 @@ class TestRelevanceGate:
         add(store, title="Chef de Cuisine", relevance="off_topic",
             closing_date=TODAY + timedelta(days=1))
         assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+
+class TestTheWatermarkRecordsWhatWasSent:
+    """`set_last_digest` closes the "new since" window, so an unsent digest
+    must not move it. It used to: a quiet week still closed the window, and a
+    listing that became surfaced later -- a backfill, a lexicon change, a gate
+    it now passes -- carried a `first_seen` older than the watermark and was
+    never "new" to any future digest.
+    """
+
+    @pytest.fixture
+    def run(self, monkeypatch, tmp_path):
+        import run_digest
+
+        sent = []
+
+        class FakeMailer:
+            to = "someone@example.com"
+
+            def __init__(self, config):
+                pass
+
+            def send(self, message):
+                sent.append(message)
+
+        monkeypatch.setattr(run_digest, "Mailer", FakeMailer)
+        monkeypatch.setattr(run_digest, "load_config", lambda: Config({
+            "digest": {"closing_within_days": 7, "send_when_empty": False,
+                       "caps": {"closing": 15, "open": 10, "soft": 10,
+                                "unknown": 10, "shortlisted": 15}},
+        }))
+        db = tmp_path / "digest-run.db"
+
+        def go(*argv):
+            return run_digest.main([*argv, "--db", str(db)]), sent
+
+        go.db = db
+        return go
+
+    def test_an_empty_digest_leaves_the_window_open(self, run):
+        code, sent = run()
+        assert code == 0
+        assert sent == [], "nothing to report, so nothing was sent"
+        store = Store(run.db)
+        assert store.get_last_digest() is None
+        store.close()
+
+    def test_a_sent_digest_records_it(self, run):
+        store = Store(run.db)
+        add(store, first_seen=date.today(), last_seen=date.today())
+        store.close()
+
+        code, sent = run()
+        assert code == 0 and len(sent) == 1
+        store = Store(run.db)
+        assert store.get_last_digest() == date.today()
+        store.close()
+
+    def test_no_watermark_still_wins_over_a_send(self, run):
+        store = Store(run.db)
+        add(store, first_seen=date.today(), last_seen=date.today())
+        store.close()
+
+        code, sent = run("--no-watermark")
+        assert code == 0 and len(sent) == 1
+        store = Store(run.db)
+        assert store.get_last_digest() is None
+        store.close()
+
+    def test_a_dry_run_never_records(self, run):
+        store = Store(run.db)
+        add(store, first_seen=date.today(), last_seen=date.today())
+        store.close()
+
+        code, sent = run("--dry-run")
+        assert code == 0 and sent == []
+        store = Store(run.db)
+        assert store.get_last_digest() is None
+        store.close()

@@ -65,6 +65,7 @@ def main(argv=None) -> int:
             print(f"\n{exc}\n", file=sys.stderr)
             return 2
 
+        sent = False
         if digest.is_empty and not config.get("digest.send_when_empty", False):
             # An empty digest every week is how a weekly email becomes noise.
             print("nothing to report; no digest sent "
@@ -72,8 +73,14 @@ def main(argv=None) -> int:
         else:
             mailer.send(as_message(digest))
             print(f"sent to {mailer.to}: {digest.subject}")
+            sent = True
 
-        if not args.no_watermark:
+        # The watermark records what was REPORTED, so an unsent digest must
+        # not move it. It used to: a week with nothing to say still closed the
+        # window, and a listing that became surfaced later -- a backfill, a
+        # lexicon change, a gate it now passes -- carried a `first_seen` older
+        # than the watermark and was never "new" to any future digest.
+        if sent and not args.no_watermark:
             store.set_last_digest(today)
         return 0
     finally:
