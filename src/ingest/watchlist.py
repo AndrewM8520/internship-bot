@@ -94,6 +94,13 @@ class WatchlistStats:
     skipped: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     hit_time_budget: bool = False
+    #: Employers whose `consecutive_errors` has been climbing across runs,
+    #: as "cochlear (3 runs, last ok 2026-08-01)". Written by fetch() from
+    #: watchlist_state, because the count spans runs and one run cannot see
+    #: it. Nothing read `consecutive_errors` before this: it was recorded
+    #: faithfully and surfaced nowhere, which is a rot detector no one is
+    #: told about.
+    rotting: list[str] = field(default_factory=list)
 
     @property
     def replayed(self) -> bool:
@@ -449,19 +456,40 @@ class _Checker:
 
         stats.listings = len(jobs)
         stats.described = sum(1 for j in jobs if j.description_is_complete)
-        self._record(employer, stats, html)
+        self._record(employer, stats, html, jobs)
         return jobs, stats
 
     def _record(self, employer: Employer, stats: EmployerStats,
-                html: str | None) -> None:
-        """Compare against the stored hash and write the new one."""
-        if self.store is None or html is None:
+                html: str | None, jobs: list[Job]) -> None:
+        """Compare against the stored hash and write the new one.
+
+        An `api` employer whose API answered never fetches the page, so there
+        is no html to hash -- and this used to return here, leaving the seven
+        Workday employers (Cochlear, ResMed, Thales, Boeing, ABB, Aurecon,
+        SMEC) with no success ever written. Only the error path in fetch()
+        wrote their state, so `consecutive_errors` climbed and was never
+        reset, `last_checked` stayed stale, and the rot detector was inert for
+        exactly the employers that produce the listings.
+
+        Their listings are the honest analogue of the page hash, so that is
+        what gets hashed. The two bases are not comparable, so the hash records
+        which one it is and a switch between them reads as a new baseline
+        rather than as a change -- an employer whose API breaks and falls back
+        to the page must not also report "something changed at Cochlear".
+        """
+        if self.store is None:
             return
-        digest = jobposting.content_hash(html)
+        if html is not None:
+            digest = jobposting.content_hash(html)
+        elif stats.api_responded:
+            digest = _listings_hash(jobs)
+        else:
+            return
         prior = self.store.get_watchlist_state(employer.slug) or {}
         previous = prior.get("content_hash") or ""
-        stats.first_seen = not previous
-        stats.changed = bool(previous) and previous != digest
+        same_basis = previous.startswith(_API_HASH) == digest.startswith(_API_HASH)
+        stats.first_seen = not previous or not same_basis
+        stats.changed = bool(previous) and same_basis and previous != digest
         self.store.set_watchlist_state(
             employer.slug,
             url=employer.careers_url,
@@ -472,6 +500,25 @@ class _Checker:
             error=False,
             listing_count=stats.listings,
         )
+
+
+#: Marks a hash taken over LISTINGS rather than over page text, so the two
+#: are never compared with each other. See _Checker._record.
+_API_HASH = "api:"
+
+
+def _listings_hash(jobs: list[Job]) -> str:
+    """A change flag for an employer whose page is never fetched.
+
+    Keyed on identity and title only. The description, the posted date and
+    the ordering of an ATS response all move on their own, and a hash that
+    moves on its own is a "go look" the reader learns to ignore.
+    """
+    from hashlib import sha256
+
+    parts = sorted(f"{j.source_ids}|{j.title_norm or j.title}" for j in jobs)
+    body = "\n".join(parts).encode("utf-8")
+    return _API_HASH + sha256(body).hexdigest()
 
 
 #: Workday writes locations as "USA - Everett, WA" / "GBR - Bristol, UK".
@@ -585,4 +632,35 @@ def fetch(
         if not replay and delay and index < len(employers) - 1:
             time.sleep(delay)
 
+    _note_rot(stats, store, config, employers)
     return jobs, stats
+
+
+def _note_rot(stats: WatchlistStats, store, config, checked) -> None:
+    """Flag employers that have failed several runs running.
+
+    A single error is normal -- a timeout, a deploy, a 502 -- and is already
+    printed against the employer. What nothing reported was the *streak*, and
+    a streak is the actual signal that an employer has silently dropped out.
+    """
+    if store is None:
+        return
+    threshold = int(config.get("watchlist_check.error_streak_warn", 3))
+    if threshold <= 0:
+        return
+    names = {e.slug: e.name for e in checked}
+    try:
+        rows = store.all_watchlist_state()
+    except Exception:                       # pre-Phase-9 store
+        return
+    for row in rows:
+        streak = row.get("consecutive_errors") or 0
+        if streak < threshold or row["slug"] not in names:
+            continue
+        # `last_checked` moves on an errored check too, so it is reported as
+        # what it is -- when we last tried -- rather than as a last success,
+        # which nothing records.
+        stats.rotting.append(
+            f"{names[row['slug']]} ({streak} runs failing, last tried "
+            f"{row.get('last_checked') or 'never'})"
+        )

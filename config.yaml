@@ -482,6 +482,12 @@ watchlist_check:
     - cadet
   # How many changed careers pages the digest will list before truncating.
   digest_limit: 8
+  # Runs in a row an employer has to fail before the run report says so. One
+  # error is a timeout or a deploy and is already printed against the
+  # employer; a STREAK is the actual "this employer has silently dropped out"
+  # signal, and until now consecutive_errors was recorded and read by nothing.
+  # 3 at four runs a week is about five days of silence. 0 disables it.
+  error_streak_warn: 3
 
 # PLAN.md s6. Three uses, one list, read through src/watchlist.py:
 #   - a flat scoring bonus            (scoring.weights.watchlist)

@@ -895,3 +895,157 @@ class TestFetch:
         })
         _jobs, stats = wl.fetch(config, store, session=session)
         assert stats.per_employer["visa"].details_fetched <= 2
+
+
+# -- the rot detector ---------------------------------------------------------
+
+class TestApiEmployersRecordSuccess:
+    """The seven Workday employers (Cochlear, ResMed, Thales, Boeing, ABB,
+    Aurecon, SMEC) never fetch a page when their API answers, so `_record`
+    used to return without writing anything. Only the error path wrote their
+    state: `consecutive_errors` climbed and was never reset, `last_checked`
+    stayed stale, and the rot detector was inert for exactly the employers
+    that produce the listings.
+    """
+
+    @pytest.fixture
+    def store(self, tmp_path):
+        s = Store(tmp_path / "jobs.db")
+        yield s
+        s.close()
+
+    def _config(self, **extra):
+        check = {"delay_seconds": 0, "honour_robots": True,
+                 "max_detail_fetches_per_employer": 2,
+                 "australia_only": False, "search_terms": []}
+        check.update(extra)
+        return Config({
+            "watchlist_check": check,
+            "watchlist": {"tier1": [
+                {"name": "stripe", "careers_url": "https://boards.greenhouse.io/stripe",
+                 "mode": "api"},
+            ]},
+        })
+
+    def _session(self, payload=None):
+        return FakeSession({
+            "robots.txt": ROBOTS_ALLOW_ALL,
+            "boards-api.greenhouse.io": FakeResponse(
+                payload=payload if payload is not None else load("greenhouse-list")),
+            "boards.greenhouse.io": FakeResponse(200, "<html><p>Jobs</p></html>"),
+        })
+
+    def test_a_successful_api_check_is_recorded(self, store, tmp_path, monkeypatch):
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        jobs, _stats = wl.fetch(self._config(), store, session=self._session())
+
+        state = store.get_watchlist_state("stripe")
+        assert state is not None, "an api-mode success must write state"
+        assert state["last_checked"] == date.today().isoformat()
+        assert state["listing_count"] == len(jobs)
+        assert state["consecutive_errors"] == 0
+        assert state["content_hash"].startswith("api:")
+
+    def test_the_page_is_still_not_fetched(self, store, tmp_path, monkeypatch):
+        """Recording state must not cost a request the mode exists to avoid."""
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        session = self._session()
+        wl.fetch(self._config(), store, session=session)
+        assert not any(url == "https://boards.greenhouse.io/stripe"
+                       for _method, url in session.calls)
+
+    def test_a_success_resets_a_climbing_error_count(self, store, tmp_path,
+                                                     monkeypatch):
+        import requests
+
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+
+        class Down(FakeSession):
+            def request(self, method, url, **kwargs):
+                if "robots" in url:
+                    return ROBOTS_ALLOW_ALL
+                raise requests.ConnectionError("host is down")
+
+        for _ in range(3):
+            wl.fetch(self._config(), store, session=Down({}))
+        assert store.get_watchlist_state("stripe")["consecutive_errors"] == 3
+
+        wl.fetch(self._config(), store, session=self._session())
+        assert store.get_watchlist_state("stripe")["consecutive_errors"] == 0
+
+    def test_the_listings_are_the_change_flag_when_the_page_is_never_read(
+        self, store, tmp_path, monkeypatch
+    ):
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        payload = load("greenhouse-list")
+
+        first = wl.fetch(self._config(), store, session=self._session(payload))[1]
+        assert first.per_employer["stripe"].first_seen
+        assert not first.per_employer["stripe"].changed
+
+        again = wl.fetch(self._config(), store, session=self._session(payload))[1]
+        assert not again.per_employer["stripe"].changed, "an identical board is stable"
+
+        fewer = json.loads(json.dumps(payload))
+        fewer["jobs"] = fewer["jobs"][:-1]
+        moved = wl.fetch(self._config(), store, session=self._session(fewer))[1]
+        assert moved.per_employer["stripe"].changed
+
+    def test_a_page_hash_and_a_listing_hash_are_never_compared(
+        self, store, tmp_path, monkeypatch
+    ):
+        """An api employer whose API breaks falls back to the page. That is a
+        different question with a different answer, so it reads as a new
+        baseline rather than as "something changed at Cochlear"."""
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        wl.fetch(self._config(), store, session=self._session())
+
+        broken = FakeSession({
+            "robots.txt": ROBOTS_ALLOW_ALL,
+            "boards-api.greenhouse.io": FakeResponse(500, "upstream error"),
+            "boards.greenhouse.io": FakeResponse(200, "<html><p>Jobs</p></html>"),
+        })
+        stats = wl.fetch(self._config(), store, session=broken)[1]
+        assert stats.per_employer["stripe"].first_seen
+        assert not stats.per_employer["stripe"].changed
+
+    def test_a_failing_streak_is_surfaced(self, store, tmp_path, monkeypatch):
+        """`consecutive_errors` was recorded faithfully and read by nothing.
+        One error is a timeout; several runs running is an employer that has
+        silently dropped out."""
+        import requests
+
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+
+        class Down(FakeSession):
+            def request(self, method, url, **kwargs):
+                if "robots" in url:
+                    return ROBOTS_ALLOW_ALL
+                raise requests.ConnectionError("host is down")
+
+        config = self._config(error_streak_warn=3)
+        for run in range(1, 5):
+            stats = wl.fetch(config, store, session=Down({}))[1]
+            if run < 3:
+                assert stats.rotting == [], "one bad run is a timeout, not rot"
+        assert stats.rotting and "stripe" in stats.rotting[0]
+        assert "4 runs failing" in stats.rotting[0]
+
+    def test_a_healthy_employer_is_never_flagged(self, store, tmp_path, monkeypatch):
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        stats = wl.fetch(self._config(), store, session=self._session())[1]
+        assert stats.rotting == []

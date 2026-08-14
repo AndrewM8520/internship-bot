@@ -224,6 +224,11 @@ def print_watchlist_summary(stats) -> None:
 
     if stats.skipped:
         print(_c(f"  not checked: {', '.join(stats.skipped)}", DIM))
+    if getattr(stats, "rotting", None):
+        # The streak, not the single failure. One error is a timeout; several
+        # runs in a row is an employer that has silently dropped out, which is
+        # what watchlist_state.consecutive_errors was recorded for.
+        print(_c(f"  failing repeatedly: {', '.join(stats.rotting)}", YELLOW))
     if stats.hit_time_budget:
         print(_c("  hit the time budget — the rest keep their previous hash and "
                  "are picked up next run", YELLOW))
