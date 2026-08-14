@@ -33,6 +33,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from src.textmatch import word_pattern
+from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 RELEVANT = "relevant"
@@ -52,7 +54,11 @@ _EXTRA_INCLUDE = (
     r"workshop", r"\blab\b", r"laborator", r"fabricat", r"machin(?:ing|ist)",
     r"assembly", r"\bdraft", r"\bdrawing", r"technical officer", r"\bmaker\b",
     r"\bengineer", r"\bengineering\b", r"\bstem\b", r"\bmechanic",
-    r"electr(?:ical|onic)", r"\bhardware\b", r"instrument", r"\bmaintenance\b",
+    r"electr(?:ical|onic)", r"\bhardware\b",
+    # NOT a bare `instrument`: it matched "instrumental", which is corporate
+    # boilerplate ("you will be instrumental in shaping our team") and made
+    # the description pass of this gate fire on almost anything.
+    r"\binstrument(?:ation|s)?\b", r"\bmaintenance\b",
     r"\bdesign\b", r"\bmanufactur",
 )
 
@@ -89,9 +95,14 @@ class RelevanceClassifier:
         watchlist: list[str] = []
 
         if config is not None:
+            # Whole words only. These are plain terms, not patterns, and
+            # src/score.py reads the very same list through the same helper --
+            # compiled as bare substrings here, "cad" matched *Academic* and
+            # *Arcade*, "fea" matched *Feasibility* and "inventor" matched
+            # *Inventory*, each one a pass through a gate.
             for group in ("discipline", "domain_bonus"):
                 for term in config.get(f"keywords.{group}", []) or []:
-                    include_terms.append(re.escape(str(term)))
+                    include_terms.append(word_pattern(str(term)))
             watchlist.extend(watchlist_names(config))
             extra = config.get("relevance.include", None)
             if extra:
@@ -117,8 +128,12 @@ class RelevanceClassifier:
         title = title or ""
 
         # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
-        # list is the answer to "who does the work I want".
-        if company_norm and any(w and w in company_norm for w in self.watchlist):
+        # list is the answer to "who does the work I want". Matched through
+        # src/watchlist.py, so this reader and src/score.py cannot answer the
+        # same question differently: raw containment here made "abbott" a
+        # match for `abb` -- relevant by definition, gate bypassed, and no
+        # watchlist bonus from the reader that disagreed.
+        if watchlist_match(company_norm, self.watchlist):
             return RelevanceResult(WATCHLIST, f"watchlist employer: {company_norm}")
 
         # Discipline in the TITLE beats an off-topic word elsewhere:

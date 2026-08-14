@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 746 tests
+./venv/bin/python -m pytest -q                     # 802 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -107,6 +107,17 @@ drops real work. A **watchlist employer** is relevant by definition —
 **rejection requires the title**: scanning descriptions for negatives rejected
 a genuine traineeship on the word "financial" in boilerplate, and a bare
 `\bhr\b` matched "8 hr shifts".
+
+Both the keyword lexicon and the watchlist are matched through
+`src/textmatch.py` and `src/watchlist.py:matches()`, because **sharing a list
+is not the same as sharing a matcher**. `score.py` wrapped the config's
+`keywords.discipline` terms in word boundaries and this gate compiled the same
+terms as bare substrings, so "cad" matched *Academic*, *Arcade* and *Circadian*,
+"fea" matched *Feasibility* and "inventor" matched *Inventory* — 14 live rows
+were `relevant` on a match inside another word (2026-08-14), 3 of them fully
+surfaced. The watchlist half had the same shape: raw containment made `abb`
+match "abbott", relevant by definition and gate bypassed, while `score.py`
+disagreed and paid it no watchlist bonus.
 
 The asymmetry is deliberate. Absence of a year requirement is not permission,
 so eligibility stays agnostic. But an employer advertising student work says
@@ -195,6 +206,18 @@ Word boundaries in the lexicon are load-bearing: a first pass matched
 "housing" inside "Automated Warehousing" and "camp" inside "campaign". A false
 `provided` promotes a role he cannot actually afford to take, which is the
 exact error the module exists to prevent.
+
+**A refusal the negators miss becomes a false `provided`, not an `unclear`** —
+it falls through to the signal list, where the positive words it contains by
+construction match. Three live rows read that way (2026-08-14): UNSW's *"Visa
+sponsorship **is not available** for this role"* and DSP Mechanical's *"This is
+**not a** FIFO role"*, each scored +4 instead of −15. So the negator list now
+covers the ordinary Australian shapes ("does not offer…", "cannot sponsor…",
+"non-FIFO"), and `visa sponsorship` is no longer a signal as a **bare noun** —
+it is the phrase an ad uses to say both things, so it now needs the positive
+word ("available", "offered", "we offer…") the accommodation and flights
+signals always required. That trades misses, which are cheap, for false
+`provided`, which is not. Silence handling is untouched.
 
 ## The digest
 
@@ -589,7 +612,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-14):** 876 rows, 746 tests green, sheet synced (both
+**Live state (2026-08-14):** 876 rows, 802 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 

@@ -31,6 +31,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from src.textmatch import word_present
+
 #: Fetch strategy. Set per employer by tools/watchlist_probe.py, which measures
 #: what each page actually supports rather than guessing.
 #:
@@ -116,6 +118,28 @@ def names(config) -> list[str]:
     from here is what stops those two from parsing config.yaml themselves.
     """
     return [e.name for e in employers(config)]
+
+
+def matches(company_norm: str, employer_names) -> str | None:
+    """Which watchlist employer this company is, or None.
+
+    Sharing the LIST was not enough. score.py matched on word boundaries and
+    relevance.py on raw substring containment, so with `abb` on the list
+    "abbott" (a real AU medical-device employer) classified WATCHLIST --
+    relevant by definition, gate bypassed -- while scoring no watchlist bonus,
+    because the other reader disagreed. Both now ask here.
+
+    Whole-word, so "abb" does not match "abbott" or "cabbage"; the equality
+    case is kept for a name whose own punctuation would fight the boundary.
+    """
+    if not company_norm:
+        return None
+    for name in employer_names or ():
+        if not name:
+            continue
+        if company_norm == name or word_present(name, company_norm):
+            return name
+    return None
 
 
 def fetchable(config) -> list[Employer]:

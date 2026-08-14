@@ -56,11 +56,25 @@ class TestSignals:
         "You must arrange your own accommodation",
         "We are unable to offer visa sponsorship",
         "Not offering visa sponsorship for this role",
+        # Found live: three stored rows had classified `provided` on these.
+        "Visa sponsorship is not available for this role",
+        "This position does not offer visa sponsorship.",
+        "We do not provide visa sponsorship or relocation assistance",
+        "This is not a FIFO role; the team is Perth-based",
+        "Sponsorship is not offered.",
+        "We cannot sponsor visas for this position",
+        "A non-FIFO position based in Kalgoorlie",
+        "We don't cover relocation costs",
     ])
     def test_a_refusal_is_not_read_as_support(self, classify, text):
         """Every one of these contains a positive signal by construction --
         "no relocation assistance" contains "relocation assistance". Negators
-        are checked first for exactly this reason."""
+        are checked first for exactly this reason.
+
+        A refusal the negators miss does not fall back to `unclear`: it falls
+        through to the signals and comes out `provided`, up to 19 points in
+        the wrong direction on the one question the module exists to answer.
+        So the gap and the false positive are the same bug."""
         assert classify("Engineering Intern", text) == REFUSED
 
     def test_silence_is_unclear_not_refusal(self, classify):
@@ -85,6 +99,21 @@ class TestFalsePositives:
     def test_relocating_a_factory_is_not_relocating_him(self, classify):
         assert classify("Engineer", "The project relocates production to Wagga") \
             == UNCLEAR
+
+    def test_a_bare_visa_sponsorship_mention_is_not_a_promise(self, classify):
+        """"visa sponsorship" is the phrase an ad uses to say BOTH things, so
+        on its own it reports only that the subject came up. The
+        accommodation and flights signals have always required the positive
+        word; this one does now too."""
+        assert classify("Intern", "Visa sponsorship requirements apply") == UNCLEAR
+        assert classify("Intern", "Please state your visa sponsorship needs") == UNCLEAR
+
+    def test_the_positive_forms_still_read_as_support(self, classify):
+        for text in ("Visa sponsorship available",
+                     "Visa sponsorship is offered for the right candidate",
+                     "We offer visa sponsorship",
+                     "We will sponsor your visa"):
+            assert classify("Intern", text) == PROVIDED, text
 
     def test_the_evidence_is_the_phrase_that_matched(self):
         result = RelocationClassifier().classify("Intern", "FIFO roster, 2:1")

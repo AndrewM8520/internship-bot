@@ -19,7 +19,14 @@ from src.config import Config
 from src.digest import ChangedPage, changed_pages
 from src.parsers import jobposting as jp
 from src.store import Store
-from src.watchlist import Employer, employers, fetchable, names, slugify
+from src.watchlist import (
+    Employer,
+    employers,
+    fetchable,
+    matches,
+    names,
+    slugify,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures" / "watchlist"
 TODAY = date(2026, 8, 13)
@@ -86,6 +93,38 @@ class TestRegistry:
     ])
     def test_slugs_are_stable_and_filesystem_safe(self, raw, expected):
         assert slugify(raw) == expected
+
+
+class TestMatching:
+    """The list was shared; the MATCHER was not. src/score.py matched on word
+    boundaries and src/relevance.py on raw containment, so `abb` matched
+    "abbott" -- a real AU medical-device employer, and exactly this
+    pipeline's catchment -- making it relevant by definition, gate bypassed,
+    while scoring no watchlist bonus. Both readers now ask here.
+    """
+
+    LIST = ["abb", "bae systems", "cochlear"]
+
+    @pytest.mark.parametrize("company_norm", [
+        "abb", "abb australia", "abb group", "australia abb",
+        "cochlear", "bae systems australia",
+    ])
+    def test_a_real_employer_matches(self, company_norm):
+        assert matches(company_norm, self.LIST)
+
+    @pytest.mark.parametrize("company_norm", [
+        "abbott", "abbott laboratories", "cabbage patch kids",
+        "cochlears", "abbey road studios", "",
+    ])
+    def test_a_word_it_merely_sits_inside_does_not(self, company_norm):
+        assert matches(company_norm, self.LIST) is None
+
+    def test_it_reports_which_employer_matched(self):
+        assert matches("bae systems australia", self.LIST) == "bae systems"
+
+    def test_an_empty_list_matches_nothing(self):
+        assert matches("abb", []) is None
+        assert matches("abb", None) is None
 
 
 # -- ATS identification -------------------------------------------------------

@@ -27,11 +27,12 @@ once email sources arrive in Phase 4.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
+from src.textmatch import word_present as _word_present
+from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 
@@ -84,10 +85,6 @@ class ScoreResult:
     @property
     def inapplicable(self) -> list[Factor]:
         return [f for f in self.factors if not f.applicable]
-
-
-def _word_present(term: str, text: str) -> bool:
-    return re.search(rf"(?<!\w){re.escape(term)}(?!\w)", text) is not None
 
 
 class Scorer:
@@ -237,12 +234,9 @@ class Scorer:
                       "outside Sydney, no relocation support stated")
 
     def is_watchlisted(self, company_norm: str) -> bool:
-        if not company_norm:
-            return False
-        return any(
-            company_norm == e or _word_present(e, company_norm)
-            for e in self.watchlist
-        )
+        # src/watchlist.py owns the matching as well as the list, so this and
+        # src/relevance.py cannot answer it differently.
+        return watchlist_match(company_norm, self.watchlist) is not None
 
     def _watchlist(self, job: Job) -> Factor:
         hit = self.is_watchlisted(job.company_norm)

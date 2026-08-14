@@ -62,12 +62,29 @@ _DEFAULT_SIGNALS = [
     r"\bmess and quarters\b",
     r"travel and accommodation (?:are )?(?:provided|included|paid|covered)",
     r"(?:site|remote area) allowance",
-    r"visa sponsorship",
+    # NOT a bare `visa sponsorship`. The bare noun is what an ad uses to say
+    # BOTH things -- "visa sponsorship is available" and "visa sponsorship is
+    # not available for this role" -- so on its own it only reports that the
+    # subject came up, and any refusal the negators below happen not to cover
+    # falls through to here and reads as support. The accommodation and
+    # flights signals already require the positive word; this now does too,
+    # which trades misses (acceptable) for false `provided` (not).
+    r"(?:visa\s+)?sponsorship\s+(?:is\s+|may\s+be\s+|will\s+be\s+|can\s+be\s+)?"
+    r"(?:available|offered|provided|considered|on offer)",
+    r"(?:offers?|offering|provides?|providing|support(?:s|ing)?|eligible for)"
+    r"\s+(?:\w+\s+){0,2}visa sponsorship",
     r"(?:we )?sponsor(?:ship)? (?:your )?visa",
 ]
 
 #: Phrases that mean the opposite. Checked FIRST, because they contain the
 #: positive words: "relocation assistance is not provided" matches a signal.
+#:
+#: A refusal the list misses does not land in `unclear` -- it falls through to
+#: the signals, where the positive words it contains by construction return
+#: `provided`. So a gap here costs up to 19 points in the wrong direction, and
+#: the Australian phrasings below were each found reading rows that had gone
+#: the wrong way ("Visa sponsorship is not available for this role" and "This
+#: is not a FIFO role" both read as support).
 _DEFAULT_NEGATORS = [
     r"no relocation",
     r"relocation (?:assistance |support |costs? )?(?:is |are |will )?not\b",
@@ -79,6 +96,21 @@ _DEFAULT_NEGATORS = [
     r"(?:relocation|accommodation|housing|sponsorship|visas?)",
     r"(?:no|not offering) visa sponsorship",
     r"candidates must (?:already )?(?:be located|reside)",
+    # "we do not offer visa sponsorship", "does not provide relocation
+    # assistance", "cannot sponsor visas". The window stops at sentence
+    # punctuation so a later, unrelated sentence cannot be dragged in.
+    r"(?:do(?:es)?|did|will|would|can|could)\s+not\s+(?:currently\s+)?"
+    r"(?:offer|provide|include|cover|support|sponsor|pay for)\b"
+    r"[^.;!?]{0,40}?(?:visa|sponsorship|relocation|accommodation|housing|flights?)",
+    r"(?:don'?t|doesn'?t|won'?t|can'?t|cannot)\s+(?:currently\s+)?"
+    r"(?:offer|provide|include|cover|support|sponsor|pay for)\b"
+    r"[^.;!?]{0,40}?(?:visa|sponsorship|relocation|accommodation|housing|flights?)",
+    # "Visa sponsorship is not available", "sponsorship not offered".
+    r"(?:visa\s+)?sponsorship\s+(?:is |are |will be )?not\b",
+    # "This is not a FIFO role" -- the one signal that is a bare noun, and the
+    # one an employer negates to say the opposite of what the noun implies.
+    r"not\s+(?:an?\s+)?(?:fifo|dido)\b",
+    r"non[- ]?(?:fifo|dido)\b",
 ]
 
 #: Buckets he can reach from home. Everything else has to pay its own way.

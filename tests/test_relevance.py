@@ -88,6 +88,66 @@ class TestRejectionRequiresTheTitle:
         assert "neither" in result.evidence
 
 
+class TestWordBoundaries:
+    """"Word boundaries in the keyword lexicons are load-bearing." The
+    config terms reach score.py wrapped in boundaries and reached this gate
+    as bare substrings, so short discipline terms matched inside ordinary
+    words and the rows walked through the third gate."""
+
+    @pytest.mark.parametrize("title", [
+        "Academic Support Officer",          # cad
+        "Feasibility Analyst",               # fea
+        "Inventory Assistant",               # inventor
+        "Senior Contracts Administrator",    # cad, in "Administrator"
+        "Arcade Attendant",                  # cad
+    ])
+    def test_a_discipline_term_does_not_match_inside_a_word(self, title):
+        assert level(title) != "relevant"
+
+    def test_instrumental_is_boilerplate_not_instrumentation(self):
+        """"You will be instrumental in shaping our team" appears in a large
+        share of ads, and it was firing the description pass of this gate."""
+        assert level("Customer Success Intern",
+                     "You will be instrumental in shaping our team.") == "unclear"
+        assert level("Instrumentation Technician Intern") == "relevant"
+
+    @pytest.mark.parametrize("title", [
+        "Junior CAD Drafter (Casual)",
+        "R&D Assistant",
+        "3D Printing Technician - Casual",
+        "PLC Programming Intern",
+    ])
+    def test_the_terms_still_match_as_whole_words(self, title):
+        """Including the ones whose own punctuation makes `\\b` assert the
+        wrong thing at one end -- "r&d", "3d printing"."""
+        assert level(title) == "relevant"
+
+
+class TestWatchlistMatching:
+    """src/watchlist.py exists so this gate and src/score.py cannot drift.
+    They shared the list but not the matcher: raw containment here made
+    "abbott" -- a real AU medical-device employer -- a match for `abb`,
+    relevant by definition and gate bypassed, while score.py's boundary-safe
+    reader disagreed and paid it no watchlist bonus."""
+
+    def test_a_longer_company_name_is_not_a_watchlist_employer(self):
+        assert level("Office Junior", company="abbott") != "watchlist"
+        assert level("Office Junior", company="cabbage patch kids") != "watchlist"
+
+    def test_the_real_employer_still_matches(self):
+        assert level("Office Junior", company="abb") == "watchlist"
+        assert level("Office Junior", company="abb australia") == "watchlist"
+
+    def test_this_gate_and_the_scorer_agree(self):
+        from src.score import Scorer
+
+        scorer = Scorer(load_config())
+        for company in ("abb", "abb australia", "abbott", "cabbage patch kids",
+                        "cochlear", "cochlear limited", "", "arup"):
+            assert (level("Office Junior", company=company) == "watchlist") \
+                is scorer.is_watchlisted(company), company
+
+
 class TestConfigurable:
     def test_include_patterns_can_be_widened(self):
         from src.config import Config
