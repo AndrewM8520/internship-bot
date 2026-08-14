@@ -84,6 +84,11 @@ class Digest:
     since: date | None
     sheet_url: str = ""
     changed_pages: list[ChangedPage] = field(default_factory=list)
+    #: Days since any listing was last seen by an ingest, when that exceeds
+    #: the configured cadence. None when the data is fresh. A failed ingest is
+    #: otherwise visible only in journalctl: the digest keeps arriving happily
+    #: from a stale store, and "0 new" is the only tell.
+    stale_days: int | None = None
 
     @property
     def is_empty(self) -> bool:
@@ -227,7 +232,29 @@ def build(
         since=since,
         sheet_url=_sheet_url(),
         changed_pages=changed_pages(store, config, today=today, since=since),
+        stale_days=_staleness(jobs, config, today=today),
     )
+
+
+def _staleness(jobs: list[Job], config, *, today: date) -> int | None:
+    """Days since the last ingest saw anything, if that is longer than it
+    should be.
+
+    Ingest runs Mon/Wed/Fri/Sat, so more than a few days without a single row
+    being re-seen means it has not run -- an expired app password, an
+    exhausted quota, a broken checkout. None of that reaches the reader: the
+    digest sends happily from the stale store, and only `0 new` hints at it.
+    `last_seen` is stamped on every row an ingest matches, so its maximum is
+    the last time the pipeline ran and got answers.
+    """
+    threshold = int(config.get("digest.stale_after_days", 5))
+    if threshold <= 0:
+        return None
+    seen = [j.last_seen for j in jobs if j.last_seen]
+    if not seen:
+        return None
+    days = (today - max(seen)).days
+    return days if days > threshold else None
 
 
 def changed_pages(store, config, *, today: date, since: date | None) -> list[ChangedPage]:
@@ -327,6 +354,15 @@ def render_text(digest: Digest) -> str:
         lines.append(f"new since {digest.since:%d %b}")
     lines.append("")
 
+    # First, before anything it might be an explanation for: a thin digest
+    # built on stale data reads like a quiet week rather than like a broken
+    # ingest.
+    if digest.stale_days is not None:
+        lines.append(f"!! Nothing has been ingested for {digest.stale_days} days — "
+                     f"this digest is built on stale data.")
+        lines.append("   journalctl --user -u internship-ingest -n 40")
+        lines.append("")
+
     for section in digest.sections:
         if not section.jobs:
             continue
@@ -407,6 +443,16 @@ def render_html(digest: Digest) -> str:
         + (f' · new since {digest.since:%d %b}' if digest.since else '')
         + '</div>',
     ]
+
+    if digest.stale_days is not None:
+        body.append(
+            '<div style="border:1px solid #b00020;background:#fdf3f4;color:#b00020;'
+            'padding:10px 12px;border-radius:4px;margin-bottom:18px">'
+            f'Nothing has been ingested for {digest.stale_days} days — this digest '
+            'is built on stale data.<br>'
+            '<span style="color:#666;font-size:13px">journalctl --user -u '
+            'internship-ingest -n 40</span></div>'
+        )
 
     for section in digest.sections:
         if not section.jobs:

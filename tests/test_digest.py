@@ -554,3 +554,43 @@ class TestTheWatermarkRecordsWhatWasSent:
         store = Store(run.db)
         assert store.get_last_digest() is None
         store.close()
+
+
+class TestStaleData:
+    """A failed ingest is otherwise visible only in journalctl. If ingest has
+    been failing for three weeks on an expired app password, Saturday's digest
+    still sends happily from the stale store and "0 new" is the only tell."""
+
+    def _config(self, days=5):
+        return Config({
+            "digest": {"closing_within_days": 7, "stale_after_days": days,
+                       "caps": {"closing": 15, "open": 10, "soft": 10,
+                                "unknown": 10, "shortlisted": 15}},
+        })
+
+    def test_fresh_data_says_nothing(self, store):
+        add(store, last_seen=TODAY)
+        digest = build(store, self._config(), today=TODAY, since=None)
+        assert digest.stale_days is None
+        assert "stale" not in render_text(digest)
+
+    def test_an_ingest_that_stopped_running_is_named_in_the_digest(self, store):
+        add(store, last_seen=TODAY - timedelta(days=21))
+        digest = build(store, self._config(), today=TODAY, since=None)
+        assert digest.stale_days == 21
+        text = render_text(digest)
+        assert "21 days" in text and "stale data" in text
+        assert "journalctl" in text
+        assert "21 days" in render_html(digest)
+
+    def test_the_threshold_is_configurable_and_can_be_switched_off(self, store):
+        add(store, last_seen=TODAY - timedelta(days=6))
+        assert build(store, self._config(), today=TODAY, since=None).stale_days == 6
+        assert build(store, self._config(days=30), today=TODAY,
+                     since=None).stale_days is None
+        assert build(store, self._config(days=0), today=TODAY,
+                     since=None).stale_days is None
+
+    def test_an_empty_store_is_not_reported_as_stale(self, store):
+        """Nothing ingested yet is a first run, not a broken one."""
+        assert build(store, self._config(), today=TODAY, since=None).stale_days is None

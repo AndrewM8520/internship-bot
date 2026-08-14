@@ -13,7 +13,8 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 UNITS=(internship-ingest.service internship-ingest.timer
-       internship-digest.service internship-digest.timer)
+       internship-digest.service internship-digest.timer
+       'internship-failure@.service')
 
 status() {
     systemctl --user list-timers --all 'internship-*' || true

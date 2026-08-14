@@ -1,0 +1,29 @@
+[Unit]
+# Mails when the unit named in %i fails. Referenced as
+# `OnFailure=internship-failure@%n.service` by the two real units, so %i is
+# the full unit name of whatever failed ("internship-ingest.service").
+#
+# Without this a failed ingest is visible only in journalctl: the Saturday
+# digest keeps sending happily from the stale store, and "0 new" is the only
+# tell. The digest prints a staleness warning as well (src/digest.py), which
+# covers the case where this notice cannot be sent either.
+Description=internship-bot: mail that %i failed
+Documentation=file://%h/projects/internship-bot/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/internship-bot
+ExecStart=%h/projects/internship-bot/venv/bin/python tools/report_failure.py %i
+
+# Short: this runs while something is already broken.
+TimeoutStartSec=3min
+
+# No OnFailure of its own, deliberately -- a notifier that notifies about
+# itself failing is a loop.
+Restart=no
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=internship-failure

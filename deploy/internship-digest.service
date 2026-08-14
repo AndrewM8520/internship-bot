@@ -4,6 +4,10 @@ Documentation=file://%h/projects/internship-bot/README.md
 After=network-online.target
 Wants=network-online.target
 
+# A failed run is otherwise visible only in journalctl -- the digest keeps
+# sending from the stale store and "0 new" is the only tell.
+OnFailure=internship-failure@%n.service
+
 [Service]
 Type=oneshot
 WorkingDirectory=%h/projects/internship-bot

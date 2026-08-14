@@ -136,6 +136,12 @@ digest:
   # something you stop opening.
   send_when_empty: false
   urgent_enabled: true
+  # Warn in the digest when no ingest has seen anything for this many days.
+  # Ingest runs Mon/Wed/Fri/Sat, so 5 days of silence means it is not running
+  # -- an expired app password, an exhausted quota, a broken checkout. None of
+  # that reaches the reader otherwise: the digest sends happily from the stale
+  # store and "0 new" is the only tell. 0 disables the line.
+  stale_after_days: 5
   caps:
     # Uncapped, the "year level not stated" section is 376 rows long, which is
     # not a digest -- it is the database with extra steps.
