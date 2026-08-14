@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
+import json
 import re
 from urllib.parse import parse_qsl, unquote, urlparse, urlunparse
 
@@ -57,10 +58,25 @@ _TRACKING_PARAMS = {
 
 #: Hosts that only ever appear as wrappers. Reaching one of these after the
 #: hop cap means the unwrap failed and the URL is not usable as an id.
+#:
+#: Split into two rules because a single substring list got this wrong. The
+#: old "e." hint matched `au.prospl(e.)com`, so every unwrapped Prosple
+#: destination was classed as a tracker and native_id() skipped id extraction
+#: entirely -- the prosple rule in _ID_PATTERNS below had never once fired.
+#: Short hints must therefore match the FIRST LABEL exactly; only distinctive
+#: multi-character tokens are safe to look for anywhere in the host.
+#:
+#: `engage` and `cts` are Indeed's own click trackers. They sit on
+#: indeed.com, which src/parsers/redact.py treats as an identity host whose
+#: path must survive -- so if they are not named here their per-send path
+#: tokens are written into a committed fixture verbatim.
+_WRAPPER_HOST_LABELS = frozenset({
+    "click", "clicks", "email", "links", "link", "e", "t", "go", "r",
+    "engage", "cts", "clk",
+})
 _WRAPPER_HOST_HINTS = (
-    "click.", "email.", "links.", "link.", "e.", "t.", "url", "track",
-    "redirect", "sendgrid", "mailgun", "mandrill", "sparkpost", "cmail",
-    "list-manage", "awstrack", "mailanyone", "clicks.",
+    "url", "track", "redirect", "sendgrid", "mailgun", "mandrill",
+    "sparkpost", "cmail", "list-manage", "awstrack", "mailanyone",
 )
 
 _MAX_HOPS = 4
@@ -74,9 +90,11 @@ _ID_PATTERNS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
      re.compile(r"/jobs/([a-z0-9][a-z0-9-]{3,})/?")),
     (re.compile(r"(?:^|\.)seekgrad\.com\.au$"),
      re.compile(r"/jobs/([a-z0-9][a-z0-9-]{3,})/?")),
-    # prosple.com/graduate-employers/<employer>/jobs/<slug>
+    # prosple.com/graduate-employers/<employer>/jobs-internships/<slug>
+    # `jobs-internships` is what the real alert uses; `jobs` and
+    # `opportunities` are kept because the site serves both.
     (re.compile(r"(?:^|\.)prosple\.com$"),
-     re.compile(r"/(?:jobs|opportunities)/([a-z0-9][a-z0-9-]{3,})/?")),
+     re.compile(r"/(?:jobs-internships|jobs|opportunities)/([a-z0-9][a-z0-9-]{3,})/?")),
     # indeed.com/viewjob?jk=<hex>  -- handled by _ID_QUERY_KEYS, path fallback here
     (re.compile(r"(?:^|\.)indeed\.com(?:\.au)?$"), re.compile(r"/rc/clk/([a-f0-9]{8,})")),
     # linkedin.com/jobs/view/4012345678
@@ -94,28 +112,78 @@ _SLUG_TAIL_NOISE = re.compile(r"-\d{6,}$")
 
 def _looks_like_wrapper(host: str) -> bool:
     host = host.lower()
+    if host.split(".")[0] in _WRAPPER_HOST_LABELS:
+        return True
     return any(hint in host for hint in _WRAPPER_HOST_HINTS)
 
 
-def _try_base64(value: str) -> str | None:
-    """LinkedIn and a few ESPs base64 the destination into the path."""
+def decode_b64_segment(value: str) -> str | None:
+    """base64url path segment -> its decoded text, or None.
+
+    Shared by _try_base64 and _try_base64_json, and by src/parsers/redact.py,
+    which has to reach inside the same payloads to strip subscriber tokens
+    without destroying the destination.
+    """
     candidate = value.strip().replace("-", "+").replace("_", "/")
     if len(candidate) < 16:
         return None
     candidate += "=" * (-len(candidate) % 4)
     try:
-        decoded = base64.b64decode(candidate, validate=True).decode("utf-8", "ignore")
+        return base64.b64decode(candidate, validate=True).decode("utf-8", "ignore")
     except (binascii.Error, ValueError):
         return None
+
+
+def _try_base64(value: str) -> str | None:
+    """LinkedIn and a few ESPs base64 the destination into the path."""
+    decoded = decode_b64_segment(value)
+    if not decoded:
+        return None
     return decoded if decoded.startswith(("http://", "https://")) else None
+
+
+#: Keys carrying the destination inside a base64'd JSON payload.
+_JSON_HREF_KEYS = ("href", "url", "link", "destination")
+
+
+def _try_base64_json(value: str) -> str | None:
+    """customer.io wraps the destination in base64'd JSON, not a bare URL.
+
+        https://e.customeriomail.com/e/c/<base64 of>
+        {"email_id":"dgT_3Qg…","href":"https://au.prosple.com/…","internal":"…"}
+
+    Prosple's entire alert is built out of these. Without this rung the
+    wrapper is stored verbatim -- and `email_id` is the SUBSCRIBER's id, so it
+    would land in jobs.db and from there in the Google Sheet, which is the
+    failure this module exists to prevent.
+
+    `json.loads` is not enough: base64 padding leaves trailing bytes after the
+    object, so it raises "Extra data". raw_decode reads the first object and
+    ignores whatever follows.
+    """
+    decoded = decode_b64_segment(value)
+    if not decoded or not decoded.lstrip().startswith("{"):
+        return None
+    try:
+        payload, _end = json.JSONDecoder().raw_decode(decoded.lstrip())
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    for key in _JSON_HREF_KEYS:
+        candidate = payload.get(key)
+        if isinstance(candidate, str) and candidate.startswith(("http://", "https://")):
+            return candidate
+    return None
 
 
 def _destination_from_path(url: str) -> str | None:
     """Wrappers that embed the target in the PATH rather than a query param.
 
-    Two shapes in the wild:
+    Three shapes in the wild:
       .../CL0/https%3A%2F%2Fau.gradconnection.com%2F.../1/0100019...
       .../e/<base64 of the destination>
+      .../e/c/<base64 of {"email_id":…,"href":…}>      (customer.io)
     """
     path = urlparse(url).path
     for segment in path.split("/"):
@@ -128,7 +196,7 @@ def _destination_from_path(url: str) -> str | None:
         twice = unquote(decoded)
         if twice.startswith(("http://", "https://")):
             return twice
-        from_b64 = _try_base64(segment)
+        from_b64 = _try_base64(segment) or _try_base64_json(segment)
         if from_b64:
             return from_b64
     return None

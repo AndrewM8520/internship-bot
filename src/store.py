@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     salary_min              REAL,
     salary_max              REAL,
     salary_is_estimated     INTEGER NOT NULL DEFAULT 0,
+    salary_period           TEXT NOT NULL DEFAULT '',
     posted_date             TEXT,
     closing_date            TEXT,
     first_seen              TEXT,
@@ -180,6 +181,7 @@ class Store:
         "relevance_evidence": "TEXT NOT NULL DEFAULT ''",
         "relocation_support": "TEXT NOT NULL DEFAULT 'unclear'",
         "relocation_evidence": "TEXT NOT NULL DEFAULT ''",
+        "salary_period": "TEXT NOT NULL DEFAULT ''",
     }
 
     def _add_missing_columns(self) -> list[str]:
@@ -462,6 +464,22 @@ class Store:
         stale = self.stale_norm_rows(current_version)
         for job in stale:
             city, state, bucket = normalise_location(job.location)
+            # A migration may improve a value; it may never destroy one it
+            # cannot recompute. src/ingest/adzuna.py normalises from the
+            # STRUCTURED area array ("Australia, Victoria, Stonnington Area,
+            # South Yarra") but stores the display name ("South Yarra,
+            # Stonnington Area") in `location` -- so re-normalising from the
+            # stored text alone loses the state. On the live store that
+            # silently moved 180 rows from other_state to unknown, changing
+            # their location score with no listing having changed.
+            #
+            # So an `unknown` result is treated as "could not recompute" and
+            # the existing bucket stands. Any other result is an improvement
+            # and is taken.
+            if bucket == "unknown" and job.location_bucket not in ("", "unknown"):
+                city, state, bucket = (
+                    job.location_city, job.location_state, job.location_bucket
+                )
             self.conn.execute(
                 "UPDATE jobs SET company_norm = ?, title_norm = ?, "
                 "location_city = ?, location_state = ?, location_bucket = ?, "

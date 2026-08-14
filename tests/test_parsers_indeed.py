@@ -1,0 +1,139 @@
+"""Indeed parser, against real captured mail.
+
+Two templates share the label and they fail differently, so both are covered:
+the daily alert carries a real job id, the activation mail carries none at all.
+"""
+
+import email
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from src.parsers import indeed
+
+FIXTURES = Path(__file__).parent / "fixtures" / "email" / "indeed"
+TODAY = date(2026, 8, 14)
+
+ALERTS = sorted(FIXTURES.glob("*.eml"))
+#: Subject: "<title> at <company>" -- the jk-bearing daily template.
+DAILY = FIXTURES / "00000004.eml"
+#: Subject: "Your job alert for … is now active" -- links are opaque wrappers.
+ACTIVATION = FIXTURES / "00000001.eml"
+
+
+def _parse(path: Path):
+    return indeed.parse(email.message_from_bytes(path.read_bytes()), TODAY)
+
+
+class TestInvariants:
+    @pytest.mark.parametrize("path", ALERTS, ids=lambda p: p.name)
+    def test_produces_listings(self, path):
+        assert _parse(path)
+
+    @pytest.mark.parametrize("path", ALERTS, ids=lambda p: p.name)
+    def test_every_listing_is_well_formed(self, path):
+        for job in _parse(path):
+            assert job.title.strip()
+            assert job.company.strip()
+            assert job.source == "indeed"
+            assert job.description_is_complete is False
+
+    @pytest.mark.parametrize("path", ALERTS, ids=lambda p: p.name)
+    def test_no_closing_date_is_ever_invented(self, path):
+        """Indeed states none. The block contains "Posted on 11/8/2026",
+        which base.parse_closing_date would happily read as a deadline if it
+        were ever run over the block."""
+        for job in _parse(path):
+            assert job.closing_date is None
+
+    @pytest.mark.parametrize("path", ALERTS, ids=lambda p: p.name)
+    def test_no_personalised_token_is_stored(self, path):
+        """"This email contains secure links that are personalised to you" --
+        Indeed's own words. qd/rd/tk survive links.clean(), so the URL is
+        rebuilt from the job id instead."""
+        for job in _parse(path):
+            for token in ("qd=", "rd=", "tk=", "alid=", "clk", "engage."):
+                assert token not in job.url
+
+    @pytest.mark.parametrize("path", ALERTS, ids=lambda p: p.name)
+    def test_no_chrome_is_mistaken_for_a_field(self, path):
+        for job in _parse(path):
+            blob = f"{job.title} {job.company} {job.location}".lower()
+            for chrome in ("view all jobs", "manage this job alert",
+                           "easily apply", "salaries estimated", "days ago"):
+                assert chrome not in blob
+
+
+class TestDailyAlert:
+    @pytest.fixture
+    def job(self):
+        (only,) = _parse(DAILY)
+        return only
+
+    def test_identity_is_the_real_indeed_job_id(self, job):
+        assert job.source_ids == "indeed:25b2bd2685963208"
+
+    def test_url_is_rebuilt_from_the_id(self, job):
+        assert job.url == "https://au.indeed.com/viewjob?jk=25b2bd2685963208"
+
+    def test_fields_split_off_separate_lines(self, job):
+        assert job.title == "2026/27 Student Engineer - Transit"
+        assert job.company == "Hatch"
+        assert job.location == "Sydney NSW"
+        assert job.location_bucket == "sydney_metro"
+
+
+class TestActivationMail:
+    """The "your job alert is now active" mail carries a listing too, but
+    every link in it is an opaque engage.indeed.com wrapper."""
+
+    @pytest.fixture
+    def job(self):
+        (only,) = _parse(ACTIVATION)
+        return only
+
+    def test_the_listing_is_still_extracted(self, job):
+        assert job.title == "2026/27 Student Engineer - Transit"
+        assert job.company == "Hatch"
+
+    def test_identity_falls_back_to_a_content_hash(self, job):
+        """No id is recoverable, so the content hash is the honest answer --
+        stable across sends, unlike the wrapper token."""
+        assert job.source_ids.startswith("indeed:h")
+
+    def test_the_star_rating_is_not_part_of_the_company_name(self, job):
+        """This template renders "Hatch   3.9     - Sydney NSW" on one line."""
+        assert job.company == "Hatch"
+        assert job.location == "Sydney NSW"
+
+    def test_url_is_empty_rather_than_a_tracking_wrapper(self, job):
+        """dedupe.py fills an empty url from the row it merges in; storing the
+        wrapper would put a per-send token in the sheet forever."""
+        assert job.url == ""
+
+    def test_it_carries_a_description_the_daily_alert_does_not(self, job):
+        assert "Hatch Student Vacation Program" in job.description
+
+
+class TestCrossMessage:
+    def test_the_same_job_in_both_templates_shares_company_and_title(self):
+        """These arrive with DIFFERENT source_ids -- a real jk from the daily
+        alert, a content hash from the activation mail -- so dedup stage 1
+        cannot match them and stage 2 has to. See tests/test_dedupe.py."""
+        (daily,) = _parse(DAILY)
+        (activation,) = _parse(ACTIVATION)
+        assert daily.source_ids != activation.source_ids
+        assert daily.company_norm == activation.company_norm
+        assert daily.title_norm == activation.title_norm
+
+
+class TestNotAnAlert:
+    def test_mail_from_another_indeed_sender_is_ignored(self):
+        raw = DAILY.read_bytes()
+        other = email.message_from_bytes(
+            raw.replace(b"donotreply@jobalert.indeed.com", b"messages@indeed.com")
+               .replace(b"Subject: 2026/27 Student Engineer - Transit at Hatch",
+                        b"Subject: Your resume was viewed")
+        )
+        assert indeed.parse(other, TODAY) == []

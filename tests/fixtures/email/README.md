@@ -7,6 +7,12 @@ One directory per source. Two kinds of file, and the difference matters:
 | `00000123.eml` | Real mail, captured by `tools/capture_mail.py`. Named by IMAP UID. | Authoritative. |
 | `synthetic-*.eml` | **Reconstructed by hand**, not real mail. | Provisional. |
 
+A `not-alerts/` subdirectory holds mail that shares the label but must parse to
+**zero** listings. Getting that split right is load-bearing for Prosple, where
+the sender and subject say nothing about whether a message has jobs in it:
+`marketing-dream-role.eml` sat under `not-alerts/` for two days while
+containing ten. Check the body, not the envelope, before filing one.
+
 A synthetic fixture proves the parser handles the template *shape* it was
 written against. It cannot prove that shape matches what the sender actually
 sends — only a real capture does that. So a parser validated solely against a

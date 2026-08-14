@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import re
 
-NORM_VERSION = 1
+#: 2 (2026-08-14): a location naming three or more states is `national`
+#: rather than whichever state happened to be listed first.
+NORM_VERSION = 2
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
 _WS = re.compile(r"\s+")
@@ -169,6 +171,24 @@ def title_tokens(title_norm: str) -> frozenset[str]:
     return frozenset(title_norm.split())
 
 
+def _states_mentioned(contains) -> set[str]:
+    """Every distinct state the text names, by abbreviation or via a city.
+
+    Cities count so that "Perth, Sydney, Brisbane" reads as national the same
+    way "WA, NSW, QLD" does -- an employer listing one site per state is
+    describing the same thing either way.
+    """
+    states = {
+        _STATE_NAMES[name] for name in _STATE_NAMES if contains(name)
+    }
+    states |= {
+        _OTHER_STATE_CITIES[city] for city in _OTHER_STATE_CITIES if contains(city)
+    }
+    if any(contains(city) for city in _SYDNEY_METRO | _NSW_REGIONAL):
+        states.add("nsw")
+    return states
+
+
 def normalise_location(location: str | None) -> tuple[str, str, str]:
     """Return (city, state, bucket).
 
@@ -187,6 +207,19 @@ def normalise_location(location: str | None) -> tuple[str, str, str]:
 
     def contains(name: str) -> bool:
         return re.search(rf"\b{re.escape(name)}\b", text) is not None
+
+    # Checked before the city loops, because the first-match-wins scan below
+    # cannot express "everywhere". Prosple's commonest location is literally
+    # "SA, WA, NSW, QLD, VIC", which used to return the first state it
+    # recognised -- nsw_regional, scoring 0.60, for a listing that is not in
+    # NSW in any meaningful sense. Three states means the employer runs the
+    # program nationally, so say so.
+    #
+    # NSW being one of them does not make it a Sydney role: the NSW placement
+    # may be Newcastle, and `national` keeps src/relocation.py applicable,
+    # which `sydney_metro` would switch off entirely.
+    if len(_states_mentioned(contains)) >= 3:
+        return "", "", "national"
 
     for city in sorted(_SYDNEY_METRO, key=len, reverse=True):
         if contains(city):

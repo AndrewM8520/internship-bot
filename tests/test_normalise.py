@@ -77,6 +77,16 @@ def test_title_word_order_does_not_matter_for_token_sets():
         ("Victoria", "other_state", "vic"),
         ("Australia", "national", ""),
         ("Various Locations", "national", ""),
+        # Three or more states means the employer runs the program
+        # everywhere, not that it is in whichever one it listed first.
+        # "SA, WA, NSW, QLD, VIC" is Prosple's commonest location string and
+        # used to come back nsw_regional.
+        ("SA, WA, NSW, QLD, VIC", "national", ""),
+        ("Australia wide", "national", ""),
+        ("Perth, Sydney, Brisbane + more", "national", ""),
+        # Two places is a choice of two offices, not a national program.
+        ("Brisbane, Melbourne (Hybrid)", "other_state", "vic"),
+        ("Melbourne VIC, Sydney NSW", "sydney_metro", "nsw"),
         ("", "unknown", ""),
         ("Auckland", "unknown", ""),
     ],

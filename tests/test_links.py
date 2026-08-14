@@ -2,9 +2,16 @@
 store accumulates one row per alert email per job.
 """
 
+import base64
 from urllib.parse import quote
 
-from src.parsers.links import clean, content_id, native_id, unwrap
+from src.parsers.links import (
+    _looks_like_wrapper,
+    clean,
+    content_id,
+    native_id,
+    unwrap,
+)
 
 
 def _wrap(destination: str, token: str) -> str:
@@ -42,6 +49,74 @@ class TestUnwrap:
         once = f"https://click.a.com/r?url={quote(inner, safe='')}"
         twice = f"https://click.b.com/r?url={quote(once, safe='')}"
         assert unwrap(twice) == inner
+
+
+class TestCustomerIoWrapper:
+    """Prosple's whole alert is built out of these.
+
+    The payload is base64'd JSON rather than a base64'd URL, which the
+    original _try_base64 rejected -- so the wrapper was stored verbatim,
+    `email_id` (the SUBSCRIBER's id) and all.
+    """
+
+    #: Shaped like the real thing; the email_id is invented. A genuine one is
+    #: the subscriber's own id -- the very value this test asserts must never
+    #: escape -- so it does not belong in a committed file either.
+    PAYLOAD = (
+        '{"email_id":"EXAMPLEsubscriberIDnotarealone=",'
+        '"href":"https://au.prosple.com/graduate-employers/rheinmetall'
+        '/jobs-internships/mechanical-engineering-summer-internship-0'
+        '?_j_id=496297&utm_campaign=behavioral_38",'
+        '"internal":"ffdd0842f345d4b279"}'
+    )
+
+    def _wrapped(self, payload=None):
+        encoded = base64.urlsafe_b64encode(
+            (payload or self.PAYLOAD).encode()
+        ).rstrip(b"=").decode()
+        return f"https://e.customeriomail.com/e/c/{encoded}/96749f117947c0dfd2004be1"
+
+    def test_unwraps_to_the_job_url(self):
+        assert unwrap(self._wrapped()).startswith(
+            "https://au.prosple.com/graduate-employers/rheinmetall/jobs-internships/"
+        )
+
+    def test_the_subscriber_id_never_survives_cleaning(self):
+        cleaned = clean(self._wrapped())
+        assert "EXAMPLEsubscriberID" not in cleaned
+        assert "email_id" not in cleaned
+        assert "customeriomail" not in cleaned
+
+    def test_the_slug_becomes_the_native_id(self):
+        assert native_id(self._wrapped()) == "mechanical-engineering-summer-internship-0"
+
+    def test_padding_garbage_after_the_object_does_not_defeat_it(self):
+        """base64 padding leaves trailing bytes, so json.loads raises
+        "Extra data" -- raw_decode reads the first object and stops."""
+        assert unwrap(self._wrapped(self.PAYLOAD + "\x00\x00")).startswith(
+            "https://au.prosple.com/"
+        )
+
+    def test_a_payload_with_no_href_is_left_alone(self):
+        wrapped = self._wrapped('{"email_id":"abc","internal":"def"}')
+        assert unwrap(wrapped) == wrapped
+
+
+class TestWrapperHostDetection:
+    def test_a_real_host_ending_in_e_is_not_a_wrapper(self):
+        """`au.prospl(e.)com` matched the old "e." substring hint, so every
+        unwrapped Prosple destination was treated as a tracker and no id was
+        ever extracted from one."""
+        assert not _looks_like_wrapper("au.prosple.com")
+
+    def test_real_trackers_are_still_wrappers(self):
+        for host in ("e.customeriomail.com", "click.gradconnection.com",
+                     "engage.indeed.com", "email.example.com"):
+            assert _looks_like_wrapper(host), host
+
+    def test_identity_hosts_are_not_wrappers(self):
+        for host in ("au.indeed.com", "www.linkedin.com", "www.seek.com.au"):
+            assert not _looks_like_wrapper(host), host
 
 
 class TestClean:

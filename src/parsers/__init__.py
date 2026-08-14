@@ -24,9 +24,11 @@ _MODULES: dict[str, str] = {
     "gradconnection": "src.parsers.gradconnection",
     "seek": "src.parsers.seek",
     "linkedin": "src.parsers.linkedin",
-    # prosple and indeed: no job alert has arrived yet to write a parser
-    # against. Registering them early would fetch mail nothing can read and
-    # fill the run report with phantom "0 listings" rows.
+    "prosple": "src.parsers.prosple",
+    "indeed": "src.parsers.indeed",
+    # glassdoor is deliberately absent: as at 2026-08-14 the label holds one
+    # marketing email and no alert. Registering a source early fetches mail
+    # nothing can read and fills the run report with phantom "0 listings" rows.
 }
 
 

@@ -13,7 +13,9 @@ the destination is left intact; only the identifying token is replaced.
 
 from __future__ import annotations
 
+import base64
 import email
+import json
 import re
 from email.charset import QP, Charset
 from urllib.parse import quote, unquote
@@ -35,6 +37,22 @@ DROP_HEADERS = frozenset({
     "received-spf", "message-id", "x-ses-outgoing", "x-original-sender",
     "x-original-authentication-results", "x-mailgun-sending-ip", "x-envelope-from",
     "errors-to", "bounces-to", "x-complaints-to", "precedence",
+    # Found on real Prosple (customer.io via Mailgun) and Indeed (SparkPost)
+    # mail. Every one of these carries a subscriber-scoped value in a place no
+    # body-level rule looks:
+    #   X-Mailgun-Sid          base64 of ["…","<the inbox address>","…"]
+    #   X-Mailer               "Customer.io (<email_id>; …)"
+    #   X-Mailgun-Variables    {"email_id": "<the subscriber's id>"}
+    #   X-MSFBL                base64 SparkPost message/recipient ids
+    #   List-ID                <jobalert.<the alert's id>.indeed.com>
+    "x-mailgun-sid", "x-mailer", "x-mailgun-variables", "x-msfbl",
+    "list-id", "x-feedback-id", "x-mailgun-native-send", "x-mailgun-dkim",
+    "x-mailgun-track-clicks", "x-mailgun-track-opens",
+    # Prosple puts the READER'S PROFILE in custom headers -- the study fields,
+    # location preferences and work rights he entered on their site, plus the
+    # ids of every job recommended to him. None of it is listing data and all
+    # of it is personal.
+    "recommendation_job_ids", "sponsored_job_ids", "work_rights_text", "filters",
 })
 
 #: Replaced with the placeholder recipient.
@@ -88,10 +106,82 @@ def _is_destination(segment: bytes) -> bool:
     return bool(_try_base64(text))
 
 
+#: Keys inside a base64'd JSON wrapper payload that identify the SUBSCRIBER
+#: rather than the job. Everything not in _JSON_KEEP_KEYS is dropped outright.
+_JSON_KEEP_KEYS = ("href", "url", "link", "destination")
+#: Query params inside the surviving href that repeat the subscriber id.
+_JSON_HREF_SCRUB = ("utm_content", "utm_term", "email_id")
+
+
+def _scrub_href(href: str) -> str:
+    """Blank the params inside a wrapper's href that carry the subscriber id."""
+    head, sep, query = href.partition("?")
+    if not sep:
+        return href
+    kept = []
+    for pair in query.split("&"):
+        key = pair.split("=", 1)[0]
+        if key.lower() in _JSON_HREF_SCRUB:
+            kept.append(f"{key}={PLACEHOLDER_TOKEN}")
+        else:
+            kept.append(pair)
+    return head + "?" + "&".join(kept)
+
+
+def _redact_b64_json(segment: bytes) -> bytes | None:
+    """Rewrite a base64'd JSON wrapper payload in place, or None if it is not one.
+
+    customer.io -- which is what Prosple's whole alert is built from -- puts
+    `{"email_id": <the subscriber's id>, "href": <the job>}` in the path,
+    base64'd. Both halves matter and they pull in opposite directions:
+    `email_id` must not reach a committed fixture, and `href` must survive or
+    src/parsers/links.py has nothing to unwrap and the fixture proves nothing.
+
+    So the payload is decoded, reduced to its destination, and re-encoded --
+    keeping the wrapper shape the module docstring insists on, rather than
+    replacing the whole segment with a placeholder the way an opaque token is
+    handled.
+    """
+    from src.parsers.links import decode_b64_segment
+
+    text = segment.decode("ascii", "ignore")
+    decoded = decode_b64_segment(text)
+    if not decoded or not decoded.lstrip().startswith("{"):
+        return None
+    try:
+        payload, _end = json.JSONDecoder().raw_decode(decoded.lstrip())
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+
+    rebuilt: dict[str, str] = {}
+    for key in _JSON_KEEP_KEYS:
+        value = payload.get(key)
+        if isinstance(value, str) and value.startswith(("http://", "https://")):
+            rebuilt[key] = _scrub_href(value)
+    if not rebuilt:
+        return None
+    # The placeholder is kept under the original key so the fixture still
+    # LOOKS like what customer.io sends -- a payload with the key missing
+    # entirely would be a shape the parser never meets in production.
+    rebuilt["email_id"] = PLACEHOLDER_TOKEN
+
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(rebuilt, separators=(",", ":")).encode("utf-8")
+    ).rstrip(b"=")
+    return encoded
+
+
 #: Paths on an identity host that are still per-subscriber, not job identity.
+#: `/update` and `/alerts` are Indeed's:
+#: `subscriptions.indeed.com/update/<the saved search's id>` sits on
+#: indeed.com, so without them the identity-host allowlist keeps the whole
+#: path and publishes the alert id.
 _PERSONAL_PATHS = (b"/unsubscribe", b"/track-link", b"/dashboard", b"/profile",
                    b"/manage", b"/preferences", b"/verify", b"/reset",
-                   b"/account", b"/settings", b"/optout", b"/opt-out")
+                   b"/account", b"/settings", b"/optout", b"/opt-out",
+                   b"/update", b"/alerts", b"/subscription")
 
 #: Query values worth keeping: the ones links.native_id() reads.
 _KEEP_QUERY_KEYS = (b"jk", b"jobid", b"job_id", b"currentjobid", b"vacancyid")
@@ -135,7 +225,13 @@ def _redact_url(url: bytes) -> bytes:
 
     out = []
     for segment in head.split(b"/"):
-        if (len(segment) >= _MIN_TOKEN_LEN
+        # Checked before the length rule: a JSON payload is long and not
+        # slug-shaped, so the generic rule would replace it wholesale and take
+        # the job URL with it.
+        rewritten = _redact_b64_json(segment) if len(segment) >= _MIN_TOKEN_LEN else None
+        if rewritten is not None:
+            out.append(rewritten)
+        elif (len(segment) >= _MIN_TOKEN_LEN
                 and not _looks_like_a_slug(segment)
                 and not _is_destination(segment)):
             out.append(PLACEHOLDER_TOKEN.encode())
@@ -220,8 +316,32 @@ def redact(raw: bytes, inbox: str = "") -> bytes:
         if len(local) > 4:
             out = out.replace(local.encode(), b"alerts")
 
-    out = redact_tracking_tokens(out)
+    out = _redact_header_urls(out)
     return _EMAIL_RE.sub(_keep_business_addresses, out)
+
+
+def _redact_header_urls(raw: bytes) -> bytes:
+    """Run the URL pass over the HEADER BLOCK only.
+
+    It used to run over the whole message, and on quoted-printable bodies that
+    is actively destructive rather than merely useless. A soft line break
+    splits a long URL as `…base64=\\r\\n…`, so _URL_RE matches a FRAGMENT; the
+    fragment does not decode, so the generic token rule replaces it with a
+    placeholder and the destination is gone. On one real Prosple alert that
+    cost 9 of its 11 job links -- fixtures that would have proved the parser
+    worked while the real mail failed, which is the failure this module's
+    docstring calls out by name.
+
+    The bodies do not need it: _redact_parts() has already redacted each part
+    from its DECODED form, which is the only form where the rules apply
+    correctly. Headers are not quoted-printable-folded that way, so the pass
+    is safe there and still catches a URL in something like List-Unsubscribe.
+    """
+    for separator in (b"\r\n\r\n", b"\n\n"):
+        head, found, body = raw.partition(separator)
+        if found:
+            return redact_tracking_tokens(head) + found + body
+    return redact_tracking_tokens(raw)
 
 
 #: Bounce/return addresses carry a per-send, subscriber-scoped token even
@@ -257,6 +377,7 @@ def find_leaks(raw: bytes, inbox: str) -> list[str]:
         local = inbox.split("@")[0]
         if len(local) > 4 and local.encode() in raw:
             problems.append("still contains the inbox local-part")
+        problems += _b64_inbox_leaks(raw, inbox)
     for header in (b"Delivered-To:", b"Received:", b"Return-Path:",
                    b"Received-SPF:", b"Message-ID:", b"X-SES-Outgoing:"):
         if re.search(rb"^" + re.escape(header), raw, re.MULTILINE | re.IGNORECASE):
@@ -267,6 +388,36 @@ def find_leaks(raw: bytes, inbox: str) -> list[str]:
             f"still contains a per-send bounce address "
             f"({found.group(0)[:40].decode('ascii', 'ignore')}…)"
         )
+    return problems
+
+
+#: Any base64-ish run long enough to hide an email address.
+_B64_RUN = re.compile(rb"[A-Za-z0-9+/_-]{16,}={0,2}")
+
+
+def _b64_inbox_leaks(raw: bytes, inbox: str) -> list[str]:
+    """The inbox address again, but base64'd so no literal search finds it.
+
+    Real Prosple mail carries
+    `X-Mailgun-Sid: WyI0MTU3YSIsImJvdC1pbmJveEBnbWFpbC5jb20iLCIxODg2MGEiXQ====`,
+    which is base64 of `["4157a","<the inbox address>","18860a"]`. The header
+    is dropped now, but the check belongs here rather than relying on the drop
+    list staying complete -- the next sender will invent a different header.
+    """
+    from src.parsers.links import decode_b64_segment
+
+    local = inbox.split("@")[0]
+    problems = []
+    for found in _B64_RUN.finditer(raw):
+        decoded = decode_b64_segment(found.group(0).decode("ascii", "ignore"))
+        if not decoded:
+            continue
+        if inbox in decoded or (len(local) > 4 and local in decoded):
+            problems.append(
+                f"the inbox address is still present, base64-encoded "
+                f"({found.group(0)[:28].decode('ascii', 'ignore')}…)"
+            )
+            break
     return problems
 
 
@@ -293,6 +444,41 @@ def _decoded_body_leaks(raw: bytes) -> list[str]:
                     problems.append(
                         f"{name} still has a value ({value[:24]}…) in a "
                         f"{part.get_content_type()} part"
+                    )
+                    break
+        problems += _encoded_payload_leaks(text, part.get_content_type())
+    return problems
+
+
+#: base64url path segments long enough to hold a JSON payload.
+_B64_SEGMENT = re.compile(r"/([A-Za-z0-9_-]{40,})(?=[/?\"'\s<>]|$)")
+
+
+def _encoded_payload_leaks(text: str, content_type: str) -> list[str]:
+    """The same secrets again, but hidden inside a base64'd wrapper payload.
+
+    The `name=value` scan above cannot see these: customer.io writes
+    `{"email_id":"…"}` as JSON inside base64, so nothing in the wire text ever
+    reads `email_id=`. Without this the leak detector reports a clean fixture
+    that is still carrying the subscriber's id.
+    """
+    from src.parsers.links import decode_b64_segment
+
+    problems = []
+    for found in _B64_SEGMENT.finditer(text):
+        decoded = decode_b64_segment(found.group(1))
+        if not decoded:
+            continue
+        for name in _SECRET_PARAMS:
+            for hit in re.finditer(
+                rf"[\"']{re.escape(name)}[\"']\s*:\s*[\"']([^\"']+)[\"']",
+                decoded, re.IGNORECASE,
+            ):
+                value = hit.group(1)
+                if value and PLACEHOLDER_TOKEN not in value:
+                    problems.append(
+                        f"{name} still has a value ({value[:24]}…) inside a "
+                        f"base64 wrapper payload in a {content_type} part"
                     )
                     break
     return problems

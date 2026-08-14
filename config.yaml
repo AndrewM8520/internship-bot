@@ -97,14 +97,23 @@ gmail:
     - {folder: "src/gradconnection", source: gradconnection}
     - {folder: "src/seek",           source: seek}
     - {folder: "src/linkedin",       source: linkedin}
-    # No parser yet, so these are listed but not fetched (see
-    # src/parsers/__init__.py). As at 2026-08-12 neither has actually sent a
-    # job alert: src/indeed is empty, and src/prosple holds only account and
-    # marketing mail. Write the parser when a real alert arrives, not before.
+    # Live since 2026-08-14. Prosple is the richest email source here: it is
+    # the only one that states a closing date on every listing, which took the
+    # store from 23 rows with a deadline to 54 and the digest's "closing within
+    # 7 days" section from 2 to 28.
+    #
+    # Its alerts are NOT recognisable by sender or subject -- the listings and
+    # the marketing share one From address, and "Hey Andrew, ready to land your
+    # dream role?" carries ten jobs while "Hey Andrew, Get started with
+    # employers!" carries none. src/parsers/prosple.py therefore gates on
+    # structure (a link to a /jobs-internships/ page), not on either. Of 8 real
+    # messages it accepts exactly the 4 with listings.
     - {folder: "src/prosple",        source: prosple}
     - {folder: "src/indeed",         source: indeed}
-    # Under evaluation, not yet set up. Glassdoor shares Indeed's listing pool
-    # (same parent), so measure duplication against the store before writing a
+    # Still no parser, so this is listed but not fetched (see
+    # src/parsers/__init__.py). As at 2026-08-14 the label holds one marketing
+    # email and no alert. Glassdoor also shares Indeed's listing pool (same
+    # parent), so measure duplication against the store before writing a
     # parser -- see "Candidate sources" in README.md.
     - {folder: "src/glassdoor",      source: glassdoor}
 

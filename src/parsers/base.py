@@ -76,12 +76,38 @@ class ParsedListing:
     #: showing "$60,000 - $70,000" is quoting the employer, not predicting.
     salary_min: float | None = None
     salary_max: float | None = None
+    #: "" | "year" | "hour" -- see Job.salary_period.
+    salary_period: str = ""
 
 
+#: The amount is introduced by `$` or by a currency code. Prosple writes
+#: "AUD 66,000 / Year" with no dollar sign at all, so a `$`-only pattern found
+#: no salary in any of its listings.
 _SALARY = re.compile(
-    r"\$\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?(?:\s*(?:-|–|to)\s*\$?\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?)?",
+    r"(?:\$|\bAUD\b|\bAU\$|\bA\$)\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?"
+    r"(?:\s*(?:-|–|to)\s*(?:\$|\bAUD\b)?\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?)?",
     re.IGNORECASE,
 )
+
+#: How the figure is expressed. Checked against the whole line, because the
+#: period sits after the amount ("AUD 38 / hourly", "$35 per hour").
+_HOURLY = re.compile(r"(?:/|per\s+|an?\s+)\s*(?:hour|hr|hourly)\b", re.IGNORECASE)
+_ANNUAL = re.compile(r"(?:/|per\s+|a\s+)\s*(?:year|yr|annum|annual(?:ly)?)\b|\bp\.?a\.?\b",
+                     re.IGNORECASE)
+
+
+def salary_period(text: str) -> str:
+    """'AUD 38 / hourly' -> 'hour'. 'AUD 66,000 / Year' -> 'year'. Else ''.
+
+    "" means the listing did not say, which is not the same as annual --
+    src/score.py only skips the factor for an explicit "hour", so an
+    unqualified figure is still ranked the way it always was.
+    """
+    if _HOURLY.search(text or ""):
+        return "hour"
+    if _ANNUAL.search(text or ""):
+        return "year"
+    return ""
 
 
 def parse_salary(text: str) -> tuple[float | None, float | None]:
@@ -252,6 +278,7 @@ def to_job(listing: ParsedListing, source: str, today: date) -> Job | None:
         posted_date=listing.posted_date,
         salary_min=listing.salary_min,
         salary_max=listing.salary_max,
+        salary_period=listing.salary_period,
         # A figure printed in an alert is the employer's, not a model's.
         salary_is_estimated=False,
         first_seen=today,

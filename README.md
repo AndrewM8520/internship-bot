@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 630 tests
+./venv/bin/python -m pytest -q                     # 738 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -339,6 +339,103 @@ Every response is cached to `data/watchlist/<utc-timestamp>/` **before** it is
 parsed, so `--replay-watchlist` re-runs extraction in half a second with zero
 requests.
 
+## Prosple and Indeed
+
+Phase 5's last two sources, built 2026-08-14. Both had real mail sitting in the
+mailbox; the reason neither had been built is recorded below, and in Prosple's
+case it was wrong.
+
+### Prosple was never silent — it was misread
+
+`README.md` used to say Prosple "has never sent a job alert — only account and
+marketing mail". It had sent four. The mistake is worth keeping on the record
+because it is what the parser is shaped around: **Prosple sends listings under
+marketing subject lines, from a marketing sender.**
+
+| Subject | From | Listings |
+|---|---|---|
+| "Hey Andrew, ready to land your dream role?" | `richard.mckeon@` | **10** |
+| "Are you forgetting something?" | `richard.mckeon@` | **2** |
+| "New Internship recommendations from Prosple" | `richard.mckeon@` | **11** |
+| "Hey Andrew, Get started with employers!" | `richard.mckeon@` | 0 |
+
+So neither discriminator the other parsers use is available. `seek.py` and
+`linkedin.py` gate on **sender** — useless here, it is the same address on both
+sides. `base.is_job_alert` falls back to **subject** — worse than useless, the
+subject lines that sound most like alerts are the ones with no jobs in them.
+
+The gate is structural instead, the way `gradconnection.py` hangs off
+`<tr class="each-campaign">`: a message is an alert if it links to
+`au.prosple.com/graduate-employers/<employer>/jobs-internships/<slug>`. That is
+a fact about the message rather than a claim by its sender. Across all eight
+real messages it selects exactly the four with listings, and a template change
+shows up in the `empty` column rather than inventing listings out of the footer.
+
+One committed fixture was misfiled as a result: `marketing-dream-role.eml` sat
+under `not-alerts/` while containing ten jobs.
+
+### What it was worth
+
+**This is the only source that states a closing date on every listing.**
+
+| | before | after |
+|---|---|---|
+| rows with a closing date | 23 | **54** |
+| digest "closing within 7 days" | 2 | **28** |
+| store total | 842 | 874 |
+
+`closing_urgency` is the second-heaviest scoring weight and it had been
+applicable on 3% of rows. Prosple also reaches **WSP**, a watchlist employer
+whose careers page answers Phase 9 with a bot wall — its listings arrive here
+anyway.
+
+Every Prosple link is a customer.io wrapper whose base64 payload is JSON rather
+than a URL, so `links._try_base64` rejected it and the stored URL would have
+been the wrapper — `email_id`, the subscriber's id, and all. `links.py` grew a
+JSON rung for it.
+
+That fix exposed an older one: `_looks_like_wrapper` matched the substring
+`"e."`, which is present in `au.prospl(e.)com`. Every unwrapped Prosple
+destination was being classified as a tracker, so the prosple rule in
+`_ID_PATTERNS` had **never once fired**. Short hints now have to match the
+host's first label exactly.
+
+### Indeed sends two templates
+
+Both carry listings and both are parsed.
+
+- **The daily alert** (`Subject: <title> at <company>`) links each job as
+  `au.indeed.com/rc/clk/dl?jk=<id>`, so these get a real Indeed job id and
+  match on dedup stage 1. The stored URL is **rebuilt** from that id rather
+  than cleaned — `qd` and `rd` survive `links.clean()`, and the message itself
+  says "This email contains secure links that are personalised to you". Same
+  argument, and same fix, as LinkedIn's `savedSearchAuthToken`.
+- **The alert-activation mail** ("your job alert is now active") contains a
+  listing too, but every link in it is an opaque `engage.indeed.com` wrapper.
+  It is segmented on its "N new … in <location>" heading and falls back to a
+  content hash, which leaves the row with no URL until it merges with the same
+  job from a daily alert — `dedupe.py` fills an empty url from the row it
+  merges in.
+
+**Indeed states no closing date, ever**, so `closing_date` is set to None
+explicitly rather than by omission: the block contains `Posted on 11/8/2026`,
+and `base.parse_closing_date` would read that posting date as a deadline.
+
+### Two things the capture turned up
+
+- **`X-Mailgun-Sid` is base64 of the inbox address.** `find_leaks` checked for
+  the literal address, so an encoded one went straight past it — and had
+  already reached a committed fixture. It now decodes base64 runs before
+  checking. Prosple also ships the reader's **profile** in custom headers
+  (`Filters`, `Work_rights_text`, `Recommendation_job_ids`); all are dropped.
+- **Redaction used to run its URL pass over the whole message a second time,
+  after `_redact_parts`.** On a quoted-printable body a soft line break splits
+  a long URL, so the regex matched a *fragment*, the fragment did not decode,
+  and the generic token rule replaced it with a placeholder. On one real
+  Prosple alert that destroyed 9 of its 11 job links — fixtures that would have
+  passed while the real parser failed. That pass is now header-only; the bodies
+  were already handled from their decoded form.
+
 ## Scheduling
 
 ```bash
@@ -447,8 +544,8 @@ Numbering follows `PLAN.md` §11.
 - [x] **2** Eligibility classifier (built into Phase 1)
 - [x] **3** Google Sheet — projection + user-column write-back
 - [x] **4** Gmail ingest — SEEK Grad / GradConnection
-- [~] **5** Remaining email parsers — Seek and LinkedIn done; **Prosple and
-      Indeed are waiting on mail, not on code**
+- [x] **5** Remaining email parsers — Seek, LinkedIn, **Prosple and Indeed
+      (2026-08-14)**. Glassdoor still has no alert to parse.
 - [x] **6** Dedup (built into Phase 1)
 - [x] **7** Digest + urgent alert — sent for real 2026-08-12
 - [x] **8** systemd timers — installed and verified; lingering enabled 2026-08-13
@@ -462,7 +559,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-13):** 746 rows, 630 tests green, sheet synced (both
+**Live state (2026-08-14):** 874 rows, 738 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 
@@ -479,12 +576,11 @@ lingering enabled.
 - [ ] Careers URLs for the 9 unwired watchlist employers, if any become
       reachable. All nine are currently blocked for a stated reason, so this
       is not a matter of looking harder — see "The employer watchlist".
-- [ ] Indeed alerts were created 2026-08-12 but no mail had arrived yet.
-      When `src/indeed` has a real alert: capture fixtures, write
-      `src/parsers/indeed.py`, register it in `src/parsers/__init__._MODULES`.
-- [ ] Prosple has never sent a job alert — only account and marketing mail.
-      Prosple's alerts are profile-based rather than saved-search, so this may
-      never produce anything. Do not spend effort until an alert exists.
+- [x] ~~Indeed and Prosple parsers~~ — **done 2026-08-14.** Both had real mail
+      waiting. See "Prosple and Indeed" below.
+- [ ] Glassdoor: the label holds one marketing email and no alert. Nothing to
+      build until one arrives — and then only if it clears the duplication
+      test in "Candidate sources" below.
 
 ### Candidate sources, ranked — do not add these in this order by accident
 
@@ -524,6 +620,14 @@ miss phrasings until real FIFO and vacation-program ads come through, and the
 `role_level` gate is what decides whether the watchlist's full descriptions
 turn into anything he actually applies to.
 
+One concrete follow-up from Phase 5: **the relocation classifier now has
+something to chew on.** Prosple's 31 listings are the first batch that is
+mostly `national` rather than `other_state`, and none of them state relocation
+support, so they all take the −9 silence penalty. If that turns out to bury
+genuinely national programs he can actually do from Sydney, the fix is in
+`src/relocation.py`'s treatment of `national` — not in re-litigating the
+silence decision for `other_state`.
+
 **Do not automate Macquarie by scraping CareerHub.** It redirects to MQ's SAML
 SSO, and those credentials unlock his entire student account — email,
 enrolment, results. It also breaks the project's founding decision (§3:
@@ -540,9 +644,9 @@ credential in `.env`.
   broke the 0/704 deadlock — careers pages carry the full ad — but only for
   the handful of employers with a known careers URL. More URLs is the fix;
   more aggregators is not.
-- **20 rows have a closing date** — 4 from SEEK Grad, 16 from the watchlist.
-  Adzuna has no expiry field at all, and Workday's `endDate` is optional, so
-  this stays sparse.
+- **54 rows have a closing date** — 31 from Prosple, the rest from SEEK Grad
+  and the watchlist. Adzuna has no expiry field at all, Workday's `endDate` is
+  optional, and Indeed states none ever, so outside Prosple this stays sparse.
 - The Adzuna trial quota is still unmeasured; the API returns no rate-limit
   headers, so the only evidence will be a run that starts failing.
 
@@ -553,8 +657,36 @@ credential in `.env`.
   Systems, Data Analyst Intern — and he was asked directly and said keep
   them: a mechatronics degree overlaps with software. Do not add web/ML/data
   terms to `relevance.exclude`.
-- **Prosple is not worth more effort** until an actual job alert arrives; its
-  alerts are profile-based, not saved-search, so it may never send one.
+- ~~**Prosple is not worth more effort** until an actual job alert arrives.~~
+  **Superseded 2026-08-14.** The condition was met — and had been met the whole
+  time. The alerts *are* profile-based rather than saved-search, which is why
+  they arrive under marketing subject lines from a marketing sender and were
+  read as marketing. They are now the project's best source of closing dates.
+  See "Prosple and Indeed". The lesson worth keeping: **a source was judged on
+  its envelope rather than its contents.** Glassdoor is the remaining source in
+  that position — check what is actually in the body before concluding it has
+  sent nothing.
+- **An hourly rate is stored but not scored** (2026-08-14). Prosple states some
+  pay as "AUD 38 / hourly". Scored on the annual 0–100k scale that is
+  `38/100_000` — a good rate ranking as though nothing was said, i.e. the
+  listing punished for being specific. Annualising it would invent hours the
+  employer never stated. So `salary_period` records what the figure is *per*,
+  the number still reaches the sheet, and `score.py` marks the factor
+  not-applicable — which for a BONUS factor contributes exactly zero.
+- **A location naming three or more states is `national`** (2026-08-14).
+  "SA, WA, NSW, QLD, VIC" is Prosple's commonest location string and used to
+  come back `nsw_regional` (0.60) because the scan took the first state it
+  recognised. NSW being on the list does not make it a Sydney role — the NSW
+  site may be Newcastle — and `national` keeps `relocation` applicable where
+  `sydney_metro` would switch it off. Moved 27 rows; nothing else changed.
+- **A norm migration may improve a value but never destroy one** (2026-08-14).
+  `migrate_norms` re-derives the location from the stored `location` text, but
+  `adzuna.py` normalises from the *structured area array* and stores the
+  display name — so "South Yarra, Stonnington Area" re-derives to `unknown`.
+  Unguarded, the `NORM_VERSION` bump moved **180 rows** from `other_state` to
+  `unknown`, changing their location score and their dedup compatibility with
+  no listing having changed. An `unknown` result is now read as "could not
+  recompute" and the existing bucket stands.
 - **Macquarie CareerHub is not scraped** (2026-08-13). It sits behind MQ's
   SAML SSO, and those credentials unlock his whole student account. An email
   alert into a `src/macquarie` label is the sanctioned route. Do not put

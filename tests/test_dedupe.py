@@ -84,6 +84,26 @@ def test_unknown_location_does_not_block_a_match():
     assert is_same_job(a, b, THRESHOLD)
 
 
+def test_indeeds_two_templates_collapse_to_one_row():
+    """Indeed's daily alert carries a real jk id; its alert-activation mail
+    carries no usable link at all and falls back to a content hash. So the
+    same job arrives under two different source_ids, stage 1 cannot match
+    them, and stage 2 has to. Without this they are two rows for one job.
+    """
+    daily = mk("2026/27 Student Engineer - Transit", "Hatch", "Sydney NSW",
+               "indeed:25b2bd2685963208",
+               url="https://au.indeed.com/viewjob?jk=25b2bd2685963208")
+    activation = mk("2026/27 Student Engineer - Transit", "Hatch", "Sydney NSW",
+                    "indeed:h52ba4fd1721032ef")
+    activation.url = ""          # the activation mail has no usable link
+
+    survivors, _ = collapse_intra_run([activation, daily], THRESHOLD)
+    assert len(survivors) == 1
+    # dedupe fills an empty url from the row it merges in, so the surviving
+    # row keeps the real link rather than the activation mail's blank.
+    assert survivors[0].url == "https://au.indeed.com/viewjob?jk=25b2bd2685963208"
+
+
 def test_location_formatting_differences_do_not_fork_the_row():
     """The exact failure a location-in-the-hash key would produce."""
     variants = [

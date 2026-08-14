@@ -13,6 +13,7 @@ import pytest
 
 import run_ingest
 from src.ingest import adzuna, gmail
+from src.normalise import NORM_VERSION
 from src.store import Store
 
 FIXTURES = Path(__file__).parent / "fixtures" / "adzuna"
@@ -65,7 +66,7 @@ def test_full_pipeline_runs_and_persists(cached_run, capsys):
     jobs = store.all_jobs()
     store.close()
     assert jobs, "nothing was persisted"
-    assert all(j.norm_version == 1 for j in jobs)
+    assert all(j.norm_version == NORM_VERSION for j in jobs)
     assert all(j.source == "adzuna" for j in jobs)
 
 

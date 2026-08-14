@@ -83,6 +83,12 @@ class Job:
     salary_min: float | None = None
     salary_max: float | None = None
     salary_is_estimated: bool = False
+    #: "" | "year" | "hour". What the stated figure is PER -- Prosple writes
+    #: both "AUD 66,000 / Year" and "AUD 38 / hourly", and without this an
+    #: hourly rate is indistinguishable from an absurdly low annual salary.
+    #: src/score.py drops the salary factor entirely when this is "hour"
+    #: rather than ranking 38 against 100,000.
+    salary_period: str = ""
     posted_date: date | None = None
     closing_date: date | None = None          # always None from Adzuna
     first_seen: date | None = None

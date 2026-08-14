@@ -1,0 +1,120 @@
+MIME-Version: 1.0
+Date: Tue, 11 Aug 2026 08:54:09 +0000
+Subject: Please verify your email address for your account
+From: Prosple <noreply@prosple.com>
+Content-Type: multipart/alternative;
+ boundary=fb877a0c705c2c962f65bcc0e814c7aec1d80f6a574220fd0b3ac9710bc0
+To: alerts@example.com
+
+--fb877a0c705c2c962f65bcc0e814c7aec1d80f6a574220fd0b3ac9710bc0
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+Thank you for signing up. To ensure the security of your account, we need t=
+o verify your email address.
+
+Please open the following link to complete the verification process: https:=
+//auth.prosple.com/self-service/verification?flow=3DREDACTED-TRACKING-TOKEN=
+&token=3DREDACTED-TRACKING-TOKEN
+
+If you did not request this, you can ignore this email. Someone else might =
+have entered your email address by mistake.
+
+Thank you
+
+--fb877a0c705c2c962f65bcc0e814c7aec1d80f6a574220fd0b3ac9710bc0
+MIME-Version: 1.0
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+<html>
+  <head>
+    <style type=3D"text/css">
+      .ExternalClass,.ExternalClass div,.ExternalClass font,.ExternalClass =
+p,.ExternalClass span,.ExternalClass td,img{line-height:100%}#outlook a{pad=
+ding:0}.ExternalClass,.ReadMsgBody{width:100%}a,blockquote,body,li,p,table,=
+td{-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%}table,td{mso-tab=
+le-lspace:0;mso-table-rspace:0}img{-ms-interpolation-mode:bicubic;border:0;=
+height:auto;outline:0;text-decoration:none}table{border-collapse:collapse!i=
+mportant}#bodyCell,#bodyTable,body{height:100%!important;margin:0;padding:0=
+;font-family:ProximaNova,sans-serif}#bodyCell{padding:20px}#bodyTable{width=
+:600px}@font-face{font-family:ProximaNova;src:url(https://cdn.auth0.com/fon=
+ts/proxima-nova/proximanova-regular-webfont-webfont.eot);src:url(https://cd=
+n.auth0.com/fonts/proxima-nova/proximanova-regular-webfont-webfont.eot?#ief=
+ix=3DREDACTED-TRACKING-TOKEN) format('embedded-opentype'),url(https://cdn.a=
+uth0.com/fonts/proxima-nova/proximanova-regular-webfont-webfont.woff) forma=
+t('woff');font-weight:400;font-style:normal}@font-face{font-family:ProximaN=
+ova;src:url(https://cdn.auth0.com/fonts/proxima-nova/proximanova-semibold-w=
+ebfont-webfont.eot);src:url(https://cdn.auth0.com/fonts/proxima-nova/proxim=
+anova-semibold-webfont-webfont.eot?#iefix=3DREDACTED-TRACKING-TOKEN) format=
+('embedded-opentype'),url(https://cdn.auth0.com/fonts/proxima-nova/proximan=
+ova-semibold-webfont-webfont.woff) format('woff');font-weight:600;font-styl=
+e:normal}@media only screen and (max-width:480px){#bodyTable,body{width:100=
+%!important}a,blockquote,body,li,p,table,td{-webkit-text-size-adjust:none!i=
+mportant}body{min-width:100%!important}#bodyTable{max-width:600px!important=
+}#signIn{max-width:280px!important}}
+    </style>
+  </head>
+  <body>
+    <center>
+      <table style=3D"width: 600px;-webkit-text-size-adjust: 100%;-ms-text-=
+size-adjust: 100%;mso-table-lspace: 0pt;mso-table-rspace: 0pt;margin: 0;pad=
+ding: 0;font-family: &quot;ProximaNova&quot;, sans-serif;border-collapse: c=
+ollapse !important;height: 100% !important;" align=3D"center" border=3D"0" =
+cellpadding=3D"0" cellspacing=3D"0" height=3D"100%" width=3D"100%" id=3D"bo=
+dyTable">
+        <tr>
+          <td align=3D"center" valign=3D"top" id=3D"bodyCell" style=3D"-web=
+kit-text-size-adjust: 100%;-ms-text-size-adjust: 100%;mso-table-lspace: 0pt=
+;mso-table-rspace: 0pt;margin: 0;padding: 20px;font-family: &quot;ProximaNo=
+va&quot;, sans-serif;height: 100% !important;">
+          <div class=3D"main">
+
+            <h1>Welcome to Prosple!</h1>
+
+            <p>Thank you for signing up. Please verify your email address b=
+y clicking the following link:</p>
+
+            <p><a href=3D"https://auth.prosple.com/self-service/verificatio=
+n?flow=3DREDACTED-TRACKING-TOKEN&amp;token=3DREDACTED-TRACKING-TOKEN">Confi=
+rm my account</a></p>
+
+            <p>If you are having any issues with your account, please don=
+=E2=80=99t hesitate to contact us at contact@prosple.com.</p>
+
+            <br>
+            Thanks!
+            <br>
+
+            <strong>Prosple</strong>
+
+            <br><br>
+            <hr style=3D"border: 2px solid #EAEEF3; border-bottom: 0; margi=
+n: 20px 0;">
+            <p style=3D"text-align: center;color: #A9B3BC;-webkit-text-size=
+-adjust: 100%;-ms-text-size-adjust: 100%;">
+              By creating an account with Prosple you can log into and upda=
+te your profile on any Prosple website. See our full network of websites: h=
+ttps://prosple.com/partners/
+            </p>
+            <p style=3D"text-align: center;color: #A9B3BC;-webkit-text-size=
+-adjust: 100%;-ms-text-size-adjust: 100%;">
+              If you did not make this request, please contact us at contac=
+t@prosple.com.
+            </p>
+            <p style=3D"text-align: center;-webkit-text-size-adjust: 100%;-=
+ms-text-size-adjust: 100%; margin-bottom: 30px;">
+              <img src=3D"https://connect-assets.prosple.com/sites/default/=
+files/styles/medium/public/2019-11/logo_prosple.png" width=3D"150" alt=3D"P=
+rosple logo" style=3D"-ms-interpolation-mode: bicubic;border: 0;height: aut=
+o;line-height: 100%;outline: none;text-decoration: none;">
+            </p>
+          </div>
+          </td>
+        </tr>
+      </table>
+    </center>
+  </body>
+</html>
+--fb877a0c705c2c962f65bcc0e814c7aec1d80f6a574220fd0b3ac9710bc0--

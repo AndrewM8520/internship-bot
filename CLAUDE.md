@@ -139,6 +139,15 @@ sender. One module per source, registered in `src/parsers/__init__._MODULES`; a
 source with no registered parser is never fetched. Adding a source is: write
 the module, add to `_MODULES`, add the label to `config.yaml`.
 
+**Prosple is the only email source that states a closing date on every
+listing** — it took the store from 23 rows with a deadline to 54, and the
+digest's "closing within 7 days" section from 2 to 28. It is also the one
+source that **cannot be gated on sender or subject**: the listings and the
+marketing share one From address, and the most alert-sounding subjects carry no
+jobs. `src/parsers/prosple.py` gates on structure instead (a link to a
+`/jobs-internships/` page). Do not "simplify" that to an `is_job_alert` call —
+see README "Prosple and Indeed" for the table of what that would have missed.
+
 **Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
 only component allowed to fetch a web page (`PLAN.md` §3), and the only source
 returning **full** descriptions. Extraction is a generic ladder — ATS JSON API
@@ -170,7 +179,20 @@ Employers are read through `src/watchlist.py`, which `score.py` and
   responses; email fixtures are redacted and `tests/test_redact.py` checks
   every `.eml` on disk.
 - **Word boundaries in the keyword lexicons are load-bearing.** "housing"
-  matched inside "Automated Warehousing"; `\bhr\b` matched "8 hr shifts".
+  matched inside "Automated Warehousing"; `\bhr\b` matched "8 hr shifts". The
+  same trap bit `links._looks_like_wrapper`, where the hint `"e."` matched
+  `au.prospl(e.)com` and silently disabled id extraction for a whole source.
+- **A norm migration may improve a value but never destroy one.**
+  `store.migrate_norms` re-derives the location from the stored `location`
+  text, but `adzuna.py` normalises from the structured area array and stores
+  the display name — so an `unknown` result means "could not recompute", not
+  "no location". Unguarded, a `NORM_VERSION` bump moved 180 rows to `unknown`.
+- **Redaction's URL pass is header-only, deliberately.** Run over a
+  quoted-printable body it matches URL *fragments* split by soft line breaks,
+  fails to decode them, and replaces them with placeholders — which destroyed
+  9 of 11 job links in a real Prosple fixture. Bodies are handled by
+  `redact._redact_parts` from their decoded form, which is the only form where
+  the rules apply correctly.
 
 ## Configuration
 

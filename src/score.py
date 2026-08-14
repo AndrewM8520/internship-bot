@@ -258,6 +258,17 @@ class Scorer:
         if job.salary_is_estimated:
             # PLAN.md s5: never rank an estimate as if it were stated.
             return Factor("salary", 0.0, weight, False, "salary is an Adzuna estimate")
+        if job.salary_period == "hour":
+            # Prosple states some rates hourly ("AUD 38 / hourly"). Scoring
+            # that against the 100k annual scale reads a good rate as almost
+            # nothing -- 38/100_000 -- which punishes the listing for being
+            # specific. Annualising it would invent hours the employer never
+            # stated, so the factor is simply not applicable: as a BONUS
+            # factor that contributes exactly zero and distorts nothing, and
+            # the figure still reaches the sheet.
+            return Factor(
+                "salary", 0.0, weight, False, "salary stated hourly, not comparable"
+            )
         amount = job.salary_max or job.salary_min or 0.0
         return Factor(
             "salary", max(0.0, min(1.0, amount / 100_000)), weight, True,

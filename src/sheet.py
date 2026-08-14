@@ -65,6 +65,7 @@ COLUMNS: tuple[tuple[str, str], ...] = (
     ("last_seen", "last_seen"),
     ("salary_min", "salary_min"),
     ("salary_max", "salary_max"),
+    ("salary_period", "salary_period"),
     ("salary_is_estimated", "salary_is_estimated"),
     ("full_description_seen", "description_is_complete"),
     ("citizenship_required", "citizenship_required"),

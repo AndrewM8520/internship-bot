@@ -115,6 +115,46 @@ def test_norm_migration_preserves_ids_and_user_data(store):
     assert got.notes == "keep me"
 
 
+def test_migration_never_downgrades_a_location_it_cannot_recompute(store):
+    """src/ingest/adzuna.py normalises from the STRUCTURED area array
+    ("Australia, Victoria, Stonnington Area, South Yarra") but stores the
+    display name ("South Yarra, Stonnington Area") in `location`. Re-deriving
+    from the stored text alone finds no state at all.
+
+    On the live store an unguarded migration moved 180 rows from other_state
+    to unknown -- changing their location score, and their dedup
+    compatibility, with no listing having changed. A migration may improve a
+    value; it may never destroy one it cannot recompute.
+    """
+    job = _job(norm_version=0)
+    job.location = "South Yarra, Stonnington Area"      # no state in the text
+    job.location_city, job.location_state, job.location_bucket = (
+        "melbourne", "vic", "other_state"
+    )
+    store.insert(job)
+    store.conn.commit()
+
+    assert store.migrate_norms(1) == 1
+
+    got = store.get(job.id)
+    assert got.location_bucket == "other_state"
+    assert got.location_state == "vic"
+    assert got.norm_version == 1
+
+
+def test_migration_still_takes_a_location_it_can_recompute(store):
+    """The guard must not freeze a genuinely stale value in place."""
+    job = _job(norm_version=0)
+    job.location = "Sydney NSW"
+    job.location_city, job.location_state, job.location_bucket = ("", "", "unknown")
+    store.insert(job)
+    store.conn.commit()
+
+    store.migrate_norms(1)
+
+    assert store.get(job.id).location_bucket == "sydney_metro"
+
+
 def test_migration_is_idempotent(store):
     store.insert(_job(norm_version=0))
     store.conn.commit()

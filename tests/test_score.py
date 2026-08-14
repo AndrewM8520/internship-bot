@@ -97,6 +97,34 @@ def test_estimated_salary_contributes_nothing(scorer):
     assert stated.score > estimated.score
 
 
+def test_hourly_rate_is_not_scored_as_an_annual_salary(scorer):
+    """Prosple states some rates hourly ("AUD 38 / hourly"). Read as annual
+    that is 38/100_000 -- a good rate scoring as though nothing was said, i.e.
+    the listing punished for being specific. Annualising it would invent hours
+    the employer never stated, so the factor is simply not applicable.
+    """
+    hourly = scorer.score(mk(salary_min=38, salary_max=None, salary_period="hour"))
+    factor = next(f for f in hourly.factors if f.name == "salary")
+    assert factor.applicable is False
+    assert "hourly" in factor.detail
+
+    silent = scorer.score(mk(salary_min=None, salary_max=None))
+    assert hourly.score == silent.score, "a bonus factor must contribute zero"
+
+
+def test_an_annual_salary_is_still_scored(scorer):
+    annual = scorer.score(mk(salary_min=66000, salary_max=None, salary_period="year"))
+    assert next(f for f in annual.factors if f.name == "salary").applicable is True
+
+
+def test_an_unqualified_salary_keeps_its_old_behaviour(scorer):
+    """"" is "the listing did not say", not "hourly" -- sources that state a
+    bare figure must rank exactly as they did before salary_period existed.
+    """
+    unqualified = scorer.score(mk(salary_min=66000, salary_max=None))
+    assert next(f for f in unqualified.factors if f.name == "salary").applicable is True
+
+
 def test_unpaid_role_is_not_filtered_out(scorer):
     """PLAN.md s12: unpaid internships are acceptable, so salary is a
     tiebreaker and never a gate.
