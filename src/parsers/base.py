@@ -83,9 +83,13 @@ class ParsedListing:
 #: The amount is introduced by `$` or by a currency code. Prosple writes
 #: "AUD 66,000 / Year" with no dollar sign at all, so a `$`-only pattern found
 #: no salary in any of its listings.
+#:
+#: The `k` suffixes are CAPTURED, not skipped, because "$60k" has to be told
+#: apart from "$60" by more than the presence of the letter somewhere in the
+#: line -- see parse_salary.
 _SALARY = re.compile(
-    r"(?:\$|\bAUD\b|\bAU\$|\bA\$)\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?"
-    r"(?:\s*(?:-|–|to)\s*(?:\$|\bAUD\b)?\s?([\d,]+(?:\.\d+)?)\s*(?:k\b)?)?",
+    r"(?:\$|\bAUD\b|\bAU\$|\bA\$)\s?([\d,]+(?:\.\d+)?)\s*(k\b)?"
+    r"(?:\s*(?:-|–|to)\s*(?:\$|\bAUD\b)?\s?([\d,]+(?:\.\d+)?)\s*(k\b)?)?",
     re.IGNORECASE,
 )
 
@@ -111,10 +115,22 @@ def salary_period(text: str) -> str:
 
 
 def parse_salary(text: str) -> tuple[float | None, float | None]:
-    """'$60,000 - $70,000' -> (60000.0, 70000.0). '$35/hr' -> (35.0, None)."""
+    """'$60,000 - $70,000' -> (60000.0, 70000.0). '$35/hr' -> (35.0, None).
+
+    The thousands multiplier keys on a `k` attached to one of the AMOUNTS, not
+    on the letter appearing anywhere in the string. Scanning the whole text
+    turned "$700 per week" into 700,000 -- a stated figure off by three orders
+    of magnitude, reaching the sheet and (with no period stated) scoring as a
+    full-marks annual salary. "work", "week" and "weekend" all carry a k.
+
+    A `k` on either end of a range applies to both, because "$60-70k" means
+    what it looks like.
+    """
     found = _SALARY.search(text or "")
     if not found:
         return None, None
+
+    scale = 1000 if (found.group(2) or found.group(4)) else 1
 
     def number(raw: str | None) -> float | None:
         if not raw:
@@ -123,10 +139,11 @@ def parse_salary(text: str) -> tuple[float | None, float | None]:
             value = float(raw.replace(",", ""))
         except ValueError:
             return None
-        # "$60k" and "$60" in a salary context both mean 60,000.
-        return value * 1000 if value < 1000 and "k" in text.lower() else value
+        # "$60k" and "$60" in a salary context both mean 60,000; "$60,000k"
+        # does not mean 60 million, so only a sub-1000 figure is scaled.
+        return value * scale if value < 1000 else value
 
-    return number(found.group(1)), number(found.group(2))
+    return number(found.group(1)), number(found.group(3))
 
 
 def _safe_date(year: int, month: int, day: int) -> date | None:

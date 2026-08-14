@@ -1,6 +1,14 @@
 from datetime import date
 
-from src.parsers.base import ParsedListing, parse_closing_date, to_job
+import pytest
+
+from src.parsers.base import (
+    ParsedListing,
+    parse_closing_date,
+    parse_salary,
+    salary_period,
+    to_job,
+)
 
 TODAY = date(2026, 8, 12)
 
@@ -55,6 +63,50 @@ class TestClosingDate:
 
     def test_invalid_date_is_rejected(self):
         assert parse_closing_date("Closes 31/02/2026", TODAY) is None
+
+
+class TestSalary:
+    @pytest.mark.parametrize("text,expected", [
+        ("$60,000 - $70,000", (60000.0, 70000.0)),
+        ("AUD 66,000 / Year", (66000.0, None)),
+        ("$35/hr", (35.0, None)),
+        ("AUD 38 / hourly", (38.0, None)),
+        ("No pay stated", (None, None)),
+    ])
+    def test_the_plain_readings(self, text, expected):
+        assert parse_salary(text) == expected
+
+    @pytest.mark.parametrize("text,expected", [
+        ("$60k", (60000.0, None)),
+        ("$60k - $70k", (60000.0, 70000.0)),
+        # A `k` on either end of a range applies to both: "$60-70k" means
+        # what it looks like.
+        ("$60 - 70k", (60000.0, 70000.0)),
+    ])
+    def test_k_attached_to_an_amount_means_thousands(self, text, expected):
+        assert parse_salary(text) == expected
+
+    @pytest.mark.parametrize("text,expected", [
+        ("$700 per week", (700.0, None)),
+        ("Casual work, $38/hr", (38.0, None)),
+        ("$25 per hour, weekend shifts", (25.0, None)),
+        ("$40 an hour. Kickstart your career!", (40.0, None)),
+    ])
+    def test_a_k_elsewhere_in_the_line_does_not_multiply(self, text, expected):
+        """The multiplier used to key on the letter appearing ANYWHERE in the
+        string, so "$700 per week" stored 700,000 -- three orders of magnitude
+        out, into the sheet, and with no period stated it scored as a
+        full-marks annual salary. "work", "week" and "weekend" all carry a
+        k."""
+        assert parse_salary(text) == expected
+
+    def test_a_five_figure_sum_is_never_scaled(self):
+        assert parse_salary("$60,000k") == (60000.0, None)
+
+    def test_the_period_is_read_separately_from_the_amount(self):
+        assert salary_period("$700 per week") == ""
+        assert salary_period("AUD 38 / hourly") == "hour"
+        assert salary_period("AUD 66,000 / Year") == "year"
 
 
 class TestToJob:
