@@ -144,7 +144,15 @@ digest:
     soft: 10
     unknown: 10
     shortlisted: 15
-    # Per ingest run. A dozen urgent emails at once is not urgent, it is spam.
+    # EMAILS per ingest run, not listings. A dozen urgent emails at once is
+    # not urgent, it is spam.
+    #
+    # src/digest.py groups by (employer, deadline) first, so an employer that
+    # advertises one program as twelve discipline-specific listings costs one
+    # email, not twelve. Measured 2026-08-14: 26 urgent candidates were only
+    # 5 real alerts (WSP x12, AECOM x6, Rheinmetall x2, Arup, + one other).
+    # Before grouping, a cap of 5 meant "5 of WSP's 12, then nothing else" --
+    # so raising the cap was never the fix.
     urgent_per_run: 5
 
 sheets:

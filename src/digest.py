@@ -528,42 +528,129 @@ def urgent_candidates(
     return sorted(out, key=lambda j: (j.closing_date, -j.score))
 
 
-def urgent_message(job: Job, today: date) -> Message:
-    """Three lines (PLAN.md s9). Subject carries the whole point."""
-    note = _deadline_note(job, today)
-    subject = f"[URGENT] {job.company or 'unknown'} — {note}"
+@dataclass
+class UrgentAlert:
+    """One employer's roles sharing one deadline — i.e. one email."""
+
+    company: str
+    closing_date: date | None
+    jobs: list[Job] = field(default_factory=list)
+
+
+def group_urgent(jobs: list[Job]) -> list[UrgentAlert]:
+    """One alert per (employer, deadline), preserving the input order.
+
+    WSP advertises a single summer program as twelve separate listings, one
+    per discipline; AECOM does the same with six. Ungrouped that is eighteen
+    emails carrying two decisions, and the marginal information in the
+    fourteenth is zero. The urgent path exists to INTERRUPT, and something
+    that interrupts eighteen times running is not an interruption -- it is
+    the thing you make a filter for, which costs the alert that mattered.
+
+    Keyed on `company_norm` so "WSP" and "WSP Australia" group; a row with no
+    normalised company keys on its own id rather than joining a bucket of
+    unrelated employers with blank names.
+    """
+    order: list[tuple[str, date | None]] = []
+    groups: dict[tuple[str, date | None], UrgentAlert] = {}
+    for job in jobs:
+        key = (job.company_norm or f"\x00{job.id}", job.closing_date)
+        if key not in groups:
+            groups[key] = UrgentAlert(company=job.company, closing_date=job.closing_date)
+            order.append(key)
+        groups[key].jobs.append(job)
+    return [groups[key] for key in order]
+
+
+def _urgent_one(job: Job, note: str) -> tuple[str, str]:
+    """The original three-line body (PLAN.md s9), unchanged."""
     text = "\n".join([
         f"{job.title}",
         f"{job.company or '?'} · {job.location or 'location unknown'} · {note}",
         job.url,
     ])
     html_body = (
-        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
-        'sans-serif;font-size:15px">'
         f'<div style="font-weight:600;font-size:16px">{_esc(job.title)}</div>'
         f'<div>{_esc(job.company or "?")} · {_esc(job.location or "location unknown")} · '
         f'<span style="color:#b00020;font-weight:600">{_esc(note)}</span></div>'
         f'<p><a href="{_esc(job.url)}" style="color:#0b57d0">{_esc(job.url)}</a></p>'
-        '</div>'
+    )
+    return text, html_body
+
+
+def _urgent_many(alert: UrgentAlert, note: str) -> tuple[str, str]:
+    """One employer, one deadline, several roles. Best-scoring first."""
+    jobs = sorted(alert.jobs, key=lambda j: -j.score)
+    company = alert.company or "?"
+
+    lines = [f"{company} · {len(jobs)} roles · {note}", ""]
+    for job in jobs:
+        lines += [job.title, f"  {job.location or 'location unknown'}", f"  {job.url}", ""]
+
+    html_parts = [
+        f'<div style="font-weight:600;font-size:16px">{_esc(company)} — '
+        f'{len(jobs)} roles</div>'
+        f'<div style="color:#b00020;font-weight:600">{_esc(note)}</div>'
+        '<ul style="padding-left:18px">'
+    ]
+    for job in jobs:
+        html_parts.append(
+            f'<li style="margin-bottom:10px">'
+            f'<a href="{_esc(job.url)}" style="color:#0b57d0;font-weight:600">'
+            f'{_esc(job.title)}</a>'
+            f'<div style="color:#555">{_esc(job.location or "location unknown")}</div>'
+            f'</li>'
+        )
+    html_parts.append("</ul>")
+    return "\n".join(lines).rstrip() + "\n", "".join(html_parts)
+
+
+def urgent_message(alert: UrgentAlert, today: date) -> Message:
+    """Subject carries the whole point (PLAN.md s9)."""
+    first = alert.jobs[0]
+    note = _deadline_note(first, today)
+    company = alert.company or "unknown"
+
+    if len(alert.jobs) == 1:
+        subject = f"[URGENT] {company} — {note}"
+        text, body = _urgent_one(first, note)
+    else:
+        subject = f"[URGENT] {company} — {len(alert.jobs)} roles — {note}"
+        text, body = _urgent_many(alert, note)
+
+    html_body = (
+        '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
+        f'sans-serif;font-size:15px">{body}</div>'
     )
     return Message(subject=subject, html=html_body, text=text)
 
 
 def send_urgent(store: Store, jobs: list[Job], config, mailer, *,
-                today: date | None = None) -> list[Job]:
-    """Fire urgent alerts for anything not already alerted. Returns what sent."""
+                today: date | None = None) -> list[UrgentAlert]:
+    """Fire urgent alerts for anything not already alerted.
+
+    The cap counts EMAILS, not listings: it exists to protect attention, and
+    an employer's twelve disciplines cost the reader one glance, not twelve.
+    Grouping is what makes that distinction meaningful -- before it, a cap of
+    five silently meant "five of WSP's twelve, then nothing else".
+    """
     today = today or date.today()
     if not config.get("digest.urgent_enabled", True):
         return []
     already = store.already_alerted("urgent")
     limit = int(config.get("digest.caps.urgent_per_run", 5))
 
+    candidates = urgent_candidates(jobs, config, today=today, already_sent=already)
+
     sent = []
-    for job in urgent_candidates(jobs, config, today=today, already_sent=already)[:limit]:
-        mailer.send(urgent_message(job, today))
+    for alert in group_urgent(candidates)[:limit]:
+        mailer.send(urgent_message(alert, today))
         # Only a real send counts. Recording a dry run would mark the deadline
         # as already-notified and permanently suppress the alert that matters.
+        # Every job in the group is recorded, or the ones that shared an email
+        # would each re-alert on their own next run.
         if not getattr(mailer, "dry_run", False):
-            store.record_alert(job.id, today, "urgent")
-        sent.append(job)
+            for job in alert.jobs:
+                store.record_alert(job.id, today, "urgent")
+        sent.append(alert)
     return sent

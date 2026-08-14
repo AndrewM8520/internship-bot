@@ -207,7 +207,7 @@ class TestUrgent:
         mailer = DryRunMailer(dry_run=False)      # behaves like a real send
 
         first = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
-        assert [j.id for j in first] == [job.id]
+        assert [j.id for a in first for j in a.jobs] == [job.id]
 
         second = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
         assert second == []
@@ -235,12 +235,103 @@ class TestUrgent:
         assert len(mailer.sent[0].text.strip().split("\n")) == 3
 
     def test_a_run_cannot_send_a_flood(self, store, config):
+        """Twelve DIFFERENT employers is twelve real decisions, so the cap
+        still bites."""
         for i in range(12):
-            add(store, title=f"Role {i}", source_ids=f"u{i}",
+            add(store, title=f"Role {i}", company=f"Employer {i}",
+                company_norm=f"employer {i}", source_ids=f"u{i}",
                 closing_date=TODAY + timedelta(days=1))
         mailer = DryRunMailer()
         sent = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
         assert len(sent) == 5
+
+
+class TestUrgentGrouping:
+    """One employer advertising a program as N discipline-specific listings
+    is one decision, not N. WSP posts twelve, AECOM six.
+    """
+
+    def _send(self, store, config, mailer=None):
+        mailer = mailer or DryRunMailer()
+        sent = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
+        return sent, mailer
+
+    def _wsp(self, store, n=12, **kw):
+        for i in range(n):
+            add(store, title=f"Summer Internship - Discipline {i}",
+                company="WSP Australia", company_norm="wsp australia",
+                source_ids=f"wsp{i}", score=50.0 - i,
+                closing_date=TODAY + timedelta(days=2), **kw)
+
+    def test_one_employer_one_deadline_is_one_email(self, store, config):
+        self._wsp(store)
+        sent, mailer = self._send(store, config)
+        assert len(sent) == 1
+        assert len(mailer.sent) == 1
+        assert len(sent[0].jobs) == 12
+
+    def test_the_subject_says_how_many(self, store, config):
+        self._wsp(store)
+        _sent, mailer = self._send(store, config)
+        assert mailer.sent[0].subject == (
+            "[URGENT] WSP Australia — 12 roles — closes in 2d (Fri 14 Aug)"
+        )
+
+    def test_every_role_is_in_the_body(self, store, config):
+        self._wsp(store, n=3)
+        _sent, mailer = self._send(store, config)
+        body = mailer.sent[0].text
+        for i in range(3):
+            assert f"Summer Internship - Discipline {i}" in body
+
+    def test_roles_are_listed_best_first(self, store, config):
+        self._wsp(store, n=3)
+        _sent, mailer = self._send(store, config)
+        body = mailer.sent[0].text
+        positions = [body.index(f"Discipline {i}") for i in range(3)]
+        assert positions == sorted(positions), "score 50, 49, 48 -> that order"
+
+    def test_grouping_does_not_cost_the_cap_its_reach(self, store, config):
+        """Before grouping, a cap of 5 against WSP's twelve meant every other
+        employer's deadline was silently starved."""
+        self._wsp(store)
+        add(store, title="Vacation Program", company="Cochlear",
+            company_norm="cochlear", source_ids="coch",
+            closing_date=TODAY + timedelta(days=2))
+        sent, _ = self._send(store, config)
+        assert {a.company for a in sent} == {"WSP Australia", "Cochlear"}
+
+    def test_a_different_deadline_is_a_different_alert(self, store, config):
+        """Same employer, two programs closing on different days -- two
+        decisions, and one is more urgent than the other."""
+        self._wsp(store, n=2)
+        add(store, title="Graduate Program", company="WSP Australia",
+            company_norm="wsp australia", source_ids="wsp-grad",
+            closing_date=TODAY + timedelta(days=4))
+        sent, _ = self._send(store, config)
+        assert len(sent) == 2
+        assert [a.closing_date for a in sent] == [
+            TODAY + timedelta(days=2), TODAY + timedelta(days=4)
+        ]
+
+    def test_every_job_in_a_group_is_recorded_not_just_the_first(self, store, config):
+        """Otherwise the eleven that shared the email each re-alert on their
+        own next run -- reintroducing the flood one run later."""
+        self._wsp(store)
+        mailer = DryRunMailer(dry_run=False)      # behaves like a real send
+        self._send(store, config, mailer)
+
+        assert len(store.already_alerted("urgent")) == 12
+        assert send_urgent(store, store.all_jobs(), config, mailer, today=TODAY) == []
+
+    def test_blank_company_names_do_not_merge_into_one_alert(self, store, config):
+        """company_norm is the key, so rows without one must key on
+        themselves rather than collecting in a single nameless bucket."""
+        for i in range(3):
+            add(store, title=f"Role {i}", company="", company_norm="",
+                source_ids=f"anon{i}", closing_date=TODAY + timedelta(days=1))
+        sent, _ = self._send(store, config)
+        assert len(sent) == 3
 
     def test_it_can_be_turned_off(self, store):
         config = Config({"digest": {"urgent_enabled": False}})
@@ -261,7 +352,7 @@ class TestUrgentCoversTheWholeStore:
                   closing_date=TODAY + timedelta(days=3))
         mailer = DryRunMailer()
         sent = send_urgent(store, store.all_jobs(), config, mailer, today=TODAY)
-        assert [j.id for j in sent] == [old.id]
+        assert [j.id for a in sent for j in a.jobs] == [old.id]
 
     def test_it_fires_on_the_day_it_enters_the_window(self, store, config):
         job = add(store, closing_date=TODAY + timedelta(days=10))
@@ -272,7 +363,7 @@ class TestUrgentCoversTheWholeStore:
         six_days_later = TODAY + timedelta(days=6)      # now 4 days out
         sent = send_urgent(store, store.all_jobs(), config, mailer,
                            today=six_days_later)
-        assert [j.id for j in sent] == [job.id]
+        assert [j.id for a in sent for j in a.jobs] == [job.id]
 
 
 class TestDryRunDoesNotSuppress:
@@ -296,7 +387,7 @@ class TestDryRunDoesNotSuppress:
         real = DryRunMailer(dry_run=False)
         sent = send_urgent(store, store.all_jobs(), config, real, today=TODAY)
 
-        assert [j.id for j in sent] == [job.id]
+        assert [j.id for a in sent for j in a.jobs] == [job.id]
         assert store.already_alerted("urgent") == {job.id}
 
     def test_the_real_mailer_is_not_marked_dry(self):

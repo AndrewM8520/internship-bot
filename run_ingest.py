@@ -107,7 +107,13 @@ def _fire_urgent(config, store, args):
         mailer = DryRunMailer() if args.dry_run_email else Mailer(config)
         sent = send_urgent(store, store.all_jobs(), config, mailer)
         if sent and not args.dry_run_email:
-            print(f"\n  sent {len(sent)} urgent alert(s) to {mailer.to}")
+            # Both numbers, because they differ: one employer's twelve
+            # disciplines are one email. Reporting only the listing count
+            # would suggest a flood that was not sent, and reporting only the
+            # email count would hide how much ground it covered.
+            listings = sum(len(a.jobs) for a in sent)
+            covers = "" if listings == len(sent) else f" covering {listings} listing(s)"
+            print(f"\n  sent {len(sent)} urgent alert(s){covers} to {mailer.to}")
         return sent
     except MissingSecret as exc:
         print(f"\nskipping urgent alerts: {exc}\n", file=sys.stderr)

@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 738 tests
+./venv/bin/python -m pytest -q                     # 746 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -221,6 +221,36 @@ just the current run, because a listing crosses into the window as time
 passes, not only when it is found. `alerts_sent` guarantees each job alerts
 once; a `--dry-run-email` preview deliberately does *not* record, so it cannot
 suppress the real thing.
+
+**One email per employer per deadline.** Prosple made this necessary the day
+it landed: WSP advertises one summer program as **twelve** discipline-specific
+listings and AECOM as six, so 21 queued alerts were only **4 decisions**.
+
+```
+21 queued listings -> 4 emails
+    12 role(s)  WSP Australia      closes 2026-08-16
+     6 role(s)  AECOM Australia    closes 2026-08-16
+     2 role(s)  Rheinmetall        closes 2026-08-16
+     1 role(s)  Arup Australia     closes 2026-08-16
+```
+
+`digest.caps.urgent_per_run` therefore counts **emails, not listings** — which
+is what it always meant, and what makes the cap coherent. Before grouping, a
+cap of 5 against WSP's twelve meant "five of WSP's disciplines, then nothing
+else": every other employer's deadline was silently starved by whichever
+employer posted the most rows. **Raising the cap was never the fix**; it would
+have sent 21 emails carrying 4 decisions, and an alert that interrupts 21 times
+running is one you build a filter for.
+
+Two details that are load-bearing. Grouping keys on `company_norm`, so "WSP"
+and "WSP Australia" are one employer while a row with **no** normalised company
+keys on its own id rather than joining a bucket of unrelated nameless
+employers. And **every** job in a group is written to `alerts_sent`, not just
+the one that named the email — otherwise the other eleven each re-alert
+individually on the next run, reintroducing the flood one run later.
+
+A different deadline is a different alert, even for the same employer: two
+programs closing on different days are two decisions, and one is more urgent.
 
 ## The employer watchlist
 
@@ -559,7 +589,7 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-14):** 874 rows, 738 tests green, sheet synced (both
+**Live state (2026-08-14):** 876 rows, 746 tests green, sheet synced (both
 tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
 lingering enabled.
 
