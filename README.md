@@ -614,7 +614,8 @@ Numbering follows `PLAN.md` §11.
 - [x] **3** Google Sheet — projection + user-column write-back
 - [x] **4** Gmail ingest — SEEK Grad / GradConnection
 - [x] **5** Remaining email parsers — Seek, LinkedIn, **Prosple and Indeed
-      (2026-08-14)**. Glassdoor still has no alert to parse.
+      (2026-08-14)**. Glassdoor now sends alerts but they are not worth
+      parsing — the saved search behind them is wrong, see below.
 - [x] **6** Dedup (built into Phase 1)
 - [x] **7** Digest + urgent alert — sent for real 2026-08-12
 - [x] **8** systemd timers — installed and verified; lingering enabled 2026-08-13
@@ -647,9 +648,22 @@ lingering enabled.
       is not a matter of looking harder — see "The employer watchlist".
 - [x] ~~Indeed and Prosple parsers~~ — **done 2026-08-14.** Both had real mail
       waiting. See "Prosple and Indeed" below.
-- [ ] Glassdoor: the label holds one marketing email and no alert. Nothing to
-      build until one arrives — and then only if it clears the duplication
-      test in "Candidate sources" below.
+- [ ] **Glassdoor: fix the saved search, then re-measure.** As at 2026-08-20
+      the label holds 10 messages — 4 marketing from `info@glassdoor.com` and
+      **6 real job alerts** from `noreply@glassdoor.com`, daily since
+      2026-08-14. So the "no alert to parse" condition is over. It still
+      should not be built, for a different reason: **the alert's saved search
+      is "Audio Engineer Intern"** (the alerts state it in their own footer).
+      Glassdoor matches that loosely on "Engineer" and ignores "Intern", so
+      the feed is generic Sydney IT/AV work. Measured over all 6 alerts:
+      65 listing links → **17 distinct jobs**, of which **16 are senior,
+      principal or desktop-support roles** and exactly one is student-level
+      (Stantec "2027 Graduate Electrical Engineer"), which is a *graduate*
+      program and so files as `graduates_only` for a first-year anyway.
+      **0 of 17 would reach the digest.** Parsing this feed would buy filed
+      noise and another template to maintain. Fix the search on Glassdoor
+      first — something like "Engineering Intern" — let a week accumulate,
+      then re-run the measurement before writing anything.
 
 ### Candidate sources, ranked — do not add these in this order by accident
 
@@ -674,6 +688,28 @@ they are posted. Ranked by actual value to a first-year:
    Indeed/Seek/LinkedIn. Build only if the new-listing rate justifies another
    template that will eventually break. He has been told to set up the alert
    and the `src/glassdoor` Gmail label so the data exists to decide on.
+
+   **Measured 2026-08-20 — the answer is "not yet", and the duplication test
+   was not what decided it.** 6 real alerts had arrived; 65 listing links
+   collapse to 17 distinct jobs, and **0 of the 17 already existed in the
+   store** — the new-listing rate is as high as it could be. It still fails,
+   because the roles are wrong: 16 of 17 are senior/principal/desktop-support
+   positions and the one student-level hit is a 2027 graduate program. The
+   cause is upstream — **the saved search is "Audio Engineer Intern"**, which
+   Glassdoor matches on "Engineer" while ignoring "Intern", so it returns AV
+   and IT work in Sydney. Re-scope the alert before re-testing; a parser
+   written against this feed would be a correct parser for the wrong data.
+
+   Mechanics, if it is ever built: the alerts are cleanly separable from the
+   marketing (`noreply@glassdoor.com` vs `info@glassdoor.com`), and each
+   listing is a `glassdoor.com.au/partner/jobListing.htm?...jobListingId=<id>`
+   link — so `anchor_blocks` keyed on `jobListingId` works exactly as it does
+   in `indeed.py`. The URL must be **rebuilt** from that id, never cleaned:
+   these carry `uido`, `guid` and `ja` per-recipient identifiers. Glassdoor
+   also repeats the same jobs day after day (65 links → 17 jobs over 6 days)
+   and re-issues a job under a *new* `jobListingId` (LAB3's "Engineer —
+   Modern Workplace" appears as both `1010219034084` and `1010219034085`), so
+   the id alone will not dedupe it — content matching has to carry that.
 5. **GradAustralia** — student-specific and Australian, so structurally closer
    to SEEK Grad than Glassdoor is. Worth a look before Glassdoor if he wants
    another aggregator at all.
@@ -735,6 +771,14 @@ credential in `.env`.
   its envelope rather than its contents.** Glassdoor is the remaining source in
   that position — check what is actually in the body before concluding it has
   sent nothing.
+  **Checked 2026-08-20, and the bodies were read this time.** Glassdoor had in
+  fact started sending real alerts on 2026-08-14 under subjects
+  ("…and others are hiring in Sydney") that read as marketing — the same trap
+  Prosple set. The contents were the deciding evidence in both cases; here they
+  argued *against* building, because the alert's own footer names its saved
+  search as "Audio Engineer Intern". See "Candidate sources". The rule
+  generalises: **read the body, then judge — the body can as easily say "no"
+  as "yes".**
 - **An hourly rate is stored but not scored** (2026-08-14). Prosple states some
   pay as "AUD 38 / hourly". Scored on the annual 0–100k scale that is
   `38/100_000` — a good rate ranking as though nothing was said, i.e. the
