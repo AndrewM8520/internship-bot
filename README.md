@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1050 tests
+./venv/bin/python -m pytest -q                     # 1051 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -570,9 +570,15 @@ and was classified from that. Five employers, three different causes:
 | employer | what was actually wrong | status |
 |---|---|---|
 | **ABB, Thales** | Workday returns the newest 20 of however many match, *worldwide*, and the Australia filter then dropped all 20. Thales had **41** Australian roles behind a 2,000-result "intern" search; ABB 3 behind 1,069. | **fixed in code** — below |
-| **BAE Systems** | `careers.smartrecruiters.com/BAESystems3` is BAE Systems **Inc.**, the US company. The cached page lists TS/SCI roles in Virginia and says "Australia" zero times. The hash was tracking the wrong company. | needs the right URL — a live probe |
-| **Bosch** | the URL is the global landing page: 11 links, none of them jobs, so its hash never moves. The page itself names an Australian entry point (`?country=au`). | needs a live probe |
-| **Arup** | `jobs.arup.com/latest-jobs` is page 1 of a global newest-first feed — ten listings, all Americas — so "Arup changed" fires whenever anyone posts anywhere. | needs a filtered, server-rendered URL — a live probe |
+| **BAE Systems** | `careers.smartrecruiters.com/BAESystems3` is BAE Systems **Inc.**, the US company. The cached page lists TS/SCI roles in Virginia and says "Australia" zero times. The hash was tracking the wrong company. | **`skip`** — probed: no Australian SmartRecruiters board exists, and `baesystems.com/en-aus` is behind an Incapsula bot wall (403) |
+| **Bosch** | the URL is the global landing page: 11 links, none of them jobs, so its hash never moves. The page itself names an Australian entry point (`?country=au`). | **`skip`** — probed: `jobs.bosch.com/robots.txt` disallows that path |
+| **Arup** | `jobs.arup.com/latest-jobs` is page 1 of a global newest-first feed — 508 results, ten shown, all Americas — so "Arup changed" fired whenever anyone posted anywhere. | **`skip`** — probed: `?keywords=` is ignored, the sitemap has no locations, job pages carry no `JobPosting` JSON-LD, and the location filter is filled in by script |
+
+Those three were probed live on 2026-09-19 and the reasons are in
+`config.yaml` beside each entry. They stay on the watchlist for scoring and
+relevance; their roles keep arriving through the aggregators, as snippets.
+**Arup is the loss that matters**: it is why "tailored for students in their
+penultimate year" is all the classifier ever gets to read of Arup's ads.
 
 **The Workday fix.** A search response carries its own filter vocabulary, so
 `jobposting.workday_country_facet` reads the `locationCountry` id for
@@ -590,6 +596,17 @@ bare site name. Old cached runs have no filtered responses, so
 measurement.**
 
 Tested against the real ABB payloads (`tests/fixtures/watchlist/workday-abb-*`).
+
+**Not yet confirmed live.** Both live attempts on 2026-09-19 landed in a
+Workday-wide outage: every tenant answered its search API with HTTP 200 and an
+HTML page, "Workday is currently unavailable". The first attempt is how the
+next fault was found — the checker hashed the outage page, stored it as each
+employer's content and reported ABB and Thales as *changed*, with a second
+false "changed" queued for when the real page returned. A JSON endpoint that
+answers with a web page is now an **errored check**, which leaves the stored
+hash alone (`workday-outage.html` is that real response). Check the first
+scheduled run after that date: ABB and Thales should list Australian roles,
+and `data/watchlist/<run>/` should contain `*.au0.json` files.
 
 ### Why it is country-filtered
 
