@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1011 tests
+./venv/bin/python -m pytest -q                     # 1050 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -676,6 +676,38 @@ destination was being classified as a tracker, so the prosple rule in
 `_ID_PATTERNS` had **never once fired**. Short hints now have to match the
 host's first label exactly.
 
+### Three parser faults the live store showed (2026-09-19)
+
+None of these raised, and none failed a test, because no fixture had the
+shape. Each now has a real, redacted fixture of the mail that did it.
+
+- **LinkedIn, the whole card in one link.** "X is hiring" recommendation mail
+  wraps the card in a single anchor, so the anchor text is
+  `"Title\n\nCompany · Location\n\nEasy Apply"` — and that was taken as the
+  title. 27 stored rows, none able to merge with the same job from another
+  source, one filed under the employer "Graduate Engineer". The title is now
+  the first line; `Store.reclean_titles` fixes rows already stored, and 6 more
+  duplicates merged once it had. (`hiring-card-1.eml`)
+- **LinkedIn, the footer as a listing.** The `new` badge pattern was anchored
+  only at the start of the line, so it also dropped the *company* line "New
+  Economy Minerals Jobs · Greater Perth Area". The scan ran on into the
+  footer and stored a job at the employer **"Manage job alerts"**, located in
+  "Unsubscribe · Help" — which was surfaced. One-word badges must now be the
+  whole line, and a card ends at "See all jobs". (`alert-footer-1.eml`)
+- **Prosple, promoted cards.** A sponsored card links its title separately
+  and puts the details under a fourth link whose block opens "( Promoted)".
+  Woodside's *2027 Engineering Internship Program* was stored, and shown, as
+  a job called **"( Promoted)"**. (`promoted-card-1.eml`)
+
+Smaller, same pass: `parse_closing_date` fell out on the first *impossible*
+date ("9/30/2026" is day 9 of month 30) instead of trying the next strategy;
+SEEK's "Posted on 3 Aug" rolled forward a year, as a deadline should and a
+posted date should not (`parse_posted_date`); ATS deadlines were truncated in
+the sender's offset, so `2026-09-30T14:00:00Z` stored as the 30th when in
+Sydney it is the 1st; and Adzuna's per-fetch `se` / `v` params were surviving
+into 226 stored urls and into the digest (stripped for that host only — `v`
+is an id elsewhere).
+
 ### Indeed sends two templates
 
 Both carry listings and both are parsed.
@@ -881,9 +913,13 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
-**Live state (2026-08-14):** 876 rows, 868 tests green, sheet synced (both
-tabs), timers installed and firing Mon/Wed/Fri/Sat 07:30 + Sat 09:00,
-lingering enabled.
+**Live state (2026-09-19):** 3,043 rows after merges, **545 surfaced, 487
+live** (surfaced, deadline not passed, seen recently), 1,050 tests green.
+Measured on a copy of the live store with `--replay --replay-mail
+--replay-watchlist`; a second run over the result changes nothing. Timers
+Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled. The README's older
+figures are dated where they appear; this paragraph and the sections marked
+2026-09-19 are the current ones.
 
 ### Waiting on the user
 

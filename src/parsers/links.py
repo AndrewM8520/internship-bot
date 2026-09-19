@@ -243,6 +243,20 @@ def unwrap(url: str) -> str:
     return current
 
 
+#: Per-send params that are only safe to strip on ONE site, because the name
+#: is an id somewhere else (`v` is the video on YouTube). Adzuna's /land/ad/
+#: redirect carries `se` and `v`, which change on every fetch: 226 stored
+#: urls carried them on 2026-09-19, and they were showing in the digest.
+_HOST_TRACKING_PARAMS = {
+    "adzuna.com.au": ("se", "v"),
+}
+
+
+def _site(hostname: str | None) -> str:
+    host = (hostname or "").lower()
+    return host[4:] if host.startswith("www.") else host
+
+
 def clean(url: str) -> str:
     """Unwrap, then strip per-send tracking params and the fragment."""
     target = unwrap(url)
@@ -257,6 +271,8 @@ def clean(url: str) -> str:
             kept.append((key, value))
             continue
         if low in _TRACKING_PARAMS:
+            continue
+        if low in _HOST_TRACKING_PARAMS.get(_site(parsed.hostname), ()):
             continue
         if any(low.startswith(prefix) for prefix in _TRACKING_PARAM_PREFIXES):
             continue

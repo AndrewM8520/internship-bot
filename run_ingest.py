@@ -245,8 +245,11 @@ def main(argv=None) -> int:
         # user typed is orphaned.
         threshold = float(config.get("dedupe.title_similarity", 0.85))
         recleaned = store.reclean_urls()
-        if recleaned:
+        if recleaned and not args.as_json:
             print(f"  recleaned {recleaned} stored urls")
+        retitled = store.reclean_titles()
+        if retitled and not args.as_json:
+            print(f"  cut {retitled} stored titles back to their first line")
         backfilled = store.backfill_role_levels(RoleLevelClassifier(config))
         if backfilled:
             print(f"  classified role level for {backfilled} existing rows")
@@ -257,8 +260,9 @@ def main(argv=None) -> int:
         if backfilled:
             print(f"  classified relocation support for {backfilled} existing rows")
         migrated = store.migrate_norms(NORM_VERSION)
-        if migrated:
-            print(f"  migrated {migrated} rows to normalisation v{NORM_VERSION}")
+        if migrated or retitled:
+            if migrated:
+                print(f"  migrated {migrated} rows to normalisation v{NORM_VERSION}")
             # Better normalisation can reveal that two stored rows were always
             # the same job. Merge them oldest-id-wins so the user's status and
             # notes follow the surviving row.

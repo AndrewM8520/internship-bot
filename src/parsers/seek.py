@@ -35,7 +35,7 @@ from src.parsers import mime
 from src.parsers.base import (
     ParsedListing,
     is_job_alert,
-    parse_closing_date,
+    parse_posted_date,
     parse_salary,
     to_job,
 )
@@ -83,7 +83,8 @@ def _salary(lines: list[str]) -> tuple[float | None, float | None]:
     return None, None
 
 
-def _fields(lines: list[str], title: str) -> tuple[str, str, date | None]:
+def _fields(lines: list[str], title: str,
+            today: date | None = None) -> tuple[str, str, date | None]:
     """(company, location, posted) from the lines under a title.
 
     Order in both Seek block shapes is company, then optionally
@@ -100,7 +101,7 @@ def _fields(lines: list[str], title: str) -> tuple[str, str, date | None]:
 
         found = _POSTED.search(line)
         if found:
-            posted = parse_closing_date(found.group("value"), date.today())
+            posted = parse_posted_date(found.group("value"), today or date.today())
             continue
         if _SALARY_LINE.search(line):
             continue
@@ -129,7 +130,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
 
     for href, title, block in mime.anchor_blocks(body, _keep):
         lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
-        company, location, posted = _fields(lines, title)
+        company, location, posted = _fields(lines, title, today)
         if not company:
             # Every genuine Seek listing names its employer on the line under
             # the title. No company means this anchor was chrome the pattern

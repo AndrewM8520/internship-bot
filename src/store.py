@@ -632,6 +632,37 @@ class Store:
             self.conn.commit()
         return changed
 
+    def reclean_titles(self) -> int:
+        """Cut a stored title back to its first line. Returns rows changed.
+
+        LinkedIn's "X is hiring" mail wraps a whole card in one link, and the
+        parser used to take all of it: "2026 Robotics Engineer Intern\n\n
+        Anduril Industries · Sydney, NSW". 27 rows on 2026-09-19, none of
+        which could match the same job from another source. The parser is
+        fixed; this brings rows already stored up to it, exactly as
+        reclean_urls does for urls. Idempotent.
+        """
+        from src.normalise import normalise_title
+
+        changed = 0
+        rows = self.conn.execute(
+            "SELECT id, title FROM jobs WHERE title LIKE '%' || char(10) || '%'"
+        ).fetchall()
+        for row in rows:
+            first = next(
+                (ln.strip() for ln in row["title"].split("\n") if ln.strip()), ""
+            )
+            if not first or first == row["title"]:
+                continue
+            self.conn.execute(
+                "UPDATE jobs SET title = ?, title_norm = ? WHERE id = ?",
+                (first, normalise_title(first), row["id"]),
+            )
+            changed += 1
+        if changed:
+            self.conn.commit()
+        return changed
+
     def backfill_relevance(self, classifier) -> int:
         """Classify rows that predate the relevance classifier. Idempotent."""
         from src.relevance import classify_job

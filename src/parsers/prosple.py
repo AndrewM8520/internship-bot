@@ -86,6 +86,10 @@ def _job_key(href: str) -> str:
     return found.group(0).lower() if found else ""
 
 
+#: The badge on a sponsored card. Never listing data.
+_PROMOTED = re.compile(r"^\W*promoted\W*$", re.IGNORECASE)
+
+
 def _fields(lines: list[str]) -> tuple[str, str, tuple[float | None, float | None], str, str]:
     """(title, location, salary, period, closing text) from a detail block.
 
@@ -135,12 +139,23 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
         if not key:
             continue
         lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
-        entry = found.setdefault(key, {"href": href, "company": "", "lines": []})
+        lines = [ln for ln in lines if not _PROMOTED.match(ln)]
+        entry = found.setdefault(
+            key, {"href": href, "company": "", "title": "", "lines": []}
+        )
         if key not in order:
             order.append(key)
-        # A block that is exactly its own anchor text is the employer link.
-        if anchor_text and lines == [anchor_text] and not entry["company"]:
-            entry["company"] = anchor_text
+        # A block that is exactly its own anchor text is the employer link --
+        # and, on a PROMOTED card, the second such block is the title. Those
+        # cards link the title on its own and put the details under a fourth
+        # link whose block opens "( Promoted)", which was being read as the
+        # title: Woodside's 2027 Engineering Internship Program was stored,
+        # and shown, as a job called "( Promoted)".
+        if anchor_text and lines == [anchor_text]:
+            if not entry["company"]:
+                entry["company"] = anchor_text
+            elif not entry["title"] and anchor_text != entry["company"]:
+                entry["title"] = anchor_text
         if len(lines) > len(entry["lines"]):
             entry["lines"] = lines
             entry["href"] = href
@@ -148,7 +163,10 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     jobs: list[Job] = []
     for key in order:
         entry = found[key]
-        title, location, (salary_min, salary_max), period, closing = _fields(entry["lines"])
+        lines = entry["lines"]
+        if entry["title"] and (not lines or lines[0] != entry["title"]):
+            lines = [entry["title"]] + lines
+        title, location, (salary_min, salary_max), period, closing = _fields(lines)
         if not title:
             continue
 

@@ -118,3 +118,58 @@ class TestNotAnAlert:
                          b"Subject: You have a new connection")
         )
         assert linkedin.parse(other, TODAY) == []
+
+
+class TestTheWholeCardInOneLink:
+    """"X is hiring" recommendation mail wraps the whole card in one link, so
+    the anchor text is "Title\\n\\nCompany · Location\\n\\nEasy Apply". Taken
+    whole, that was the title: 27 stored rows on 2026-09-19, none of which
+    could merge with the same job from another source, and one filed under
+    the employer "Graduate Engineer". hiring-card-1.eml is that real mail."""
+
+    @pytest.fixture
+    def cards(self):
+        return _parse(FIXTURES / "hiring-card-1.eml")
+
+    def test_the_title_is_the_first_line_only(self, cards):
+        assert [j.title for j in cards] == [
+            "2026 Robotics Engineer Intern",
+            "Graduate Applications Engineer",
+            "Graduate Engineer (Airports)",
+        ]
+
+    def test_company_and_location_come_from_the_card(self, cards):
+        assert (cards[0].company, cards[0].location) == \
+            ("Anduril Industries", "Sydney, NSW")
+
+    def test_no_title_anywhere_carries_a_line_break_or_a_separator(self):
+        for path in ALERTS:
+            for job in _parse(path):
+                assert "\n" not in job.title and "·" not in job.title, path.name
+
+
+class TestTheFooterIsNotAListing:
+    """alert-footer-1.eml: the `new` badge pattern was anchored only at the
+    start, so it also dropped the company line "New Economy Minerals Jobs ·
+    Greater Perth Area". The scan ran on into the footer and stored a job at
+    the employer "Manage job alerts", located in "Unsubscribe · Help"."""
+
+    def test_a_company_whose_name_starts_with_new_is_kept(self):
+        last = _parse(FIXTURES / "alert-footer-1.eml")[-1]
+        assert last.title == "Chemical/Process Engineering Intern"
+        assert (last.company, last.location) == \
+            ("New Economy Minerals Jobs", "Greater Perth Area")
+
+    def test_no_listing_is_made_of_email_furniture(self):
+        for path in ALERTS:
+            for job in _parse(path):
+                text = f"{job.company} {job.location}".lower()
+                assert "manage job alerts" not in text, path.name
+                assert "unsubscribe" not in text, path.name
+
+    def test_the_badge_pattern_needs_the_whole_line(self):
+        assert linkedin._BADGE.match("New")
+        assert linkedin._BADGE.match("Easy Apply")
+        assert linkedin._BADGE.match("3 school alumni work here")
+        assert not linkedin._BADGE.match("New Economy Minerals Jobs · Greater Perth Area")
+        assert not linkedin._BADGE.match("Newcrest Mining · Orange, NSW")

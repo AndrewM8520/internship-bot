@@ -162,3 +162,39 @@ class TestToJob:
     def test_closing_date_survives(self):
         job = to_job(self._listing(closing_date=date(2026, 9, 1)), "gradconnection", TODAY)
         assert job.closing_date == date(2026, 9, 1)
+
+
+class TestDatesFallThrough:
+    def test_an_impossible_numeric_date_does_not_end_the_search(self):
+        """US-order "9/30/2026" is day 9 of month 30. That used to return None
+        on the spot, and the spelled-out date beside it was never tried."""
+        from src.parsers.base import parse_closing_date
+
+        text = "Apply by 9/30/2026 - applications close 30 September 2026"
+        assert parse_closing_date(text, date(2026, 9, 19)) == date(2026, 9, 30)
+
+    def test_a_valid_numeric_date_is_still_taken_first(self):
+        from src.parsers.base import parse_closing_date
+
+        assert parse_closing_date("closes 05/10/2026", date(2026, 9, 19)) == \
+            date(2026, 10, 5)
+
+
+class TestPostedDates:
+    def test_a_posted_date_is_never_in_the_future(self):
+        """parse_closing_date rolls a year-less date FORWARD -- right for a
+        deadline, and it made "Posted on 3 Aug", read in September, a listing
+        posted eleven months from now."""
+        from src.parsers.base import parse_closing_date, parse_posted_date
+
+        today = date(2026, 9, 19)
+        assert parse_closing_date("3 Aug", today) == date(2027, 8, 3)
+        assert parse_posted_date("3 Aug", today) == date(2026, 8, 3)
+
+    def test_a_recent_or_explicit_date_is_untouched(self):
+        from src.parsers.base import parse_posted_date
+
+        today = date(2026, 9, 19)
+        assert parse_posted_date("17 Sep", today) == date(2026, 9, 17)
+        assert parse_posted_date("3 Aug 2025", today) == date(2025, 8, 3)
+        assert parse_posted_date("", today) is None

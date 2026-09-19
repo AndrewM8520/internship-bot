@@ -161,3 +161,29 @@ class TestNotAnAlert:
         assert sender(FIXTURES / "00000003.eml") == sender(
             FIXTURES / "not-alerts" / "00000007.eml"
         )
+
+
+class TestPromotedCards:
+    """A sponsored card links its title on its own and puts the details under
+    a fourth link whose block opens "( Promoted)" -- which was read as the
+    title. Woodside's 2027 Engineering Internship Program was stored, and
+    shown, as a job called "( Promoted)". promoted-card-1.eml is that mail."""
+
+    @pytest.fixture
+    def cards(self):
+        return _parse(FIXTURES / "promoted-card-1.eml")
+
+    def test_the_title_is_the_program_not_the_badge(self, cards):
+        first = cards[0]
+        assert first.title == "2027 Engineering Internship Program (Victoria)"
+        assert first.company == "Woodside Energy"
+
+    def test_the_details_under_the_badge_are_still_read(self, cards):
+        first = cards[0]
+        assert first.closing_date == date(2026, 8, 31)
+        assert first.salary_min == 75000.0
+
+    def test_no_title_is_a_badge_or_the_employer(self, cards):
+        for job in cards:
+            assert "promoted" not in job.title.lower()
+            assert job.title != job.company

@@ -31,6 +31,7 @@ import html as html_module
 import json
 import re
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 from datetime import date, datetime
 from typing import Any
 from urllib.parse import urlparse
@@ -42,6 +43,8 @@ from src.normalise import (
     normalise_location,
     normalise_title,
 )
+
+_SYDNEY = ZoneInfo("Australia/Sydney")
 from src.parsers.links import clean as clean_url
 
 # -- ATS identification -------------------------------------------------------
@@ -354,9 +357,16 @@ def _parse_date(value: Any) -> date | None:
     raw = value.strip()
     for candidate in (raw, raw.replace("Z", "+00:00")):
         try:
-            return datetime.fromisoformat(candidate).date()
+            parsed = datetime.fromisoformat(candidate)
         except ValueError:
-            pass
+            continue
+        # Every date in this system is Sydney-local. An ATS deadline arrives
+        # in UTC or the employer's own offset, and truncating it THERE puts
+        # "2026-09-30T14:00:00Z" on the 30th when in Sydney it is already the
+        # 1st -- a day out on exactly the field the urgent alert runs on.
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(_SYDNEY)
+        return parsed.date()
     for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d %b %Y", "%d %B %Y"):
         try:
             return datetime.strptime(raw, fmt).date()

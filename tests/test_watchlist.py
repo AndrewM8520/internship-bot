@@ -1152,3 +1152,14 @@ class TestWorkdayCountryFacet:
         kept = checker._australia_only([here, there], stats, {"watchlist:abb:1"})
         assert kept == [here]
         assert stats.dropped_offshore == 1
+
+
+def test_an_ats_deadline_is_read_in_sydney_not_in_the_senders_offset():
+    """Every date in this system is Sydney-local. 14:00Z on the 30th is
+    already the 1st here -- a day out on the field the urgent alert runs on."""
+    from src.parsers.jobposting import _parse_date
+
+    assert _parse_date("2026-09-30T14:00:00Z") == date(2026, 10, 1)
+    assert _parse_date("2026-09-30T01:00:00Z") == date(2026, 9, 30)
+    assert _parse_date("2026-09-30T23:59:00+10:00") == date(2026, 9, 30)
+    assert _parse_date("2026-09-30") == date(2026, 9, 30)      # naive: as written

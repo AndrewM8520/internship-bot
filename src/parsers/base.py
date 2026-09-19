@@ -169,6 +169,20 @@ def _infer_year(month: int, day: int, today: date) -> date | None:
     return _safe_date(today.year, month, day)
 
 
+def parse_posted_date(text: str, today: date | None = None) -> date | None:
+    """A POSTED date: the most recent occurrence, never a future one.
+
+    parse_closing_date rolls a year-less date FORWARD, which is right for a
+    deadline and wrong for this: "Posted on 3 Aug", read in September, became
+    3 August NEXT year -- a listing posted eleven months from now.
+    """
+    today = today or date.today()
+    found = parse_closing_date(text, today)
+    if found is None or found <= today:
+        return found
+    return _safe_date(found.year - 1, found.month, found.day) or found
+
+
 def parse_closing_date(text: str, today: date | None = None) -> date | None:
     """Pull a closing date out of alert-email prose. None when absent.
 
@@ -189,16 +203,24 @@ def parse_closing_date(text: str, today: date | None = None) -> date | None:
         if match:
             return today + timedelta(days=int(match.group(1)) * unit)
 
+    # Each strategy FALLS THROUGH when its match is not a real date. These
+    # used to `return _safe_date(...)`, so a US-order "9/30/2026" -- day 9,
+    # month 30 -- returned None on the spot and the spelled-out "30 September"
+    # later in the same text was never tried.
     match = _ISO.search(text)
     if match:
-        return _safe_date(*(int(g) for g in match.groups()))
+        found = _safe_date(*(int(g) for g in match.groups()))
+        if found:
+            return found
 
     match = _NUMERIC.search(text)
     if match:
         day, month, year = (int(g) for g in match.groups())
         if year < 100:
             year += 2000
-        return _safe_date(year, month, day)
+        found = _safe_date(year, month, day)
+        if found:
+            return found
 
     for pattern, order in ((_DMY, "dmy"), (_MDY, "mdy")):
         for match in pattern.finditer(text):

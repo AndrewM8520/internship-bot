@@ -40,9 +40,21 @@ _JOB_URL = re.compile(r"linkedin\.com/(?:comm/)?jobs/view/(\d+)", re.IGNORECASE)
 #: "Company · Sydney, New South Wales, Australia". LinkedIn uses U+00B7.
 _COMPANY_LOCATION = re.compile(r"^(?P<company>.+?)\s*[··|]\s*(?P<location>.+)$")
 #: Social proof and badges, not listing data.
+#:
+#: The one-word badges must be the WHOLE line. Anchored only at the start,
+#: `new` also dropped "New Economy Minerals Jobs · Greater Perth Area" -- the
+#: company line -- so the scan ran on into the email footer and stored a job
+#: at the employer "Manage job alerts", located in "Unsubscribe · Help".
 _BADGE = re.compile(
-    r"^(?:\d+\s+(?:school\s+alumni|connections?|applicants?)|actively\s+recruiting|"
-    r"promoted|easy\s+apply|be\s+an\s+early\s+applicant|viewed|new)\b",
+    r"^(?:\d+\s+(?:school\s+alumni|connections?|applicants?)\b.*"
+    r"|actively\s+recruiting\b.*|be\s+an\s+early\s+applicant\b.*"
+    r"|(?:promoted|easy\s+apply|viewed|new)\s*)$",
+    re.IGNORECASE,
+)
+#: Where a card ends and the email's own furniture begins. Nothing after one
+#: of these is about the listing, whatever shape it has.
+_FOOTER = re.compile(
+    r"^(?:see all jobs|manage job alerts|unsubscribe|this email was intended for)\b",
     re.IGNORECASE,
 )
 
@@ -91,9 +103,26 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
         found = best[job_id]
         href, anchor_text, lines = found["href"], found["text"], found["lines"]
 
-        title = anchor_text or (lines[0] if lines else "")
+        for index, line in enumerate(lines):
+            if _FOOTER.match(line):
+                lines = lines[:index]
+                break
+
+        # "X is hiring" recommendation mail wraps the WHOLE card in one link,
+        # so the anchor text is "Title\n\nCompany · Location\n\nEasy Apply".
+        # Taken whole, that was the title: 27 stored rows, none of which could
+        # merge with the same job from another source, and one filed under
+        # the employer "Graduate Engineer".
+        anchor_lines = [
+            ln.strip() for ln in (anchor_text or "").split("\n")
+            if ln.strip() and not _BADGE.match(ln.strip())
+        ]
+        title = anchor_lines[0] if anchor_lines else (lines[0] if lines else "")
         if not title:
             continue
+        # The card's own lines first: when the anchor carried them, they are
+        # the ones that belong to this title.
+        lines = anchor_lines[1:] + [ln for ln in lines if ln not in anchor_lines]
 
         company, location = "", ""
         for line in lines:

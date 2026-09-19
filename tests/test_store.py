@@ -223,3 +223,18 @@ def test_the_store_is_in_wal_mode(store):
     catch-up boot; in rollback-journal mode that is "database is locked"."""
     mode = store.conn.execute("PRAGMA journal_mode").fetchone()[0]
     assert mode.lower() == "wal"
+
+
+def test_reclean_titles_cuts_a_stored_title_to_its_first_line(store):
+    glued = _job(title="2026 Robotics Engineer Intern\n\nAnduril Industries · Sydney, NSW",
+                 title_norm="junk", source_ids="linkedin:1")
+    fine = _job(title="Engineering Cadet", source_ids="linkedin:2")
+    store.insert(glued)
+    store.insert(fine)
+
+    assert store.reclean_titles() == 1
+    after = store.get(glued.id)
+    assert after.title == "2026 Robotics Engineer Intern"
+    assert after.title_norm == "2026 robotics engineer intern" or "robotics" in after.title_norm
+    assert store.get(fine.id).title == "Engineering Cadet"
+    assert store.reclean_titles() == 0                      # idempotent

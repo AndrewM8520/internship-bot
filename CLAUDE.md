@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1011 tests, ~30s
+./venv/bin/python -m pytest -q                     # 1050 tests, ~30s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -57,7 +57,8 @@ and work against the copy before touching the real store.
 1. **Fetch** — `src/ingest/{adzuna,gmail,watchlist}.py`, each returning
    `list[Job]` plus a stats dataclass. Every fetcher caches raw responses
    before parsing.
-2. **Migrate/backfill** — `store.reclean_urls`, `backfill_*`, `migrate_norms`.
+2. **Migrate/backfill** — `store.reclean_urls`, `reclean_titles`, `backfill_*`,
+   `migrate_norms`.
    Runs first so matching compares like with like.
 3. **Reclassify, if the rules changed** — `src/reclassify.py` fingerprints
    each classifier's `RULES_VERSION` plus the config they read; on a change

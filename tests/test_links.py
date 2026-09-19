@@ -186,3 +186,23 @@ class TestNativeId:
             source="seek", company_norm="cochlear", title_norm="intern",
         )
         assert got == content_id("seek", "cochlear", "intern")
+
+
+class TestSiteScopedTrackingParams:
+    """Adzuna's /land/ad/ redirect carries `se` and `v`, which change on every
+    fetch: 226 stored urls had them on 2026-09-19 and they showed in the
+    digest. Scoped to the host, because `v` is an id elsewhere."""
+
+    def test_adzuna_se_and_v_are_stripped(self):
+        from src.parsers.links import clean
+
+        assert clean(
+            "https://www.adzuna.com.au/land/ad/5889056950"
+            "?se=asTNts2z8RGSI57gYuD12g&v=131A1CD4AFCF"
+        ) == "https://www.adzuna.com.au/land/ad/5889056950"
+
+    def test_v_survives_everywhere_else(self):
+        from src.parsers.links import clean
+
+        assert clean("https://www.youtube.com/watch?v=abc123") == \
+            "https://www.youtube.com/watch?v=abc123"
