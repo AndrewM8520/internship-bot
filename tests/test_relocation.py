@@ -127,8 +127,13 @@ class TestNeedsRelocation:
         ("nsw_regional", False),
         ("other_state", True),
         ("national", True),
-        ("unknown", True),
-        ("", True),
+        # Changed 2026-09-19. "Could not parse the location" is not "outside
+        # Sydney": 19 surfaced rows paid the silence penalty under a reason
+        # that asserted something nobody knew. The silence decision itself
+        # (README, 2026-08-13) is about roles KNOWN to be out of range.
+        ("unknown", False),
+        ("", False),
+        ("offshore", True),
     ])
     def test_only_out_of_range_roles_have_to_answer(self, bucket, needed):
         assert needs_relocation(bucket) is needed

@@ -554,6 +554,8 @@ class Store:
         strands the user's data against a row that no longer matches.
         """
         from src.normalise import (
+            OFFSHORE,
+            location_override,
             normalise_company,
             normalise_location,
             normalise_title,
@@ -578,6 +580,15 @@ class Store:
                 city, state, bucket = (
                     job.location_city, job.location_state, job.location_bucket
                 )
+            # Then let the listing overrule the field, exactly as a fresh
+            # parse does (normalise.resolve_location). After the guard above,
+            # so the comparison is against the state the row really has.
+            override = location_override(job.title, job.company, job.description)
+            if override is not None and (
+                (override[2] == OFFSHORE and bucket == "unknown")
+                or (override[2] != OFFSHORE and override[1] and override[1] != state)
+            ):
+                city, state, bucket = override
             self.conn.execute(
                 "UPDATE jobs SET company_norm = ?, title_norm = ?, "
                 "location_city = ?, location_state = ?, location_bucket = ?, "

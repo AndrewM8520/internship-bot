@@ -15,7 +15,7 @@ import re
 
 #: 2 (2026-08-14): a location naming three or more states is `national`
 #: rather than whichever state happened to be listed first.
-NORM_VERSION = 2
+NORM_VERSION = 3
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
 _WS = re.compile(r"\s+")
@@ -247,6 +247,105 @@ def normalise_location(location: str | None) -> tuple[str, str, str]:
             return "", "", "national"
 
     return "", "", "unknown"
+
+
+#: Not in Australia at all. Stored and filed like everything else that fails
+#: a gate (src/surfacing.py) -- never deleted.
+OFFSHORE = "offshore"
+
+_ISO3_PREFIX = re.compile(r"^\s*([A-Z]{3})\s+-\s")
+
+#: Workday writes locations as "USA - Everett, WA" / "GBR - Bristol, UK", and
+#: WA parses as Western Australia -- which put a Boeing internship in
+#: Washington State into the digest. Only countries these sources actually
+#: post from need to be here.
+_OTHER_COUNTRIES = re.compile(
+    r"\b(usa|u\.s\.a|united states|america|canada|united kingdom|england|"
+    r"scotland|ireland|germany|france|spain|italy|netherlands|poland|sweden|"
+    r"norway|finland|denmark|switzerland|austria|czech|india|china|japan|"
+    r"korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|"
+    r"new zealand|south africa|brazil|mexico|chile|uae|saudi|qatar|turkey)\b",
+    re.IGNORECASE,
+)
+_NAMES_AUSTRALIA = re.compile(r"\baustralia(?:n|sia)?\b|\banz\b|\bapac\b", re.IGNORECASE)
+
+#: "Primary Location VIC - Epping", at the very start of the ad. Anchored on
+#: purpose: a bare WA / SA / NT anywhere in prose is noise ("Perth Airport ...
+#: NT"), and a looser form of this rule was wrong on 9 of the 11 rows it hit.
+_STATED_STATE = re.compile(
+    r"^\W*primary location\W+(NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b\W*([A-Za-z][A-Za-z .'-]{1,40})?",
+    re.IGNORECASE,
+)
+
+
+def names_another_country(text: str) -> bool:
+    """For a LOCATION string from an ATS. Not for Adzuna's, whose suburb names
+    include "Denmark" (WA) and "Canada Bay" (NSW)."""
+    text = text or ""
+    match = _ISO3_PREFIX.match(text)
+    if match and match.group(1).upper() != "AUS":
+        return True
+    return bool(_OTHER_COUNTRIES.search(text))
+
+
+def location_override(title: str, company: str, description: str
+                      ) -> tuple[str, str, str] | None:
+    """(city, state, bucket) when the listing itself contradicts its location.
+
+    A source's location field is sometimes simply wrong, and the listing says
+    so. Both cases are live, 2026-09-19:
+
+      * Adzuna resolved "Epping" to Epping NSW for a job whose text opens
+        "Primary Location VIC - Epping". It scored 60.3 as `sydney_metro`,
+        third in the store, and because dedupe requires compatible buckets
+        it could never merge with its correctly-located twin.
+      * Prosple's "GHD New Zealand" states no location at all, so it was
+        `unknown` and headed the digest's closing section.
+
+    The company test asks for another country AND no mention of Australia:
+    "Babcock Australia & New Zealand", "Penske Australia & New Zealand" and
+    "Chartered Accountants ANZ" are Australian employers. The country list is
+    never run over a location string here, only over who is hiring and what
+    the role is called.
+    """
+    for text in (company or "", title or ""):
+        if _OTHER_COUNTRIES.search(text) and not _NAMES_AUSTRALIA.search(text):
+            return "", "", OFFSHORE
+
+    stated = _STATED_STATE.match((description or "")[:200])
+    if stated:
+        state = stated.group(1).upper()
+        suburb = (stated.group(2) or "").strip()
+        # Through normalise_location, so a stated NSW suburb still resolves to
+        # sydney_metro or nsw_regional by the one vocabulary that knows them.
+        city, found_state, bucket = normalise_location(f"{suburb}, {state}")
+        if found_state and found_state != state.lower():
+            # The suburb name is ambiguous and won the scan; the STATE was
+            # stated outright, so it is what stands.
+            city, found_state, bucket = normalise_location(state)
+        if bucket != "unknown":
+            return city, found_state, bucket
+    return None
+
+
+def resolve_location(location: str | None, *, title: str = "", company: str = "",
+                     description: str = "") -> tuple[str, str, str]:
+    """normalise_location, then let the listing overrule a wrong answer."""
+    base = normalise_location(location)
+    override = location_override(title, company, description)
+    if override is None:
+        return base
+    if override[2] == OFFSHORE:
+        # Only when the source gave no usable location of its own. A legal
+        # entity name is not a workplace: "TeamViewer Germany GmbH" hires in
+        # Adelaide and "Barminco USA" recruits from Perth, and both arrive
+        # with an Australian location that should be believed.
+        return override if base[2] == "unknown" else base
+    # A stated state only overrules a DIFFERENT state; agreeing with the
+    # source's own, more specific answer must not blur it.
+    if override[1] and override[1] != base[1]:
+        return override
+    return base
 
 
 def locations_compatible(a_bucket: str, b_bucket: str) -> bool:

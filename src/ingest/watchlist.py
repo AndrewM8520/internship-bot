@@ -587,31 +587,9 @@ def _listings_hash(jobs: list[Job]) -> str:
     return _API_HASH + sha256(body).hexdigest()
 
 
-#: Workday writes locations as "USA - Everett, WA" / "GBR - Bristol, UK".
-_ISO3_PREFIX = re.compile(r"^\s*([A-Z]{3})\s*-")
-
-#: Not a geocoder -- a guard against ONE specific collision. Australian state
-#: abbreviations are not unique: "USA - Everett, WA" parses as Western
-#: Australia and put a Boeing role in Washington State through the filter and
-#: into the digest. Anything naming another country is offshore whatever its
-#: state letters say. Only countries these employers actually post from need
-#: to be here; the bucket test catches the rest.
-_OTHER_COUNTRIES = re.compile(
-    r"\b(usa|u\.s\.a|united states|america|canada|united kingdom|england|"
-    r"scotland|ireland|germany|france|spain|italy|netherlands|poland|sweden|"
-    r"norway|finland|denmark|switzerland|austria|czech|india|china|japan|"
-    r"korea|singapore|malaysia|indonesia|thailand|vietnam|philippines|"
-    r"new zealand|south africa|brazil|mexico|chile|uae|saudi|qatar|turkey)\b",
-    re.IGNORECASE,
-)
-
-
-def _names_another_country(location: str) -> bool:
-    text = location or ""
-    match = _ISO3_PREFIX.match(text)
-    if match and match.group(1).upper() != "AUS":
-        return True
-    return bool(_OTHER_COUNTRIES.search(text))
+# Moved to src/normalise.py so every source can use it; the name is kept
+# here because tests and callers import it from this module.
+from src.normalise import names_another_country as _names_another_country  # noqa: E402
 
 
 def _safe(value: str) -> str:

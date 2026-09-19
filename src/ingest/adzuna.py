@@ -35,6 +35,7 @@ from src.normalise import (
     NORM_VERSION,
     normalise_company,
     normalise_location,
+    resolve_location,
     normalise_title,
 )
 
@@ -144,7 +145,13 @@ def parse_job(raw: dict[str, Any], today: date) -> Job | None:
     )
     location_display = _clean_text(location_obj.get("display_name")) or location_for_parsing
 
-    city, state, bucket = normalise_location(location_for_parsing)
+    description = _clean_text(raw.get("description"))
+    # Adzuna resolves a bare suburb to whichever state it guesses, and guesses
+    # wrong: "Epping" for a job whose text opens "Primary Location VIC - Epping"
+    # came back as Epping NSW. The listing gets the last word.
+    city, state, bucket = resolve_location(
+        location_for_parsing, title=title, company=company, description=description
+    )
 
     return Job(
         source_ids=f"{SOURCE}:{native_id}",
@@ -158,7 +165,7 @@ def parse_job(raw: dict[str, Any], today: date) -> Job | None:
         url=clean_url(raw.get("redirect_url") or ""),
         source=SOURCE,
         all_sources=SOURCE,
-        description=_clean_text(raw.get("description")),
+        description=description,
         company_norm=normalise_company(company),
         title_norm=normalise_title(title),
         location_city=city,

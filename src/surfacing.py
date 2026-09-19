@@ -24,6 +24,7 @@ from __future__ import annotations
 from datetime import date
 
 from src.models import SURFACED_VERDICTS, Job
+from src.normalise import OFFSHORE
 from src.relevance import SURFACED_RELEVANCE
 from src.rolelevel import SURFACED_LEVELS
 
@@ -52,6 +53,10 @@ def is_surfaced(job: Job) -> bool:
         job.eligibility_verdict in SURFACED_VERDICTS
         and job.role_level in SURFACED_LEVELS
         and job.relevance in SURFACED_RELEVANCE
+        # Not a fourth classifier, a fact about the row: it is not in
+        # Australia. The watchlist declines these at the door; the other
+        # sources cannot, so they are stored and filed here instead.
+        and job.location_bucket != OFFSHORE
     )
 
 

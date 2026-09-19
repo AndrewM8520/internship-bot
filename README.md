@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 998 tests
+./venv/bin/python -m pytest -q                     # 1011 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -306,6 +306,46 @@ it is the phrase an ad uses to say both things, so it now needs the positive
 word ("available", "offered", "we offer…") the accommodation and flights
 signals always required. That trades misses, which are cheap, for false
 `provided`, which is not. Silence handling is untouched.
+
+### When the listing contradicts its own location (2026-09-19)
+
+Two cases, both live, both now handled by `normalise.resolve_location`:
+
+- **Adzuna guesses the state of a bare suburb, and guesses wrong.** "Epping"
+  came back as Epping NSW for a job whose text opens *"Primary Location VIC -
+  Epping"*. It scored **60.3 as `sydney_metro` — third in the whole store** —
+  and because dedupe requires compatible buckets it could never merge with
+  its two correctly-located copies. A state stated at the very start of the ad
+  now overrules a *different* state from the source. Anchored on purpose: a
+  bare WA / SA / NT anywhere in prose was wrong on 9 of the 11 rows a looser
+  rule hit. After the migration the three Service Stream copies are one row.
+- **An employer named for another country, with no location given.** "GHD New
+  Zealand" via Prosple headed the digest's closing section. It is now
+  `location_bucket = offshore`: stored, filed, not surfaced. Only when the
+  source's own location is `unknown` — *TeamViewer Germany GmbH* hires in
+  Adelaide and *Barminco USA* recruits from Perth, and both arrive with an
+  Australian location that should be believed — and never when the name also
+  says Australia: *Babcock Australia & New Zealand* is an Australian employer.
+
+Not handled: Adzuna also files Florida jobs under "Palm Beach, Pittwater
+Area" (8 rows, 2 surfaced). Nothing in their text reliably says "United
+States", so there is no rule that would not be a guess. They state no
+deadline, so aging retires them.
+
+**An unparseable location is not "outside Sydney".** `needs_relocation` said
+it was, so 19 surfaced rows — 18 of them Prosple listings that state no
+location — paid the 9-point silence penalty under a `score_reason` reading
+"outside Sydney, no relocation support stated". That asserted something nobody
+knew. The factor is now inapplicable for `unknown`, with the reason "location
+not stated; relocation not assessed". The decision to penalise silence about
+relocation is untouched: that is about a role *known* to be out of range.
+
+**The ranking did not need new signals after all.** The plan had a
+title-pair keyword bonus pencilled in to break up the 233-row tie at 17.8.
+Filing the apprenticeships and aging the undated rows did it: the largest
+tie among surfaced rows is now **36**, and the live top of the ranking reads
+AECOM, SMEC, Aurecon, Anduril, Arup, Sydney Water, Siemens, KBR. Nothing was
+added to `keywords`. Retune it against that list, not against a number.
 
 ## The digest
 

@@ -318,3 +318,14 @@ def test_rescore_store_refreshes_a_frozen_deadline(tmp_path):
         assert rescore_store(store, Scorer(config, today=later)) == 0
     finally:
         store.close()
+
+
+def test_an_unparseable_location_is_not_penalised_as_outside_sydney(scorer):
+    """The reason used to read "outside Sydney, no relocation support stated"
+    for a listing whose location nobody could read."""
+    result = scorer.score(mk(location_bucket="unknown"))
+    relocation = next(f for f in result.factors if f.name == "relocation")
+    assert relocation.applicable is False
+    assert "outside Sydney" not in result.reason
+    known = scorer.score(mk(location_bucket="other_state"))
+    assert "outside Sydney" in known.reason          # the decision still stands

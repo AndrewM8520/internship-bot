@@ -400,6 +400,9 @@ scoring:
     national: 0.50
     unknown: 0.40
     other_state: 0.35          # relocation is acceptable, so never zero
+    # Not in Australia (normalise.location_override). Never surfaced, so this
+    # only orders the filed rows in the sheet.
+    offshore: 0.00
 
   # DECIDED 2026-08-13. PLAN.md s12's "interstate relocation: yes" was about
   # willingness; this is about affordability. 551 of 731 stored rows are

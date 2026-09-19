@@ -227,9 +227,12 @@ class Scorer:
         score_reason names the penalty -- so the ranking can be argued with
         rather than merely trusted.
         """
-        from src.relocation import PROVIDED, REFUSED, needs_relocation
+        from src.relocation import PROVIDED, REFUSED, UNASSESSABLE, needs_relocation
 
         weight = self.weights.get("relocation", 0.15)
+        if (job.location_bucket or "") in UNASSESSABLE:
+            return Factor("relocation", 0.0, weight, False,
+                          "location not stated; relocation not assessed")
         if not needs_relocation(job.location_bucket):
             return Factor("relocation", 0.0, weight, False,
                           "commutable; relocation not required")

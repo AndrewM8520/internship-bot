@@ -26,6 +26,7 @@ from src.normalise import (
     NORM_VERSION,
     normalise_company,
     normalise_location,
+    resolve_location,
     normalise_title,
 )
 from src.parsers.links import clean as clean_url
@@ -272,7 +273,12 @@ def to_job(listing: ParsedListing, source: str, today: date) -> Job | None:
     if not identity:
         return None
 
-    city, state, bucket = normalise_location(listing.location)
+    # The listing may overrule its own location field: "GHD New Zealand" via
+    # Prosple states no location at all. See normalise.location_override.
+    city, state, bucket = resolve_location(
+        listing.location, title=title, company=company,
+        description=listing.snippet or "",
+    )
 
     return Job(
         source_ids=f"{source}:{identity}",

@@ -120,9 +120,23 @@ _DEFAULT_NEGATORS = [
 COMMUTABLE = ("sydney_metro", "nsw_regional")
 
 
+#: Buckets where "would he have to move?" cannot be answered at all.
+UNASSESSABLE = ("unknown", "")
+
+
 def needs_relocation(location_bucket: str) -> bool:
-    """Whether relocation support is even a relevant question for this row."""
-    return (location_bucket or "unknown") not in COMMUTABLE
+    """Whether relocation support is even a relevant question for this row.
+
+    Not for an `unknown` location. It used to be: 19 surfaced rows paid the
+    9-point silence penalty under a reason reading "outside Sydney, no
+    relocation support stated" when the truth was that the location could not
+    be parsed -- 18 of them Prosple listings that state none. That is a false
+    statement in score_reason, and a different thing from the decision to
+    penalise silence about relocation (2026-08-13), which is about a role
+    KNOWN to be out of range and still stands.
+    """
+    bucket = location_bucket or ""
+    return bucket not in COMMUTABLE and bucket not in UNASSESSABLE
 
 
 @dataclass

@@ -104,3 +104,89 @@ def test_location_compatibility_is_permissive_on_unknown():
     assert locations_compatible("sydney_metro", "sydney_metro")
     assert not locations_compatible("sydney_metro", "other_state")
     assert not locations_compatible("nsw_regional", "sydney_metro")
+
+
+# -- a listing may overrule its own location field ----------------------------
+
+class TestLocationOverride:
+    """Every string here is from the live store, 2026-09-19."""
+
+    EPPING = ("Primary Location VIC - Epping Job Description Summary Join our "
+              "2027 Ignite Graduate Program! About the Role Service Stream are")
+
+    def test_a_stated_state_overrules_adzunas_guess(self):
+        """Adzuna resolved "Epping" to Epping NSW. It scored 60.3 as
+        sydney_metro, third in the store, and could never merge with its
+        correctly-located twin because dedupe wants compatible buckets."""
+        from src.normalise import resolve_location
+
+        wrong = "Australia, New South Wales, Sydney, Ryde Area, Epping"
+        assert resolve_location(wrong)[2] == "sydney_metro"
+        city, state, bucket = resolve_location(wrong, description=self.EPPING)
+        assert (state, bucket) == ("vic", "other_state")
+
+    def test_agreeing_with_the_source_changes_nothing(self):
+        from src.normalise import resolve_location
+
+        right = "Australia, Victoria, Whittlesea Area, Epping"
+        assert resolve_location(right, description=self.EPPING) == \
+            resolve_location(right)
+
+    def test_the_anchor_is_the_start_of_the_ad_only(self):
+        """A bare WA / SA / NT in prose is noise; a looser form of this rule
+        was wrong on 9 of the 11 rows it hit."""
+        from src.normalise import location_override
+
+        prose = "Join our Sydney team. Some travel to our primary location WA site."
+        assert location_override("Intern", "Acme", prose) is None
+
+    def test_an_employer_named_for_another_country_is_offshore(self):
+        from src.normalise import location_override
+
+        assert location_override(
+            "Summer Internship Program - Delivery Phase Services",
+            "GHD New Zealand", "") == ("", "", "offshore")
+
+    @pytest.mark.parametrize("company", [
+        "Babcock Australia & New Zealand",
+        "Penske Australia & New Zealand",
+        "Fresenius Kabi Australia and New Zealand",
+        "Chartered Accountants ANZ",
+    ])
+    def test_australia_and_new_zealand_is_an_australian_employer(self, company):
+        from src.normalise import location_override
+
+        assert location_override("Trades Assistant", company, "") is None
+
+    def test_the_country_list_never_reads_a_location(self):
+        """Adzuna suburbs include Denmark (WA) and Canada Bay (NSW)."""
+        from src.normalise import resolve_location
+
+        assert resolve_location("Australia, Western Australia, Denmark Area")[2] == \
+            "other_state"
+        assert resolve_location(
+            "Australia, New South Wales, Sydney, Canada Bay Area, North Strathfield"
+        )[2] == "sydney_metro"
+
+    def test_offshore_is_not_surfaced_and_is_not_deleted(self):
+        from src.models import Job
+        from src.surfacing import is_surfaced
+
+        job = Job(title="Summer Internship", eligibility_verdict="unknown",
+                  role_level="student", relevance="relevant",
+                  location_bucket="offshore")
+        assert not is_surfaced(job)
+        job.location_bucket = "unknown"
+        assert is_surfaced(job)
+
+
+def test_a_country_in_the_company_name_does_not_outvote_a_real_location():
+    """A legal entity name is not a workplace (live rows, 2026-09-19)."""
+    from src.normalise import resolve_location
+
+    assert resolve_location("Adelaide, SA", company="TeamViewer Germany GmbH",
+                            title="Intern, Marketing Coordinator")[2] == "other_state"
+    assert resolve_location("Perth, WA", company="Barminco USA",
+                            title="Barminco HD Fitters USA")[2] == "other_state"
+    assert resolve_location("", company="GHD New Zealand",
+                            title="Summer Internship Program")[2] == "offshore"
