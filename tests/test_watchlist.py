@@ -1163,3 +1163,42 @@ def test_an_ats_deadline_is_read_in_sydney_not_in_the_senders_offset():
     assert _parse_date("2026-09-30T01:00:00Z") == date(2026, 9, 30)
     assert _parse_date("2026-09-30T23:59:00+10:00") == date(2026, 9, 30)
     assert _parse_date("2026-09-30") == date(2026, 9, 30)      # naive: as written
+
+
+def test_an_ats_outage_page_is_an_error_not_a_page_change(tmp_path, monkeypatch):
+    """REAL response, 2026-09-19: every Workday tenant answered its search API
+    with HTTP 200 and an HTML page, "Workday is currently unavailable". The
+    checker hashed it, stored it as the employer's content and reported ABB
+    and Thales as changed."""
+    from src.ingest import watchlist as wl
+
+    monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+    outage = (FIXTURES / "workday-outage.html").read_text(encoding="utf-8")
+    assert "Workday is currently unavailable" in outage
+    session = FakeSession({
+        "robots.txt": ROBOTS_ALLOW_ALL,
+        "myworkdayjobs.com": FakeResponse(200, outage),
+    })
+    config = Config({
+        "watchlist_check": {"delay_seconds": 0, "search_terms": ["intern"]},
+        "watchlist": {"tier1": [{
+            "name": "smec", "mode": "api",
+            "careers_url": "https://smec.wd3.myworkdayjobs.com/SMEC_Careers",
+        }]},
+    })
+    store = Store(tmp_path / "jobs.db")
+    try:
+        store.set_watchlist_state("smec", url="x", content_hash="api:good",
+                                  checked=date(2026, 9, 17), changed=False,
+                                  listing_count=12)
+        jobs, stats = wl.fetch(config, store, session=session)
+        employer = stats.per_employer["smec"]
+        assert jobs == []
+        assert "not JSON" in employer.error
+        assert employer.changed is False
+        state = store.get_watchlist_state("smec")
+        assert state["content_hash"] == "api:good"      # the good hash survives
+        assert state["listing_count"] == 12
+        assert state["consecutive_errors"] == 1
+    finally:
+        store.close()

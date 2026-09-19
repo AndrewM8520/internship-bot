@@ -669,19 +669,32 @@ watchlist:
     - name: boeing
       careers_url: https://boeing.wd1.myworkdayjobs.com/en-US/EXTERNAL_CAREERS
       mode: api                  # workday, 730 roles worldwide
-    # Also SmartRecruiters, so also hash-only -- see the note on bosch below.
+    # SKIPPED 2026-09-19. This URL is BAE Systems INC., the US company: the
+    # page lists TS/SCI roles in Virginia and says "Australia" zero times, so
+    # for five weeks the hash tracked the wrong employer. Probed that day for
+    # an Australian board: careers.smartrecruiters.com/BAESystemsAustralia
+    # does not exist (redirects to SmartRecruiters' generic search), and
+    # baesystems.com/en-aus/careers/job-search answers 403 from an Incapsula
+    # bot wall. PLAN.md s3: not fought. It stays on the watchlist for scoring
+    # and relevance; BAE's Australian roles arrive through the aggregators.
     - name: bae systems
       careers_url: https://careers.smartrecruiters.com/BAESystems3
-      mode: hash
+      mode: skip
     # SmartRecruiters' API is off limits: api.smartrecruiters.com/robots.txt
     # is `User-agent: * / Disallow: /`, with an explicit Allow only for
     # LinkedInBot. The adapter works -- it was verified against this very
     # board before robots was read -- and honouring robots is not negotiable,
     # so this drops to hashing the public careers page instead. The adapter
     # stays for any employer whose ATS host does allow it.
+    #
+    # SKIPPED 2026-09-19. The page is Bosch's GLOBAL landing page: 11 links,
+    # none of them jobs, so its hash had never once moved -- a check that can
+    # only ever say "no change". The page names its own Australian entry
+    # point, jobs.bosch.com/en/?pages=3&country=au, and jobs.bosch.com's
+    # robots.txt disallows that path. Nothing fetchable is left.
     - name: bosch
       careers_url: https://careers.smartrecruiters.com/BoschGroup
-      mode: hash
+      mode: skip
     - name: abb
       careers_url: https://abb.wd3.myworkdayjobs.com/External_Career_Page
       mode: api                  # workday, 2000 roles worldwide
@@ -690,16 +703,25 @@ watchlist:
     - name: aurecon
       careers_url: https://aurecongroup.wd3.myworkdayjobs.com/aurecon
       mode: api                  # workday, 248 roles
-    # Taleo, which has no adapter, but jobs.arup.com/latest-jobs is genuinely
-    # server-rendered and lists 386 real titles, so the hash means something.
-    # CAVEAT: it flapped once in three stability checks, then matched twice.
-    # If it starts reporting "changed" every run, demote it to `skip` -- a
-    # section that always fires is a section you stop reading. Arup matters
-    # here: PLAN.md s2.1 makes its "welcomes all students" wording the
-    # canonical case this whole project is built to catch.
+    # SKIPPED 2026-09-19, as the caveat that used to sit here said to. The
+    # page is server-rendered, but it is page 1 of a GLOBAL newest-first feed:
+    # 508 results, ten shown, all "Americas Region" that day. So "Arup
+    # changed" fired whenever anyone posted anywhere (last_changed moved on
+    # every run) and never meant an Australian role. Probed for something
+    # narrower and found nothing fetchable:
+    #   ?keywords=australia   ignored -- same ten Americas listings
+    #   /jobs/search?...      nothing extractable
+    #   /sitemap-seo          102 entries, no locations in them
+    #   a job page            no schema.org/JobPosting, so no JSON-LD rung
+    # The filter form's location ids are filled in by script. Reaching them
+    # means driving a browser, which PLAN.md s3 rules out. Arup still matters
+    # more than any other employer here (PLAN.md s2.1), so its roles keep
+    # arriving through Adzuna, LinkedIn and Prosple -- as snippets, which is
+    # why "tailored for students in their penultimate year" is all the
+    # classifier ever gets to read.
     - name: arup
       careers_url: https://jobs.arup.com/latest-jobs
-      mode: hash
+      mode: skip
     # wsp (403) and jacobs (202, empty body) both answer scripted requests
     # with a bot wall. PLAN.md s3: not what this project does.
     - wsp

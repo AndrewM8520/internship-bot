@@ -77,6 +77,9 @@ class EmployerStats:
     #: "Boeing did not answer", which look identical in the listings column
     #: and mean opposite things.
     api_responded: bool = False
+    #: The ATS endpoint answered 200 with something that was not JSON -- an
+    #: outage or maintenance page. Not "no listings", and not a page change.
+    api_garbled: bool = False
     #: source_ids the ATS's own country filter returned. Carried here because
     #: the Australia filter runs twice (before the detail budget is spent, and
     #: again over whatever the ladder produced) and both passes must agree.
@@ -253,6 +256,10 @@ class _Checker:
         try:
             return json.loads(body)
         except ValueError:
+            # 200 OK and not JSON. On 2026-09-19 every Workday tenant answered
+            # its search API with an HTML page titled "Workday is currently
+            # unavailable". Remembered, so check() can call it what it is.
+            stats.api_garbled = True
             return None
 
     # -- the ladder ----------------------------------------------------------
@@ -474,6 +481,16 @@ class _Checker:
                 if found:
                     jobs = found
                     stats.mode = "api"
+
+            # An ATS that answers its JSON endpoint with a web page is DOWN.
+            # Falling through from here hashed the outage page, recorded it as
+            # the employer's new content, and reported ABB and Thales as
+            # "changed" -- with a second false "changed" queued for when the
+            # real page came back. An errored check leaves the stored hash
+            # alone (Store.set_watchlist_state), which is what is wanted.
+            if stats.api_garbled and not stats.api_responded:
+                stats.error = "ATS answered with a web page, not JSON (outage?)"
+                return [], stats
 
             # The page itself is still fetched even when the API worked: the
             # hash is what covers everything the API does not say, and it is
