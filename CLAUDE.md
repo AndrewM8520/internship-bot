@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 954 tests, ~35s
+./venv/bin/python -m pytest -q                     # 975 tests, ~36s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure

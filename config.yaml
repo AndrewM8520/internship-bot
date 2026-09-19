@@ -261,6 +261,31 @@ eligibility:
     - 'separate'
     - '\bnot\b'                    # broad; sentence-scoped so it stays sane
 
+  # Same window as the negators, different effect: the match is DROPPED, not
+  # inverted. For a year phrase that is about something other than who may
+  # apply. RPMGlobal, 2026-09-19: "successful interns [may] be offered ongoing
+  # casual positions while completing their final year" -- what happens AFTER
+  # the internship, filed as a final-year requirement. As a negator it would
+  # have read as an invitation and returned `open`, which it is not either.
+  dismissers:
+    - 'while (?:completing|finishing)'
+    - 'ongoing (?:casual|part[- ]time)'
+    - 'on completion of (?:the|your|their) internship'
+
+  # A preference is not a requirement. Applies to penultimate_only signals
+  # only, and only when nothing else in the ad restricts the year: the verdict
+  # becomes soft_penultimate ("penultimate preferred, but open"). Aurecon,
+  # 2026-09-19, full description: "...and ideally in your second-to-last year
+  # of study". Arup's "tailored for students in their penultimate year" is
+  # NOT softened, deliberately: that is the employer naming its cohort, and
+  # surfacing twelve Arup siblings wrongly costs attention every week.
+  softeners:
+    - '\bideally\b'
+    - '\bpreferabl[ye]\b'
+    - '\bpreferred\b'
+    - '\bdesired\b'
+    - '\bdesirable\b'
+
   # kind: inclusive | exclusive
   # strength: strong | weak  (only STRONG inclusive can drive `open`;
   #                           exclusives of either strength can drive a verdict)
@@ -283,6 +308,10 @@ eligibility:
     - {pattern: 'regardless of (?:your |their )?year', kind: inclusive, strength: strong}
     - {pattern: 'irrespective of (?:your |their )?year', kind: inclusive, strength: strong}
     - {pattern: 'early[- ]career students', kind: inclusive, strength: strong}
+    # Shadforth, 2026-09-19: "Whether you're just starting your degree, nearing
+    # graduation, or have recently graduated" -- filed graduates_only on the
+    # last clause while the first one invites a first-year by name.
+    - {pattern: 'just start(?:ing|ed) (?:your|their) (?:degree|studies)', kind: inclusive, strength: strong}
 
     # ---- weak inclusive: raises confidence, never drives the verdict ----
     - {pattern: 'currently enrolled', kind: inclusive, strength: weak}
@@ -305,7 +334,11 @@ eligibility:
 
     # ---- exclusive: graduates only ----
     - {pattern: 'recent(?:ly)? graduates?', kind: exclusive, verdict: graduates_only, strength: strong}
-    - {pattern: 'graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: weak}
+    # (?<![a-z]): unbounded, this matched inside "UNDERgraduate program" and
+    # filed three student programs as graduates_only (ELMO, John Holland NWPA,
+    # Monash). The project's oldest bug, in the one lexicon that never went
+    # through src/textmatch.py because its entries are raw regexes.
+    - {pattern: '(?<![a-z])graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: weak}
     - {pattern: 'completed (?:your|their|a) (?:degree|bachelor)', kind: exclusive, verdict: graduates_only, strength: strong}
     - {pattern: 'must have graduated', kind: exclusive, verdict: graduates_only, strength: strong}
     - {pattern: 'have graduated (?:by|before|within)', kind: exclusive, verdict: graduates_only, strength: strong}
@@ -314,7 +347,7 @@ eligibility:
 
   # Matched against the TITLE only, where wording is unambiguous.
   title_signals:
-    - {pattern: 'graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: strong}
+    - {pattern: '(?<![a-z])graduate program(?:me)?', kind: exclusive, verdict: graduates_only, strength: strong}
     - {pattern: '\bgraduate engineer\b', kind: exclusive, verdict: graduates_only, strength: strong}
     - {pattern: '\bphd\b', kind: exclusive, verdict: graduates_only, strength: strong}
 

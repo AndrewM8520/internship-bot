@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 1
+RULES_VERSION = 2
 
 INCLUSIVE = "inclusive"
 EXCLUSIVE = "exclusive"
@@ -48,10 +48,48 @@ _WS = re.compile(r"\s+")
 _TAG = re.compile(r"<[^>]+>")
 _SENTENCE_BREAK = re.compile(r"[.!?;\n]+")
 
+# Left boundary: without it this matched the "graduate" inside
+# "undergraduate", and John Holland's "NWPA Undergraduate Program 2027" was
+# filed as a 2027 graduate intake.
 _GRAD_YEAR = re.compile(
-    r"graduat\w*(?P<tail>[^.;!?]{0,60})", re.IGNORECASE
+    r"(?<![a-z])graduat\w*(?P<tail>[^.;!?]{0,60})", re.IGNORECASE
 )
 _YEAR = re.compile(r"\b(20\d\d)\b")
+#: Words after which a year is no longer about WHEN SOMEONE GRADUATES. The
+#: tail is cut at the first one. Each is a live false negative, 2026-09-19:
+#:
+#:   "...the Association of Graduate Employers for 2025"   an award, on nbn's
+#:        Summer Internship - Mechatronics Engineering: the best-matched
+#:        listing in the store, filed `graduates_only` by a marketing blurb
+#:   "Graduates / Vacation Applications close 31 Jan 2027"  a closing date
+#:   "Graduate & Internship SA 2026"                        a second cohort
+#:
+#: Narrowed rather than rebuilt around requirement verbs ("graduating in"):
+#: of the 58 rows this rule decided, 52 were right -- "Graduate Engineer 2027",
+#: "2027 Start (BS/MS)" -- and none of those says "graduating".
+_YEAR_TAIL_STOP = re.compile(
+    r"\bemployers?\b|\bapplications?\b|\bclos(?:e|es|ed|ing)\b|\bdeadline\b"
+    r"|\bintern|\bvacation\b|\bawards?\b|\branked\b",
+    re.IGNORECASE,
+)
+#: A graduates-only phrase offered as an ALTERNATIVE to being a student:
+#: "ideal for a student or recent graduate", "an intern or recent graduate",
+#: "just starting your degree, nearing graduation, or have recently
+#: graduated". The text immediately before the match ends in a disjunction.
+#: The match is dropped, not inverted -- "students or graduates" says nothing
+#: about WHICH students, so the honest answer is `unknown`, never `open`.
+_DISJUNCTION_BEFORE = re.compile(
+    r"(?:\bor|/|&)\s+(?:(?:have|are|a|an)\s+){0,2}$", re.IGNORECASE
+)
+#: Title words naming a student cohort. When one shares a title with a
+#: graduates-only title signal ("Undergraduate/Graduate Engineer",
+#: "Cadet/Graduate Engineer"), the ad is for both and the title decides
+#: nothing. NOT junior/assistant: "Graduate/Junior Engineer" is a graduate role.
+_STUDENT_COHORT_TITLE = re.compile(
+    r"undergraduate|\bcadet|\bintern(?:ship)?s?\b|\bvacation\b|\bstudents?\b"
+    r"|\btrainee",
+    re.IGNORECASE,
+)
 #: "2027 or later" and "graduating from 2027 onwards" say the same thing, and
 #: only the first used to be read that way -- the pattern required the word
 #: "or". Without the open-ended expansion the accepted set is exactly {2027},
@@ -81,9 +119,11 @@ class Match:
     context: str              # surrounding words, for auditing
     negated: bool = False
     origin: str = "body"      # body | title | year | credit_points
+    #: "ideally in your penultimate year": stated as a preference.
+    softened: bool = False
 
     def describe(self) -> str:
-        prefix = "NOT " if self.negated else ""
+        prefix = "NOT " if self.negated else ("PREFERRED " if self.softened else "")
         return f'{prefix}"{self.text}" [{self.origin}] …{self.context}…'
 
 
@@ -148,6 +188,22 @@ class EligibilityClassifier:
             re.compile(p, re.IGNORECASE)
             for p in config.get("eligibility.negators", []) or []
         ]
+        # Same sentence-scoped window as the negators, different meaning. A
+        # negator INVERTS a strong match ("not restricted to penultimate" is
+        # an invitation). A dismisser only says the phrase is not about who
+        # may apply, so the match is dropped and proves nothing either way.
+        self._dismissers = [
+            re.compile(p, re.IGNORECASE)
+            for p in config.get("eligibility.dismissers", []) or []
+        ]
+        # A preference is not a requirement. Applied to penultimate_only
+        # alone: "ideally suited to a recent graduate" on a full-time junior
+        # role is not an invitation to a first-year, and the verdict it would
+        # produce is labelled "penultimate preferred".
+        self._softeners = [
+            re.compile(p, re.IGNORECASE)
+            for p in config.get("eligibility.softeners", []) or []
+        ]
         self._signals = self._compile(config.get("eligibility.signals", []) or [])
         self._title_signals = self._compile(
             config.get("eligibility.title_signals", []) or []
@@ -180,10 +236,14 @@ class EligibilityClassifier:
         must not read as a negation.
         """
         s_lo, s_hi = _containing_sentence(spans, start, len(text))
+        return self._nearby(self._negators, text, spans, start, end)
+
+    def _nearby(self, patterns, text: str, spans, start: int, end: int) -> bool:
+        s_lo, s_hi = _containing_sentence(spans, start, len(text))
         lo = max(s_lo, start - self.window_before)
         hi = min(s_hi, end + self.window_after)
         window = text[lo:start] + " " + text[end:hi]
-        return any(n.search(window) for n in self._negators)
+        return any(p.search(window) for p in patterns)
 
     def _match_signals(self, text: str, compiled, origin: str) -> list[Match]:
         spans = _sentence_spans(text)
@@ -192,6 +252,12 @@ class EligibilityClassifier:
             for m in pattern.finditer(text):
                 kind = spec.get("kind", EXCLUSIVE)
                 strength = spec.get("strength", STRONG)
+                if kind == EXCLUSIVE:
+                    if self._nearby(self._dismissers, text, spans, m.start(), m.end()):
+                        continue
+                    if (spec.get("verdict") == "graduates_only"
+                            and _DISJUNCTION_BEFORE.search(text[:m.start()][-30:])):
+                        continue
                 negated = (
                     kind == EXCLUSIVE
                     and self._negated(text, spans, m.start(), m.end())
@@ -207,6 +273,12 @@ class EligibilityClassifier:
                         context=text[lo:hi],
                         negated=negated,
                         origin=origin,
+                        softened=(
+                            kind == EXCLUSIVE and not negated
+                            and spec.get("verdict") == "penultimate_only"
+                            and self._nearby(self._softeners, text, spans,
+                                             m.start(), m.end())
+                        ),
                     )
                 )
         return found
@@ -223,6 +295,9 @@ class EligibilityClassifier:
         out: list[Match] = []
         for m in _GRAD_YEAR.finditer(text):
             tail = m.group("tail")
+            stop = _YEAR_TAIL_STOP.search(m.group(0))
+            if stop:
+                tail = m.group(0)[:stop.start()]
             years = sorted({int(y) for y in _YEAR.findall(tail)})
             if not years:
                 continue
@@ -292,13 +367,31 @@ class EligibilityClassifier:
         matches += self._match_years(body)
         matches += self._match_credit_points(body)
 
+        both_cohorts = False
+        if _STUDENT_COHORT_TITLE.search(title_clean):
+            kept = [
+                m for m in matches
+                # Only a signal that SAYS graduate. "ML Engineer Intern - 2027
+                # Start (PhD)" also has a student word in it, and is a PhD
+                # internship all the same.
+                if not (m.origin == "title" and m.kind == EXCLUSIVE
+                        and m.verdict == "graduates_only"
+                        and "graduat" in m.text)
+            ]
+            both_cohorts = len(kept) != len(matches)
+            matches = kept
+
         strong_inclusive: list[Match] = []
         active_exclusive: list[Match] = []
         weak_inclusive: list[Match] = []
 
+        softened: list[Match] = []
+
         for m in matches:
             if m.kind == INCLUSIVE:
                 (strong_inclusive if m.strength == STRONG else weak_inclusive).append(m)
+            elif m.softened:
+                softened.append(m)
             elif m.negated:
                 # A negated STRONG exclusive is an affirmatively inclusive
                 # statement ("not restricted to penultimate year students").
@@ -312,14 +405,23 @@ class EligibilityClassifier:
 
         result = EligibilityResult(matches=matches)
 
-        if strong_inclusive and active_exclusive:
+        if strong_inclusive and (active_exclusive or softened):
             result.verdict = "soft_penultimate"
             result.reason = "inclusive language alongside a year restriction"
-            drivers = strong_inclusive[:2] + active_exclusive[:2]
+            drivers = strong_inclusive[:2] + (active_exclusive or softened)[:2]
         elif strong_inclusive:
             result.verdict = "open"
             result.reason = "explicitly open to the user's year level"
             drivers = strong_inclusive[:3]
+        elif softened and not any(m.strength == STRONG for m in active_exclusive):
+            # Only when nothing STRONG also restricts it: "ideally penultimate;
+            # must be in your final year" is still a final-year ad. A weak
+            # match does not count -- Aurecon's ad goes on to say "explore
+            # pathways into our Graduate Program", a cross-reference, and
+            # with the preference set aside that was the only thing left.
+            result.verdict = "soft_penultimate"
+            result.reason = "year level stated as a preference, not a requirement"
+            drivers = softened[:2]
         elif active_exclusive:
             result.verdict = min(
                 (m.verdict for m in active_exclusive if m.verdict),
@@ -347,7 +449,12 @@ class EligibilityClassifier:
             result.verdict, strong_inclusive, active_exclusive,
             weak_inclusive, text_is_complete,
         )
+        if result.verdict == "soft_penultimate" and result.confidence == "low":
+            result.confidence = "medium"      # real text, read as a preference
         result.evidence = " | ".join(d.describe() for d in drivers)[:600]
+        if both_cohorts and not result.evidence:
+            result.reason = "title names both a student and a graduate cohort"
+            result.evidence = result.reason
         return result
 
     def _confidence(

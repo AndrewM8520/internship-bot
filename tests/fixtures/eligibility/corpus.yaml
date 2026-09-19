@@ -402,3 +402,157 @@ cases:
     expected: graduates_only
     text: >-
       Kickstart your career with our nationally recognised…
+
+  # ------------------------------------------------ live false negatives ----
+  # Verbatim from data/jobs.db, 2026-09-19. Each was a student-level
+  # engineering listing filed by this classifier and hidden from the digest.
+  - id: live-nbn-graduate-employers-award
+    title: nbn Summer Internship 2026 - Mechatronics Engineering
+    complete: false
+    expected: unknown
+    text: >-
+      Apply now for nbn's Summer Internship Program, designed to give you
+      hands-on experience at one of Australia's top-rated employers by the
+      Association of Graduate Employers for 2025 Be part of something bigger!
+      nbn is more than the internet.
+
+  - id: live-thiess-closing-date-is-not-a-graduation-year
+    title: Expression of Interest - Thiess Vacation Program
+    complete: false
+    expected: unknown
+    text: >-
+      Expression of Interest - Thiess Vacation Program Job ID 930920 Job Type
+      Permanent Part Time Location Australia - All Categories Graduates /
+      Vacation Applications close 31 Jan 2027 AUS Eastern Daylight Time Make
+      your mark with Thiess
+
+  - id: live-colliers-graduate-and-internship
+    title: Colliers Engineering & Design | Graduate & Internship SA 2026
+    complete: false
+    expected: unknown
+    text: >-
+      Colliers Engineering & Design | Graduate & Internship SA 2026 Colliers ·
+      Adelaide, SA See all jobs
+
+  - id: live-undergraduate-program-is-not-a-graduate-program
+    title: NWPA Undergraduate Program 2027
+    complete: false
+    expected: unknown
+    text: >-
+      NWPA Undergraduate Program 2027 John Holland · Melbourne, VIC See all
+      jobs
+
+  - id: live-undergraduate-slash-graduate-title
+    title: Undergraduate/Graduate Engineer
+    complete: false
+    expected: unknown
+    text: >-
+      Toowoomba Regional Council is seeking undergraduate and graduate
+      engineers to join our infrastructure team.
+
+  - id: live-cadet-slash-graduate-title
+    title: Cadet/Graduate Engineer
+    complete: false
+    expected: unknown
+    text: >-
+      Waverley Council has an exciting opportunity for a Cadet or Graduate
+      Engineer to join the team.
+
+  - id: live-student-or-recent-graduate
+    title: Supply Chain Intern
+    complete: false
+    expected: unknown
+    text: >-
+      Reporting to a Procurement Manager, this entry-level opportunity is
+      ideal for a student or recent graduate looking to gain practical
+      experience within a large and complex infrastructure business.
+
+  - id: live-just-starting-your-degree
+    title: Undergraduate and Graduate Civil Engineers
+    complete: false
+    expected: open
+    text: >-
+      Whether you're just starting your degree, nearing graduation, or have
+      recently graduated, Shadforth offers valuable hands-on experience.
+
+  - id: live-final-year-describes-what-follows-the-internship
+    title: Software Engineer Internships
+    complete: false
+    expected: unknown
+    text: >-
+      There is the potential for successful interns to be offered ongoing
+      casual positions while completing their final year at university, and
+      permanent full-time positions after graduation.
+
+  - id: live-ideally-second-to-last-year
+    title: Student Consultant, Project Management Darwin
+    complete: true
+    expected: soft_penultimate
+    text: >-
+      What you'll bring: Currently studying a Bachelor or Master of Project
+      Management, Construction Management, Engineering or relevant double
+      degree, and ideally in your second-to-last year of study Available for
+      12 weeks full-time work from mid-November 2026 to February 2027
+
+  # ----------------------------------- controls: these must STAY filed ----
+  - id: control-tailored-for-penultimate-stays-hard
+    title: Vacation Student | Electrical Engineering
+    complete: false
+    expected: penultimate_only
+    text: >-
+      A 12 week-long, paid internship opportunity tailored for students in
+      their penultimate year across Australia during the summer break.
+
+  - id: control-graduate-program-title
+    title: 2027 Graduate Program - Mechanical Engineering
+    complete: false
+    expected: graduates_only
+    text: >-
+      Join our 2027 graduate program.
+
+  - id: control-graduate-slash-junior-is-still-a-graduate-role
+    title: Mechanical or Electrical Graduate Engineer / Junior
+    complete: false
+    expected: graduates_only
+    text: >-
+      We are looking for a graduate engineer to join the team.
+
+  - id: control-recent-graduate-or-early-career
+    title: Junior Civil Drafter - Rail Infrastructure
+    complete: false
+    expected: graduates_only
+    text: >-
+      This full-time opportunity is ideally suited to a recent graduate or
+      early career drafter.
+
+  - id: control-graduating-year-still-read
+    title: Summer Analyst
+    complete: false
+    expected: penultimate_only
+    text: >-
+      You will be graduating in 2028 and available for ten weeks over summer.
+
+  - id: control-preferred-does-not-soften-a-second-restriction
+    title: Summer Vacation Student
+    complete: true
+    expected: final_year
+    text: >-
+      Ideally in your penultimate year. Applicants must be in their final year
+      by the program start date.
+
+  - id: control-phd-internship-stays-filed-despite-intern-in-title
+    title: Machine Learning Engineer Intern, Trust and Safety - 2027 Start (PhD)
+    complete: false
+    expected: graduates_only
+    text: >-
+      Join our Trust and Safety engineering team as an intern.
+
+  - id: live-preference-survives-a-graduate-program-cross-reference
+    title: Student Consultant, Project Management Darwin
+    complete: true
+    expected: soft_penultimate
+    text: >-
+      Learn from industry leaders and technical experts Explore pathways into
+      our Graduate Program What you'll bring: Currently studying a Bachelor or
+      Master of Project Management, Engineering or relevant double degree, and
+      ideally in your second-to-last year of study

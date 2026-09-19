@@ -40,7 +40,7 @@ from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -193,6 +193,17 @@ class RelevanceClassifier:
         # match for `abb` -- relevant by definition, gate bypassed, and no
         # watchlist bonus from the reader that disagreed.
         if watchlist_match(company_norm, self.watchlist):
+            # ...unless the title itself names another field. The hatch is for
+            # a title that is SILENT ("Internship (Grid Solutions)"); "Finance
+            # Intern" at Boeing and "Clinical Trial Assistant" at Cochlear are
+            # not silent, and on 2026-09-19 the latter was the best-scoring
+            # listing in the store. A discipline word in the title still wins,
+            # as it does for everyone else.
+            off = self._match(self.exclude, title)
+            if off and not self._match(self.include, title):
+                return RelevanceResult(
+                    OFF_TOPIC, f'title: "{off}" (watchlist employer, other field)'
+                )
             return RelevanceResult(WATCHLIST, f"watchlist employer: {company_norm}")
 
         # Discipline in the TITLE beats an off-topic word elsewhere:

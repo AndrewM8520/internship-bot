@@ -62,8 +62,13 @@ class TestEscapeHatches:
         work he wants."""
         assert level("Internship (Grid Solutions)", company="siemens") == "watchlist"
 
-    def test_the_watchlist_beats_an_off_topic_title(self):
-        assert level("Marketing Intern", company="cochlear") == "watchlist"
+    def test_the_watchlist_does_not_rescue_a_title_naming_another_field(self):
+        """Reversed 2026-09-19, on the data. This asserted `watchlist`, and
+        the seven live rows that rule admitted were Legal Counsel, Consumer
+        Marketing, Customer Service x2, Finance Intern x2 and a Clinical Trial
+        Assistant -- the last of which was the best-scoring listing in the
+        store. The hatch is for a title that is silent about the field."""
+        assert level("Marketing Intern", company="cochlear") == "off_topic"
 
     def test_a_discipline_word_in_the_title_beats_an_off_topic_one(self):
         """'Mechanical Engineering Intern, Medical Devices' is relevant."""
@@ -238,3 +243,17 @@ class TestATitleThatNamesAnotherJob:
 
         none = RelevanceClassifier(Config({"relevance": {"title_veto": []}}))
         assert none.classify("Engineering Administrative Assistant").level == "relevant"
+
+
+class TestTheWatchlistHatchIsForSilentTitles:
+    def test_a_title_naming_another_field_is_not_rescued(self):
+        assert level("Finance Intern", "", "boeing") == "off_topic"
+        assert level("Clinical Trial Assistant", "", "cochlear") == "off_topic"
+
+    def test_a_silent_title_still_is(self):
+        assert level("Internship (Grid Solutions)", "", "siemens") == "watchlist"
+        assert level("Summer Intern", "", "cochlear") == "watchlist"
+
+    def test_a_discipline_word_in_the_title_still_wins(self):
+        assert level("Mechanical Engineering Intern, Clinical Devices", "",
+                     "cochlear") == "watchlist"

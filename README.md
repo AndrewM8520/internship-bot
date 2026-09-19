@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 954 tests
+./venv/bin/python -m pytest -q                     # 975 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -99,7 +99,8 @@ engineers, a Senior Anthropologist and a Chef de Cuisine.
 | `relevance` (`src/relevance.py`) | is it **engineering**? | `unclear` — filed, not shown |
 
 Measured on the live store (2026-09-19, 3,055 rows): **3,055 stored → 2,838
-pass eligibility → 874 also pass role level → 539 also pass relevance.** Five
+pass eligibility → 874 also pass role level → 539 also pass relevance**
+(551 after the eligibility fixes below: 3,055 → 2,865 → 899 → 551). Five
 weeks earlier, at 876 rows, the same chain read 876 → 813 → 374 → 294. These are
 a snapshot, not a constant: they move with every ingest, and with every
 lexicon correction — tightening the relevance gate and the role-level
@@ -132,6 +133,50 @@ snippets say electrical, mechanic **and** mechanical.
 Deliberately **not** vetoed: `administrator` (IT roles stay in, decided
 2026-08-12), and the trade/workshop/lab-assistant family — `PLAN.md` §2.2's
 informal market, which the `workshop-lab-assistant` query exists to find.
+
+**And what eligibility was wrongly filing.** After those three rules, 42
+student-level engineering rows were being held back by the eligibility gate
+alone. 28 were right (Arup's "tailored for students in their penultimate
+year", PhD internships, final-year programs). 14 were not, and each was a
+different narrow misreading:
+
+| it read | as | the listing |
+|---|---|---|
+| "…the Association of **Graduate** Employers for **2025**" | a 2025 graduation requirement | **nbn Summer Internship 2026 — Mechatronics Engineering**, the best-matched listing in the store |
+| "Graduates / Vacation Applications close 31 Jan **2027**" | a graduation year | Thiess Vacation Program |
+| "Under**graduate Program**" | a graduate program | John Holland NWPA, ELMO — no left word boundary, again |
+| "Undergraduate/**Graduate Engineer**" | graduates only | Toowoomba Council ×2, Waverley "Cadet/Graduate Engineer" |
+| "ideal for a student **or recent graduate**" | graduates only | Downer, Senversa |
+| "just starting your degree, nearing graduation, or have recently graduated" | graduates only | Shadforth — it invites a first-year *by name* |
+| "offered ongoing casual positions while completing their **final year**" | a final-year requirement | RPMGlobal: that is what happens *after* the internship |
+| "and **ideally** in your second-to-last year" | penultimate only | Aurecon, full description |
+
+The fixes are narrow on purpose. The year extractor decided 58 rows and 52
+were right ("Graduate Engineer 2027", "2027 Start (BS/MS)"), so it keeps its
+trigger and gains a stop-list that cuts the tail at *employers, applications
+close, intern…*, plus the left boundary it never had. A graduates-only phrase
+directly after "or", "/" or "&" is **dropped, not inverted**: "students or
+graduates" says nothing about which students, so the answer is `unknown`,
+never `open`. Two new config lexicons share the negators' sentence-scoped
+window: `eligibility.dismissers` drop a match (a negator would have inverted
+RPMGlobal's into `open`, which it is not either), and `eligibility.softeners`
+turn a *penultimate* requirement into `soft_penultimate` when nothing strong
+also restricts the ad.
+
+Every case above is in `tests/fixtures/eligibility/corpus.yaml` verbatim,
+with controls that must stay filed beside them. Corpus precision on surfaced
+verdicts stayed 100% (25/25) and the recall gate held. Store-wide: **14 rows
+gained, all read; 2 lost, both correct** (below).
+
+**The watchlist hatch is for silent titles.** "Internship (Grid Solutions)"
+at Siemens names no field, and the employer supplies one. "Finance Intern" at
+Boeing does name a field. A title with an off-topic word and no discipline
+word is now `off_topic` even at a watchlist employer — 7 live rows: Legal
+Counsel, Consumer Marketing, Customer Service ×2, Finance Intern ×2, and
+Cochlear's *Clinical Trial Assistant*, which at 65.8 had been the
+best-scoring listing in the store. This reverses a previously tested
+behaviour ("Marketing Intern at Cochlear is relevant"); say so if he wants
+it back.
 
 **Rule changes reach stored rows.** The classifiers only ever ran on rows an
 ingest touched, so a fix reached a few hundred listings and left the rest
@@ -918,6 +963,11 @@ credential in `.env`.
   passes on the cadet/trainee word. Do not add `apprentice` to Adzuna's
   `what_exclude`: it applies to descriptions, and council cadetship ads say
   "cadets, apprentices, trainees".
+- **"Tailored for students in their penultimate year" stays a hard
+  `penultimate_only`** (2026-09-19). That is Arup naming its cohort, and
+  surfacing its twelve sibling listings wrongly costs attention every week;
+  filing them costs nothing. It is pinned as a control in the corpus. The
+  real fix is Arup's full ad text, which needs the watchlist to fetch it.
 - **Pay-to-intern brokers are filed** (2026-09-19), as `relevance = broker`,
   from `brokers.names`. Gradability is on the list on the same evidence as
   the others; remove it there if he says it is a real employer.
