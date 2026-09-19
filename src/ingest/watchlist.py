@@ -42,6 +42,7 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 from src.config import WATCHLIST_DIR, Config
+from src.ingest import run_date
 from src.models import Job
 from src.parsers import jobposting
 from src.watchlist import Employer, employers as all_employers, fetchable
@@ -592,6 +593,7 @@ def fetch(
             return [], stats
         stats.replayed_from = run_id
         replay_dir = _run_dir(run_id)
+        today = run_date(run_id, today)   # when it was seen, not when replayed
     else:
         stats.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         out_dir = _run_dir(stats.run_id)

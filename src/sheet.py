@@ -449,20 +449,29 @@ class TopView:
     NOTE = ("READ ONLY — rebuilt every sync. Edit status on the `jobs` tab "
             "(match on id) or with tools/mark.py.")
 
-    def __init__(self, worksheet, store: Store, config, *, dry_run: bool = False):
+    def __init__(self, worksheet, store: Store, config, *, dry_run: bool = False,
+                 today: date | None = None):
         self.worksheet = worksheet
         self.store = store
         self.config = config
         self.dry_run = dry_run
+        self.today = today
         self.stats = SyncStats(dry_run=dry_run)
 
-    def rows(self) -> list[Job]:
-        from src.digest import is_surfaced         # noqa: PLC0415
+    def rows(self, today: date | None = None) -> list[Job]:
+        # The digest's own predicate, from the one place it is defined.
+        from src.surfacing import hide_after_days, is_live   # noqa: PLC0415
 
+        today = today or self.today or date.today()
+        hide_after = hide_after_days(self.config)
         limit = int(self.config.get("sheets.top_limit", 60))
+        # `is_live`, not `is_surfaced`. The sort below is deadline-ascending,
+        # so with expired rows admitted the LONGEST-closed listing came first:
+        # on 2026-09-19 this tab was 60 closed listings out of 60.
         jobs = [
             j for j in self.store.all_jobs()
-            if is_surfaced(j) and j.status not in ("rejected", "not_interested")
+            if is_live(j, today, hide_after)
+            and j.status not in ("rejected", "not_interested")
         ]
         # Deadline first, then score -- the digest's order (PLAN.md s9), for
         # the same reason: a deadline outranks a better role closing next

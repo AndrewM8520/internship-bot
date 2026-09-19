@@ -231,3 +231,90 @@ def test_score_is_bounded(scorer):
         description="10 years experience chartered",
     ))
     assert 0.0 <= worst.score <= best.score <= 100.0
+
+
+# -- freshness, and scores that stay current ----------------------------------
+
+def _fresh(scorer, **kw):
+    return next(f for f in scorer.score(mk(**kw)).factors if f.name == "freshness")
+
+
+def test_a_recently_seen_listing_is_not_aged(scorer):
+    """adzuna.max_days_old is 7, so an open listing legitimately goes unseen
+    for a week or more. Inside the grace period that must cost nothing."""
+    from datetime import timedelta
+
+    for days in (0, 7, 14, 20):
+        factor = _fresh(scorer, last_seen=TODAY - timedelta(days=days))
+        assert factor.applicable is False, days
+
+
+def test_an_undated_listing_sinks_in_steps_the_longer_it_goes_unseen(scorer):
+    from datetime import timedelta
+
+    scores = [
+        scorer.score(mk(last_seen=TODAY - timedelta(days=d))).score
+        for d in (0, 21, 28, 35, 45)
+    ]
+    assert scores == sorted(scores, reverse=True)
+    assert len(set(scores)) == 5
+    # Stepped: between steps the score holds still, so a nightly rescore does
+    # not rewrite every undated row.
+    a = scorer.score(mk(last_seen=TODAY - timedelta(days=22))).score
+    b = scorer.score(mk(last_seen=TODAY - timedelta(days=27))).score
+    assert a == b
+
+
+def test_freshness_is_named_in_the_reason(scorer):
+    from datetime import timedelta
+
+    reason = scorer.score(mk(last_seen=TODAY - timedelta(days=30))).reason
+    assert "not seen for 30d" in reason
+
+
+def test_a_stated_deadline_is_never_aged(scorer):
+    """A future date proves it is open; a past one already pays the full
+    closing_urgency penalty and must not pay twice."""
+    from datetime import timedelta
+
+    old = TODAY - timedelta(days=40)
+    assert _fresh(scorer, last_seen=old, closing_date=date(2026, 12, 1)).applicable is False
+    assert _fresh(scorer, last_seen=old, closing_date=date(2026, 7, 1)).applicable is False
+
+
+def test_stating_a_deadline_never_costs_rank_even_when_old(scorer):
+    from datetime import timedelta
+
+    old = TODAY - timedelta(days=40)
+    silent = scorer.score(mk(last_seen=old)).score
+    stated = scorer.score(mk(last_seen=old, closing_date=date(2027, 6, 1))).score
+    assert stated >= silent
+
+
+def test_rescore_store_refreshes_a_frozen_deadline(tmp_path):
+    """The bug: scores were computed only for rows an ingest touched, so
+    "closes in 3d (+20)" outlived the deadline by weeks."""
+    from datetime import timedelta
+
+    from src.score import apply_scores, rescore_store
+    from src.store import Store
+
+    config = load_config()
+    store = Store(tmp_path / "rescore.db")
+    try:
+        job = mk(closing_date=TODAY + timedelta(days=3), first_seen=TODAY,
+                 last_seen=TODAY, source_ids="adzuna:1")
+        apply_scores([job], Scorer(config, today=TODAY))
+        store.insert(job)
+        assert "closes in 3d" in store.get(job.id).score_reason
+
+        later = TODAY + timedelta(days=10)
+        assert rescore_store(store, Scorer(config, today=later)) == 1
+        after = store.get(job.id)
+        assert "CLOSED 7d ago" in after.score_reason
+        assert "closes in" not in after.score_reason
+        assert after.score < job.score
+        # Nothing moved, so nothing is written the second time.
+        assert rescore_store(store, Scorer(config, today=later)) == 0
+    finally:
+        store.close()

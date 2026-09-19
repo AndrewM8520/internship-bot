@@ -1,0 +1,98 @@
+"""What is worth showing, and what is still worth showing TODAY.
+
+Two questions, kept apart on purpose:
+
+  is_surfaced -- does it pass the three gates? A property of the listing,
+                 decided by the classifiers and stored with the row.
+  is_live     -- is it also still open, as far as anyone can tell? A property
+                 of the listing AND the date, so it is computed when asked and
+                 never stored.
+
+The second one is not stored because the first thing that was -- the
+closing_urgency points inside `score` -- froze. A row scored "closes in 3d
+(+20)" kept the bonus for five weeks after the deadline, and on 2026-09-19
+the `top` tab was 60 expired listings out of 60. A stored "hidden" flag would
+rot the same way, and would also need something to un-set it; computed from
+`last_seen`, a listing that a source sees again simply comes back.
+
+Everything that shows listings to the reader (the digest, the urgent alert,
+the `top` tab) asks here, so they cannot drift apart.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from src.models import SURFACED_VERDICTS, Job
+from src.relevance import SURFACED_RELEVANCE
+from src.rolelevel import SURFACED_LEVELS
+
+DEFAULT_HIDE_AFTER_DAYS = 45
+
+
+def is_surfaced(job: Job) -> bool:
+    """Worth showing a first-year at all.
+
+    Three gates, because there are three independent ways a listing can be
+    wrong for this reader, and each one alone lets the others through:
+
+      * eligibility -- what year the listing wants. Filters graduate programs
+        and penultimate-only vacation schemes.
+      * role level  -- whether it is a student role in the first place.
+        Filters "Senior Anthropologist", "Software Engineer", "Maintenance
+        Fitter": full-time positions that never mention a year level, so
+        eligibility correctly returns `unknown` and, before this gate
+        existed, they were shown.
+      * relevance   -- whether it is engineering. Filters "Chef de Cuisine"
+        and a JPMorgan finance traineeship: real student roles, wrong field.
+
+    Nothing is deleted by failing a gate. It stays in the sheet.
+    """
+    return (
+        job.eligibility_verdict in SURFACED_VERDICTS
+        and job.role_level in SURFACED_LEVELS
+        and job.relevance in SURFACED_RELEVANCE
+    )
+
+
+def is_expired(job: Job, today: date) -> bool:
+    """The stated deadline has passed. Closing today is not expired."""
+    return job.closing_date is not None and job.closing_date < today
+
+
+def days_unseen(job: Job, today: date) -> int | None:
+    """Days since any source last reported this listing."""
+    seen = job.last_seen or job.first_seen
+    if seen is None:
+        return None
+    return (today - seen).days
+
+
+def hide_after_days(config) -> int:
+    return int(config.get("digest.hide_after_days_unseen", DEFAULT_HIDE_AFTER_DAYS))
+
+
+def is_stale(job: Job, today: date, hide_after: int) -> bool:
+    """No deadline, and nothing has seen it for longer than `hide_after` days.
+
+    Only an undated listing can be stale. One that states a deadline answers
+    the question itself: a future date says it is open, a past date is
+    `is_expired`. 0 or less disables aging.
+
+    "Not in this run" is deliberately not the test. adzuna.max_days_old is 7,
+    so an open listing legitimately stops appearing in query results after a
+    week; silence only means something once it has gone on for a while.
+    """
+    if hide_after <= 0 or job.closing_date is not None:
+        return False
+    unseen = days_unseen(job, today)
+    return unseen is not None and unseen > hide_after
+
+
+def is_live(job: Job, today: date, hide_after: int = DEFAULT_HIDE_AFTER_DAYS) -> bool:
+    """Passes the gates and is, as far as the data can say, still open."""
+    return (
+        is_surfaced(job)
+        and not is_expired(job, today)
+        and not is_stale(job, today, hide_after)
+    )

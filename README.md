@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 868 tests
+./venv/bin/python -m pytest -q                     # 906 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -243,6 +243,69 @@ Two departures from §9, both forced by real data:
 
 `penultimate_only` / `final_year` / `graduates_only` never appear. They stay
 in the sheet as the 2028 reconnaissance calendar.
+
+### Only what is still open, and only once
+
+Measured 2026-09-19, five weeks in (3,055 rows, 1,053 surfaced):
+
+| | before | after |
+|---|---|---|
+| closed listings among the 50 best-scoring surfaced rows | **34** | 1 (and filtered from every view) |
+| rows still scored "closes in 0–7d (+20)" after the deadline | **76** | 0 |
+| `top` tab rows that were already closed | **60 of 60** | 0 |
+| largest tie among surfaced scores | 233 rows at 17.8 | 93 |
+
+Three causes, one per row of that table's top half:
+
+- **Scores froze.** `run_ingest.py` scored only the rows a run touched, so
+  `closing_urgency` kept whatever "today" was when a row was last matched.
+  `score.rescore_store` now re-scores the whole store — in the ingest, and
+  again at the top of `run_digest.py` and `run_sheet.py`, so a broken ingest
+  cannot leave Saturday's email ranking on last week's dates. It writes only
+  rows that changed, through `Store.update_scores`, which can touch `score`
+  and `score_reason` and nothing else.
+- **Nothing asked whether a listing was still open.** `src/surfacing.py` now
+  owns two predicates: `is_surfaced` (passes the three gates — stored) and
+  `is_live` (also not expired and not stale — **computed when asked, never
+  stored**, because the last date-dependent thing that was stored is the bug
+  above). The digest, the urgent alert and the `top` tab all ask there.
+- **Nothing aged.** 95% of rows state no deadline, so "has it closed?" is
+  unanswerable for them; the only signal is how long since any source saw
+  it. A `freshness` BONUS factor costs an undated listing 3/6/9/12 points at
+  21/28/35/45 days unseen, and past 45 it is left out of the emails. It is
+  not "absent from this run": `adzuna.max_days_old` is 7, so an open listing
+  legitimately goes quiet for a week — 14 days are free. A listing that
+  states a deadline is never aged, so stating one never costs rank. Stepped
+  rather than smooth so scores hold still between steps.
+
+**"New" means new to him, not new to the store.** He reads only these emails
+and never marks the sheet (2026-09-19), so `status` cannot say what he has
+seen. Every listing a *sent* digest shows is recorded in `alerts_sent` under
+`kind='digest'` — never on a dry run — and:
+
+- "new" is `first_seen >= last digest` and not already shown. It was a strict
+  `>`, which lost a listing forever if it was ingested on a digest day after
+  the digest had run (a catch-up boot starts both timers together).
+- **"Still open from earlier weeks, not shown before"** is a new section: live,
+  never shown, best first, capped at 10. Each "new" section is capped at ten,
+  so in a busy week most new listings were never shown at all, and a listing
+  that starts passing a gate after a rule change arrives with an old
+  `first_seen`. With the sheet unread this is their only way in. It starts
+  with a backlog of several hundred and works through it ten a week, best
+  first, while aging retires the rest.
+- The closing section, the only one that repeats a listing week to week, tags
+  each entry `[NEW]` or `[seen before]`.
+
+**One program is one entry.** Three or more listings from one employer sharing
+one *stated* deadline render as a single entry with every link kept, and the
+caps count entries — the urgent alert's rule, for the urgent alert's reason.
+Undated listings are never grouped: without a shared deadline, one employer's
+roles are just roles.
+
+The footer counts one population (live listings) throughout. `filed_for_2028`
+was labelled "penultimate/graduate-only" but counted every unsurfaced row; it
+is now `filed_year` and `filed_other`, plus how many were left out as closed
+or stale.
 
 **Urgent alerts** fire from `run_ingest.py`, not on a schedule — a deadline
 four days out cannot wait for Saturday. They scan the whole store rather than
@@ -556,7 +619,8 @@ because the interesting listing is at row 600.
 
 Rather than trade one against the other, ranking lives on its own tab. `top`
 is a pure projection — nothing is ever read back off it — which is precisely
-what makes it free to re-sort. It holds only rows that passed all three gates,
+what makes it free to re-sort. It holds only rows that are **live** — passed
+all three gates, deadline not passed, seen recently (`surfacing.is_live`) —
 minus anything marked `rejected` or `not_interested`, ordered by **closing date
 first, then score**: the digest's order, for the digest's reason.
 
@@ -812,6 +876,20 @@ credential in `.env`.
   was chosen deliberately with that stated. See "Can he afford to be there?".
 - **Ingest is not daily.** Four runs a week is a quota decision, not an
   oversight.
+- **He reads the emails, not the sheet** (2026-09-19). All 3,055 rows were
+  still `status = new` after five weeks. Every user-visible improvement and
+  every health signal has to land in the digest or an alert; nothing may
+  depend on `status`, `applied_date` or `notes` being filled in.
+- **Listings age** (2026-09-19). Undated listings lose points from 21 days
+  unseen and leave the emails and `top` at 45; they are never deleted and
+  return the moment a source sees them again. A stated deadline exempts a
+  listing entirely. See "Only what is still open, and only once".
+- **`is_live` is computed at read time and never stored.** Anything that
+  depends on today's date and is written down goes stale; that is what
+  happened to `closing_urgency`.
+- **A replay stamps the cached run's date, not today** (`ingest.run_date`).
+  Otherwise replaying an old cache against the real store resets the age of
+  every row in it.
 
 ### Conventions worth not breaking
 

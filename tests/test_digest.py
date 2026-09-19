@@ -12,6 +12,7 @@ from src.config import Config
 from src.digest import (
     as_message,
     build,
+    record_shown,
     render_html,
     render_text,
     send_urgent,
@@ -91,7 +92,8 @@ class TestSections:
                 score=99.0, closing_date=TODAY + timedelta(days=1))
         digest = build(store, config, today=TODAY, since=None)
         assert digest.is_empty
-        assert digest.stats["filed_for_2028"] == 3
+        assert digest.stats["filed_year"] == 3
+        assert digest.stats["filed_other"] == 0
 
     def test_applied_jobs_drop_out(self, store, config):
         add(store, closing_date=TODAY + timedelta(days=2), status="applied")
@@ -594,3 +596,178 @@ class TestStaleData:
     def test_an_empty_store_is_not_reported_as_stale(self, store):
         """Nothing ingested yet is a first run, not a broken one."""
         assert build(store, self._config(), today=TODAY, since=None).stale_days is None
+
+
+
+class TestOnlyLiveListingsAreShown:
+    """Measured 2026-09-19: 34 of the 50 best-scoring surfaced rows were
+    already closed, and the "new" sections did not check."""
+
+    def test_a_new_listing_whose_deadline_has_passed_is_left_out(self, store, config):
+        add(store, title="Closed", closing_date=TODAY - timedelta(days=1),
+            eligibility_verdict="open")
+        add(store, title="Open", eligibility_verdict="open", source_ids="o")
+        digest = build(store, config, today=TODAY, since=None)
+        section = next(s for s in digest.sections if s.key == "open")
+        assert [j.title for j in section.jobs] == ["Open"]
+        assert digest.stats["hidden"] == 1
+
+    def test_an_undated_listing_nothing_has_seen_in_weeks_is_left_out(
+        self, store, config
+    ):
+        add(store, title="Vanished", first_seen=TODAY - timedelta(days=80),
+            last_seen=TODAY - timedelta(days=60))
+        add(store, title="Dated", first_seen=TODAY - timedelta(days=80),
+            last_seen=TODAY - timedelta(days=60), source_ids="d",
+            closing_date=TODAY + timedelta(days=30))
+        digest = build(store, config, today=TODAY, since=None)
+        titles = [j.title for s in digest.sections for j in s.jobs]
+        assert titles == ["Dated"]          # a stated future deadline is proof
+
+    def test_an_expired_listing_never_fires_an_urgent_alert(self, store, config):
+        add(store, closing_date=TODAY - timedelta(days=1))
+        assert urgent_candidates(store.all_jobs(), config, today=TODAY) == []
+
+    def test_a_shortlisted_row_stays_on_the_nag_list_briefly_after_closing(
+        self, store, config
+    ):
+        add(store, title="Just closed", status="shortlisted",
+            closing_date=TODAY - timedelta(days=3))
+        add(store, title="Long closed", status="shortlisted", source_ids="l",
+            closing_date=TODAY - timedelta(days=40))
+        digest = build(store, config, today=TODAY, since=None)
+        nag = next(s for s in digest.sections if s.key == "shortlisted")
+        assert [j.title for j in nag.jobs] == ["Just closed"]
+        assert "closed 3d ago" in render_text(digest)
+
+    def test_the_footer_counts_one_population(self, store, config):
+        add(store, title="Live", closing_date=TODAY + timedelta(days=20))
+        add(store, title="Dead", closing_date=TODAY - timedelta(days=20),
+            source_ids="dead")
+        add(store, title="Senior", role_level="professional", source_ids="s")
+        stats = build(store, config, today=TODAY, since=None).stats
+        assert stats["surfaced"] == 1
+        assert stats["with_deadline"] == 1      # was 2: the dead one counted
+        assert stats["hidden"] == 1
+        assert (stats["filed_year"], stats["filed_other"]) == (0, 1)
+        assert stats["stored"] == 3
+
+
+class TestWhatHeHasAlreadyBeenShown:
+    """He reads only the emails and never marks the sheet, so "seen" has to
+    come from what the digests themselves showed."""
+
+    def test_a_listing_ingested_after_that_days_digest_is_new_next_week(
+        self, store, config
+    ):
+        """Strict `first_seen > since` lost it forever: on a catch-up boot the
+        digest can run before the ingest, and then first_seen == since."""
+        last_digest = TODAY - timedelta(days=7)
+        add(store, title="Same day", first_seen=last_digest)
+        digest = build(store, config, today=TODAY, since=last_digest)
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert [j.title for j in section.jobs] == ["Same day"]
+
+    def test_a_listing_already_shown_is_not_new_again(self, store, config):
+        last_digest = TODAY - timedelta(days=7)
+        job = add(store, title="Shown last week", first_seen=last_digest)
+        store.record_alert(job.id, last_digest, "digest")
+        digest = build(store, config, today=TODAY, since=last_digest)
+        assert digest.is_empty
+
+    def test_live_listings_never_shown_get_their_own_section(self, store, config):
+        since = TODAY - timedelta(days=7)
+        shown = add(store, title="Shown", first_seen=TODAY - timedelta(days=20))
+        store.record_alert(shown.id, since, "digest")
+        add(store, title="Missed", first_seen=TODAY - timedelta(days=20),
+            source_ids="m")
+        digest = build(store, config, today=TODAY, since=since)
+        earlier = next(s for s in digest.sections if s.key == "earlier")
+        assert [j.title for j in earlier.jobs] == ["Missed"]
+
+    def test_record_shown_then_nothing_repeats(self, store, config):
+        since = TODAY - timedelta(days=7)
+        add(store, title="Fresh")
+        add(store, title="Backlog", first_seen=TODAY - timedelta(days=20),
+            source_ids="b")
+        first = build(store, config, today=TODAY, since=since)
+        assert record_shown(store, first) == 2
+        again = build(store, config, today=TODAY, since=since)
+        assert again.is_empty
+
+    def test_building_a_digest_records_nothing(self, store, config):
+        """A dry run must not mark listings as seen that he never saw."""
+        add(store, title="Fresh")
+        build(store, config, today=TODAY, since=None)
+        assert store.already_alerted("digest") == set()
+
+    def test_the_closing_section_says_which_deadlines_are_repeats(
+        self, store, config
+    ):
+        seen = add(store, title="Old deadline", company="Cochlear",
+                   company_norm="cochlear", closing_date=TODAY + timedelta(days=2))
+        store.record_alert(seen.id, TODAY - timedelta(days=7), "digest")
+        add(store, title="New deadline", source_ids="n",
+            closing_date=TODAY + timedelta(days=3))
+        text = render_text(build(store, config, today=TODAY, since=None))
+        assert "Old deadline  [seen before]" in text
+        assert "New deadline  [NEW]" in text
+
+
+class TestOneProgramIsOneEntry:
+    """WSP advertises one summer program as a dozen listings, one per
+    discipline. On 2026-09-19 they held ten consecutive places in the ranking."""
+
+    def _wsp(self, store, n, **kw):
+        return [
+            add(store, title=f"Summer Internship - Discipline {i}", company="WSP",
+                company_norm="wsp", source_ids=f"w{i}", score=50.0 + i,
+                closing_date=TODAY + timedelta(days=20), **kw)
+            for i in range(n)
+        ]
+
+    def test_siblings_sharing_a_deadline_render_as_one_entry(self, store, config):
+        self._wsp(store, 5)
+        add(store, title="Something else", company="Cochlear",
+            company_norm="cochlear", source_ids="c", score=10.0)
+        digest = build(store, config, today=TODAY, since=None)
+        section = next(s for s in digest.sections if s.key == "unknown")
+        assert len(section.entries) == 2
+        group = section.entries[0]
+        assert len(group.jobs) == 5
+        assert group.lead.title == "Summer Internship - Discipline 4"   # best first
+        assert section.total == 6 and section.hidden == 0
+        text = render_text(digest)
+        assert "WSP — 5 roles, one deadline" in text
+        assert text.count("- Summer Internship - Discipline") == 5      # every link kept
+        assert "5 roles, one deadline" in render_html(digest)
+
+    def test_the_cap_counts_entries_so_one_employer_cannot_fill_a_section(
+        self, store
+    ):
+        tight = Config({"digest": {"caps": {"unknown": 2}}})
+        self._wsp(store, 6)
+        add(store, title="Other A", company="A", company_norm="a", source_ids="a",
+            score=5.0)
+        add(store, title="Other B", company="B", company_norm="b", source_ids="b",
+            score=4.0)
+        section = next(s for s in build(store, tight, today=TODAY, since=None).sections
+                       if s.key == "unknown")
+        assert [e.lead.company for e in section.entries] == ["WSP", "A"]
+        assert section.hidden == 1
+
+    def test_two_roles_are_not_a_program(self, store, config):
+        self._wsp(store, 2)
+        section = next(s for s in build(store, config, today=TODAY, since=None).sections
+                       if s.key == "unknown")
+        assert len(section.entries) == 2
+
+    def test_undated_listings_are_never_grouped(self, store, config):
+        """Without a shared deadline, one employer's roles are just roles --
+        grouping on the name alone folds a recruiter's whole book into a line."""
+        for i in range(4):
+            add(store, title=f"Role {i}", company="Recruiter",
+                company_norm="recruiter", source_ids=f"r{i}")
+        section = next(s for s in build(store, config, today=TODAY, since=None).sections
+                       if s.key == "unknown")
+        assert len(section.entries) == 4

@@ -34,6 +34,7 @@ from email.message import Message
 from pathlib import Path
 
 from src.config import MAIL_DIR, Config
+from src.ingest import run_date
 from src.models import Job
 from src.parsers import known_sources, parse_message
 
@@ -383,6 +384,7 @@ def _replay(
 
     stats.replayed_from = run_id
     stats.run_id = run_id
+    today = run_date(run_id, today)       # when it was seen, not when replayed
     jobs: list[Job] = []
 
     for source_dir in sorted(_run_dir(run_id).iterdir()):

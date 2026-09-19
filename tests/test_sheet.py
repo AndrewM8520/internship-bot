@@ -306,6 +306,11 @@ class FakeTopWorksheet(FakeWorksheet):
         self.grid = [[str(v) for v in row] for row in values]
 
 
+#: The day after _job()'s first_seen/last_seen. The tab shows what is live
+#: TODAY, so a test that lets the wall clock decide that rots as it ages.
+TOP_TODAY = date(2026, 8, 2)
+
+
 def _config(**over):
     from src.config import Config
 
@@ -333,7 +338,7 @@ class TestTopView:
         undated_high = _surfaced(store, source_ids="a:3", score=80.0)
         undated_low = _surfaced(store, source_ids="a:4", score=20.0)
 
-        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
         assert [j.id for j in view.rows()] == [
             soon.id, far.id, undated_high.id, undated_low.id
         ]
@@ -345,7 +350,7 @@ class TestTopView:
         undated = _surfaced(store, source_ids="a:1", score=99.0)
         dated = _surfaced(store, source_ids="a:2", score=1.0,
                           closing_date=date(2027, 1, 1))
-        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
         assert [j.id for j in view.rows()] == [dated.id, undated.id]
 
     def test_only_rows_that_pass_all_three_gates_appear(self, store):
@@ -359,7 +364,7 @@ class TestTopView:
         _job(store, source_ids="a:4", eligibility_verdict="open",
              role_level="student", relevance="off_topic")         # wrong field
 
-        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
         assert [j.id for j in view.rows()] == [good.id]
 
     def test_acted_on_listings_drop_off(self, store):
@@ -371,7 +376,7 @@ class TestTopView:
         _surfaced(store, source_ids="a:2", status="not_interested")
         _surfaced(store, source_ids="a:3", status="rejected")
 
-        view = TopView(FakeTopWorksheet(), store, _config(), dry_run=True)
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
         assert [j.id for j in view.rows()] == [kept.id]
 
     def test_it_is_capped(self, store):
@@ -379,7 +384,7 @@ class TestTopView:
 
         for i in range(10):
             _surfaced(store, source_ids=f"a:{i}", score=float(i))
-        view = TopView(FakeTopWorksheet(), store, _config(top_limit=3),
+        view = TopView(FakeTopWorksheet(), store, _config(top_limit=3), today=TOP_TODAY,
                        dry_run=True)
         assert len(view.rows()) == 3
 
@@ -391,7 +396,7 @@ class TestTopView:
 
         _surfaced(store, source_ids="a:1")
         worksheet = FakeTopWorksheet([["old"] * len(TOP_HEADERS)] * 40)
-        TopView(worksheet, store, _config()).write()
+        TopView(worksheet, store, _config(), today=TOP_TODAY).write()
 
         assert worksheet.cleared == 1
         assert len(worksheet.grid) == 3          # note + header + one listing
@@ -403,7 +408,7 @@ class TestTopView:
 
         _surfaced(store, source_ids="a:1")
         worksheet = FakeTopWorksheet()
-        stats = TopView(worksheet, store, _config(), dry_run=True).write()
+        stats = TopView(worksheet, store, _config(), today=TOP_TODAY, dry_run=True).write()
         assert worksheet.cleared == 0
         assert worksheet.grid == []
         assert stats.rows_updated == 1
@@ -420,7 +425,7 @@ class TestTopView:
             def get_all_values(self):
                 raise AssertionError("the ranked tab must never be read back")
 
-        TopView(Explodes(), store, _config()).write()
+        TopView(Explodes(), store, _config(), today=TOP_TODAY).write()
 
     def test_the_phone_columns_stay_narrow_and_lead_with_the_title(self):
         from src.sheet import TOP_HEADERS
@@ -473,3 +478,29 @@ class TestOpenNamed:
         with pytest.raises(TimeoutError):
             open_named(book, "jobs", cols=31)
         assert book.added == [], "a timeout must never create a second tab"
+
+
+class TestTopViewShowsOnlyWhatIsLive:
+    """On 2026-09-19 this tab was 60 closed listings out of 60: it sorts by
+    deadline ascending and admitted expired rows, so the longest-closed came
+    first. No test had ever built a row with a deadline in the past."""
+
+    def test_expired_and_stale_rows_are_left_off(self, store):
+        from src.sheet import TopView
+
+        live = _surfaced(store, source_ids="a:1", closing_date=date(2026, 8, 20))
+        _surfaced(store, source_ids="a:2", closing_date=date(2026, 7, 1))
+        _surfaced(store, source_ids="a:3", last_seen=date(2026, 5, 1))
+        undated = _surfaced(store, source_ids="a:4")
+
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY,
+                       dry_run=True)
+        assert [j.id for j in view.rows()] == [live.id, undated.id]
+
+    def test_closing_today_still_shows(self, store):
+        from src.sheet import TopView
+
+        job = _surfaced(store, source_ids="a:1", closing_date=TOP_TODAY)
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY,
+                       dry_run=True)
+        assert [j.id for j in view.rows()] == [job.id]

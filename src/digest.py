@@ -29,14 +29,25 @@ import html
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from src.models import SURFACED_VERDICTS, Job
-from src.relevance import SURFACED_RELEVANCE
-from src.rolelevel import SURFACED_LEVELS
+from src.models import Job
 from src.notify import Message
 from src.store import Store
+from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
+    hide_after_days,
+    is_expired,
+    is_live,
+    is_stale,
+    is_surfaced,
+)
 
 #: Statuses that mean "I have already acted on this".
 ACTED = frozenset({"applied", "interviewing", "rejected", "not_interested"})
+
+#: alerts_sent.kind for "a digest showed this listing".
+DIGEST_KIND = "digest"
+
+#: Verdicts that file a listing for a later year rather than reject it.
+FILED_VERDICTS = frozenset({"penultimate_only", "final_year", "graduates_only"})
 
 VERDICT_LABEL = {
     "open": "open to your year level",
@@ -46,12 +57,40 @@ VERDICT_LABEL = {
 
 
 @dataclass
+class Entry:
+    """One thing to read: a listing, or one employer's program.
+
+    WSP advertises a single summer program as a dozen listings, one per
+    discipline, all closing the same day. As a dozen digest rows that is one
+    decision occupying every slot of a capped section -- on 2026-09-19 ten
+    consecutive places in the ranking were WSP at 52.8. `jobs` is best-scoring
+    first; a plain listing is an Entry of one.
+    """
+
+    jobs: list[Job]
+
+    @property
+    def lead(self) -> Job:
+        return self.jobs[0]
+
+    @property
+    def is_group(self) -> bool:
+        return len(self.jobs) > 1
+
+
+@dataclass
 class Section:
     key: str
     heading: str
     blurb: str
     jobs: list[Job] = field(default_factory=list)
     total: int = 0          # before the cap, so the digest can say "+N more"
+    #: What is rendered. `jobs` is the same listings, flat.
+    entries: list[Entry] = field(default_factory=list)
+
+    def __post_init__(self):
+        if not self.entries:
+            self.entries = [Entry([job]) for job in self.jobs]
 
     @property
     def hidden(self) -> int:
@@ -89,6 +128,14 @@ class Digest:
     #: otherwise visible only in journalctl: the digest keeps arriving happily
     #: from a stale store, and "0 new" is the only tell.
     stale_days: int | None = None
+    #: Ids that some earlier digest already showed. Only the closing section
+    #: repeats a listing week to week, so only it says which ones are repeats.
+    seen_before: frozenset[str] = frozenset()
+
+    @property
+    def rendered_ids(self) -> list[str]:
+        """Every listing this digest actually shows, for run_digest to record."""
+        return [job.id for section in self.sections for job in section.jobs]
 
     @property
     def is_empty(self) -> bool:
@@ -96,31 +143,6 @@ class Digest:
             not any(section.jobs for section in self.sections)
             and not self.changed_pages
         )
-
-
-def is_surfaced(job: Job) -> bool:
-    """Worth showing a first-year at all.
-
-    TWO gates, because there are two independent ways a listing can be wrong
-    for this reader, and each one alone lets the other through:
-
-      * eligibility -- what year the listing wants. Filters graduate programs
-        and penultimate-only vacation schemes.
-      * role level  -- whether it is a student role in the first place.
-        Filters "Senior Anthropologist", "Software Engineer", "Maintenance
-        Fitter": full-time positions that never mention a year level, so
-        eligibility correctly returns `unknown` and, before this gate
-        existed, they were shown.
-      * relevance   -- whether it is engineering. Filters "Chef de Cuisine"
-        and a JPMorgan finance traineeship: real student roles, wrong field.
-
-    Nothing is deleted by failing either gate. It stays in the sheet.
-    """
-    return (
-        job.eligibility_verdict in SURFACED_VERDICTS
-        and job.role_level in SURFACED_LEVELS
-        and job.relevance in SURFACED_RELEVANCE
-    )
 
 
 def _open_and_unacted(job: Job) -> bool:
@@ -137,6 +159,69 @@ def _rank(jobs: list[Job]) -> list[Job]:
     return sorted(jobs, key=lambda j: j.score, reverse=True)
 
 
+def group_by_employer_deadline(jobs: list[Job]) -> list[list[Job]]:
+    """Bucket by (employer, deadline), preserving the input order.
+
+    Keyed on `company_norm` so "WSP" and "WSP Australia" group; a row with no
+    normalised company keys on its own id rather than joining a bucket of
+    unrelated employers with blank names.
+    """
+    order: list[tuple[str, date | None]] = []
+    groups: dict[tuple[str, date | None], list[Job]] = {}
+    for job in jobs:
+        key = (job.company_norm or f"\x00{job.id}", job.closing_date)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(job)
+    return [groups[key] for key in order]
+
+
+def _entries(jobs: list[Job], group_min: int) -> list[Entry]:
+    """Collapse one employer's same-deadline listings into a single entry.
+
+    Only listings that STATE a deadline are grouped. A shared closing date is
+    the evidence that twelve listings are one program; without it, two roles
+    at one employer are just two roles, and merging them on the company name
+    alone would fold a recruiter's whole unrelated book into one line.
+
+    An entry takes the position of its first listing, so the section keeps
+    whatever order it was given.
+    """
+    if group_min <= 1:
+        return [Entry([job]) for job in jobs]
+    out: list[Entry] = []
+    placed: dict[tuple[str, date], Entry] = {}
+    sizes = {
+        (bucket[0].company_norm, bucket[0].closing_date): len(bucket)
+        for bucket in group_by_employer_deadline(jobs)
+    }
+    for job in jobs:
+        key = (job.company_norm, job.closing_date)
+        groupable = (
+            job.closing_date is not None and job.company_norm
+            and sizes.get(key, 0) >= group_min
+        )
+        if not groupable:
+            out.append(Entry([job]))
+        elif key in placed:
+            placed[key].jobs.append(job)
+        else:
+            placed[key] = Entry([job])
+            out.append(placed[key])
+    for entry in out:
+        entry.jobs.sort(key=lambda j: -j.score)
+    return out
+
+
+def _section(key, heading, blurb, jobs, cap, group_min) -> Section:
+    """Cap counts ENTRIES, as the urgent cap counts emails: it protects
+    attention, and an employer's twelve disciplines cost one glance."""
+    entries = _entries(jobs, group_min)[:cap]
+    shown = [job for entry in entries for job in entry.jobs]
+    return Section(key, heading, blurb, shown, len(jobs), entries)
+
+
 def build(
     store: Store,
     config,
@@ -148,24 +233,42 @@ def build(
     since = since if since is not None else store.get_last_digest()
 
     closing_days = int(config.get("digest.closing_within_days", 7))
+    keep_closed = int(config.get("digest.keep_closed_shortlist_days", 14))
+    group_min = int(config.get("digest.group_min", 3))
+    hide_after = hide_after_days(config)
     caps = {
         "closing": int(config.get("digest.caps.closing", 15)),
         "open": int(config.get("digest.caps.open", 10)),
         "soft": int(config.get("digest.caps.soft", 10)),
         "unknown": int(config.get("digest.caps.unknown", 10)),
+        "earlier": int(config.get("digest.caps.earlier", 10)),
         "shortlisted": int(config.get("digest.caps.shortlisted", 15)),
     }
 
     jobs = store.all_jobs()
     surfaced = [j for j in jobs if is_surfaced(j)]
+    # Everything below is built from `live`, not `surfaced`: a listing whose
+    # deadline has passed, or that nothing has seen in weeks, is not news.
+    live = [j for j in surfaced if is_live(j, today, hide_after)]
+    # He reads only these emails and never marks anything in the sheet, so
+    # "has he seen this?" cannot come from `status`. It comes from what the
+    # digests themselves have shown.
+    shown_before = frozenset(store.already_alerted(DIGEST_KIND))
 
     def is_new(job: Job) -> bool:
         # No previous digest means the first one covers everything currently
         # surfaced, rather than nothing.
-        return since is None or (job.first_seen is not None and job.first_seen > since)
+        #
+        # `>=`, with the shown-set doing the de-duplication. It was a strict
+        # `>`, which lost a listing forever if it was ingested on a digest day
+        # AFTER the digest ran (a catch-up boot starts both timers at once):
+        # first_seen == since, so it was never "after" any watermark.
+        if job.id in shown_before:
+            return False
+        return since is None or (job.first_seen is not None and job.first_seen >= since)
 
     closing_soon = [
-        j for j in surfaced
+        j for j in live
         if _open_and_unacted(j)
         and (days := _days_left(j, today)) is not None
         and 0 <= days <= closing_days
@@ -175,7 +278,7 @@ def build(
 
     def bucket(verdict: str) -> list[Job]:
         return _rank([
-            j for j in surfaced
+            j for j in live
             if j.eligibility_verdict == verdict
             and is_new(j)
             and _open_and_unacted(j)
@@ -184,38 +287,67 @@ def build(
 
     new_open, new_soft, new_unknown = bucket("open"), bucket("soft_penultimate"), bucket("unknown")
 
+    # Live, not new this week, and never shown. Each "new" section is capped
+    # at ten, so in a busy week most new listings are never shown at all, and
+    # a listing that starts passing a gate after a rule change arrives with an
+    # old first_seen. With the sheet unread, this is their only way in.
+    earlier = _rank([
+        j for j in live
+        if not is_new(j)
+        and j.id not in shown_before
+        and _open_and_unacted(j)
+        and j.id not in closing_ids
+    ])
+
     shortlisted = _rank([
         j for j in surfaced
         if j.status == "shortlisted" and j.id not in closing_ids
+        and not is_stale(j, today, hide_after)
+        and not (is_expired(j, today) and -_days_left(j, today) > keep_closed)
     ])
 
     sections = [
-        Section("closing", f"Closing within {closing_days} days",
-                "Deadline first. Everything else can wait a week; these cannot.",
-                closing_soon[:caps["closing"]], len(closing_soon)),
-        Section("open", "New and open to your year level",
-                "The classifier found explicit language saying all students may apply.",
-                new_open[:caps["open"]], len(new_open)),
-        Section("soft", "New, penultimate preferred but open",
-                "Worth a manual read — this is where the Arup-type wording lands.",
-                new_soft[:caps["soft"]], len(new_soft)),
-        Section("unknown", "New, year level not stated",
-                "The listing text never said. Most postings are like this — it is "
-                "not evidence that you are eligible, or that you are not.",
-                new_unknown[:caps["unknown"]], len(new_unknown)),
-        Section("shortlisted", "Shortlisted, still not applied",
-                "The nag list.",
-                shortlisted[:caps["shortlisted"]], len(shortlisted)),
+        _section("closing", f"Closing within {closing_days} days",
+                 "Deadline first. Everything else can wait a week; these cannot.",
+                 closing_soon, caps["closing"], group_min),
+        _section("open", "New and open to your year level",
+                 "The classifier found explicit language saying all students may apply.",
+                 new_open, caps["open"], group_min),
+        _section("soft", "New, penultimate preferred but open",
+                 "Worth a manual read — this is where the Arup-type wording lands.",
+                 new_soft, caps["soft"], group_min),
+        _section("unknown", "New, year level not stated",
+                 "The listing text never said. Most postings are like this — it is "
+                 "not evidence that you are eligible, or that you are not.",
+                 new_unknown, caps["unknown"], group_min),
+        _section("earlier", "Still open from earlier weeks, not shown before",
+                 "Found before this week but never made it into a digest. Best first.",
+                 earlier, caps["earlier"], group_min),
+        _section("shortlisted", "Shortlisted, still not applied",
+                 "The nag list.",
+                 shortlisted, caps["shortlisted"], group_min),
     ]
 
+    # One population throughout: `live`. The footer used to count every
+    # surfaced row, expired ones included, under sections that showed only
+    # unacted ones -- two different denominators on one page.
+    not_surfaced = [j for j in jobs if not is_surfaced(j)]
+    filed_year = sum(
+        1 for j in not_surfaced if j.eligibility_verdict in FILED_VERDICTS
+    )
     stats = {
-        "new": sum(1 for j in surfaced if is_new(j)),
-        "surfaced": len(surfaced),
+        "new": sum(1 for j in live if is_new(j)),
+        "surfaced": len(live),
         "stored": len(jobs),
         "applied": sum(1 for j in jobs if j.status == "applied"),
         "shortlisted": sum(1 for j in jobs if j.status == "shortlisted"),
-        "filed_for_2028": len(jobs) - len(surfaced),
-        "with_deadline": sum(1 for j in surfaced if j.closing_date),
+        # Was one number, `filed_for_2028`, labelled "penultimate/graduate-
+        # only" but counting every unsurfaced row -- professional and
+        # off-topic ones too, which are most of them.
+        "filed_year": filed_year,
+        "filed_other": len(not_surfaced) - filed_year,
+        "hidden": len(surfaced) - len(live),
+        "with_deadline": sum(1 for j in live if j.closing_date),
     }
 
     urgent = len(closing_soon)
@@ -233,7 +365,19 @@ def build(
         sheet_url=_sheet_url(),
         changed_pages=changed_pages(store, config, today=today, since=since),
         stale_days=_staleness(jobs, config, today=today),
+        seen_before=shown_before,
     )
+
+
+def record_shown(store: Store, digest: Digest) -> int:
+    """Remember what this digest showed. Call only after a real send.
+
+    A dry run must not record: it would mark listings as seen that he never
+    saw, and they would never be offered again.
+    """
+    for job_id in digest.rendered_ids:
+        store.record_alert(job_id, digest.generated, DIGEST_KIND)
+    return len(digest.rendered_ids)
 
 
 def _staleness(jobs: list[Job], config, *, today: date) -> int | None:
@@ -348,6 +492,20 @@ def _deadline_note(job: Job, today: date) -> str:
     return f"closes in {days}d ({job.closing_date:%a %d %b})"
 
 
+def _seen_tag(section: Section, entry: Entry, digest: Digest) -> str:
+    """NEW / seen before, on the closing section only.
+
+    It is the one section that repeats a listing week to week -- correctly, a
+    deadline should not be shown once and dropped -- so it is the one place
+    the reader otherwise re-triages what he has already decided about.
+    """
+    if section.key != "closing":
+        return ""
+    if all(job.id in digest.seen_before for job in entry.jobs):
+        return "  [seen before]"
+    return "  [NEW]"
+
+
 def render_text(digest: Digest) -> str:
     lines = [f"internship digest — {digest.generated:%a %d %b %Y}"]
     if digest.since:
@@ -368,9 +526,15 @@ def render_text(digest: Digest) -> str:
             continue
         lines.append(f"{section.heading.upper()}  ({section.total})")
         lines.append("-" * 68)
-        for job in section.jobs:
+        for entry in section.entries:
+            job = entry.lead
             note = _deadline_note(job, digest.generated)
-            lines.append(f"  {job.score:5.1f}  {job.company or '?'} — {job.title}")
+            tag = _seen_tag(section, entry, digest)
+            if entry.is_group:
+                lines.append(f"  {job.score:5.1f}  {job.company or '?'} — "
+                             f"{len(entry.jobs)} roles, one deadline{tag}")
+            else:
+                lines.append(f"  {job.score:5.1f}  {job.company or '?'} — {job.title}{tag}")
             detail = "  ".join(x for x in (
                 job.location or "location unknown",
                 _relocation_note(job),
@@ -378,12 +542,17 @@ def render_text(digest: Digest) -> str:
                 note,
             ) if x)
             lines.append(f"         {detail}")
-            if job.eligibility_evidence:
-                lines.append(f"         evidence: {job.eligibility_evidence[:100]}")
-            lines.append(f"         {job.url}")
+            if entry.is_group:
+                for member in entry.jobs:
+                    lines.append(f"         - {member.title}")
+                    lines.append(f"           {member.url}")
+            else:
+                if job.eligibility_evidence:
+                    lines.append(f"         evidence: {job.eligibility_evidence[:100]}")
+                lines.append(f"         {job.url}")
             lines.append("")
         if section.hidden:
-            lines.append(f"  … {section.hidden} more in the sheet")
+            lines.append(f"  … {section.hidden} more not shown")
         lines.append("")
 
     # Last, and deliberately so. PLAN.md s9 orders the digest by urgency and
@@ -412,8 +581,11 @@ def render_text(digest: Digest) -> str:
         f"{s['shortlisted']} shortlisted"
     )
     lines.append(
-        f"{s['filed_for_2028']} filed as penultimate/graduate-only for 2028 "
-        f"(in the sheet, not here)"
+        f"{s['filed_year']} filed as penultimate/graduate-only for 2028 · "
+        f"{s['filed_other']} filed as not a student or engineering role"
+    )
+    lines.append(
+        f"{s['hidden']} left out as closed or not seen by any source in weeks"
     )
     lines.append(
         f"{s['with_deadline']}/{s['surfaced']} have a stated closing date — "
@@ -467,19 +639,42 @@ def render_html(digest: Digest) -> str:
             f'<div style="color:#666;font-size:13px;margin-bottom:10px">'
             f'{_esc(section.blurb)}</div>'
         )
-        for job in section.jobs:
+        for entry in section.entries:
+            job = entry.lead
             note = _deadline_note(job, digest.generated)
             note_html = (
                 f'<span style="color:#b00020;font-weight:600">{_esc(note)}</span>'
                 if note and "closed" not in note else _esc(note)
             )
+            tag = _seen_tag(section, entry, digest).strip().strip("[]")
+            tag_html = (
+                f' <span style="color:{"#0a7d33" if tag == "NEW" else "#888"};'
+                f'font-size:12px;font-weight:600">{_esc(tag)}</span>' if tag else ''
+            )
+            if entry.is_group:
+                head = (
+                    f'<div style="font-weight:600">{_esc(job.company or "?")} — '
+                    f'{len(entry.jobs)} roles, one deadline{tag_html}</div>'
+                )
+                members = '<ul style="margin:6px 0 0;padding-left:18px">' + "".join(
+                    f'<li><a href="{_esc(m.url)}" style="color:#0b57d0;'
+                    f'text-decoration:none">{_esc(m.title)}</a></li>'
+                    for m in entry.jobs
+                ) + '</ul>'
+            else:
+                head = (
+                    f'<div><a href="{_esc(job.url)}" '
+                    f'style="color:#0b57d0;text-decoration:none;font-weight:600">'
+                    f'{_esc(job.title)}</a>{tag_html}</div>'
+                )
+                members = ''
             body.append(
                 '<div style="padding:10px 0;border-top:1px solid #eee">'
-                f'<div><a href="{_esc(job.url)}" '
-                f'style="color:#0b57d0;text-decoration:none;font-weight:600">'
-                f'{_esc(job.title)}</a></div>'
-                f'<div style="color:#333">{_esc(job.company or "?")}'
-                f'<span style="color:#888"> · {_esc(job.location or "location unknown")}'
+                + head
+                + (f'<div style="color:#333">{_esc(job.company or "?")}'
+                   if not entry.is_group else '<div style="color:#333">')
+                + f'<span style="color:#888">{"" if entry.is_group else " · "}'
+                f'{_esc(job.location or "location unknown")}'
                 f' · score {job.score:.0f}</span></div>'
                 + (f'<div style="color:#0a7d33;font-size:13px">'
                    f'{_esc(_relocation_note(job))}</div>'
@@ -490,13 +685,14 @@ def render_html(digest: Digest) -> str:
                 + '</div>'
                 + (f'<div style="color:#888;font-size:12px">'
                    f'{_esc(job.eligibility_evidence[:140])}</div>'
-                   if job.eligibility_evidence else '')
+                   if job.eligibility_evidence and not entry.is_group else '')
+                + members
                 + '</div>'
             )
         if section.hidden:
             body.append(
                 f'<div style="color:#888;font-size:13px;padding-top:6px">'
-                f'… {section.hidden} more in the sheet</div>'
+                f'… {section.hidden} more not shown</div>'
             )
 
     if digest.changed_pages:
@@ -528,8 +724,9 @@ def render_html(digest: Digest) -> str:
         f'<div style="color:#666;font-size:13px">'
         f"<b>{s['new']}</b> new · <b>{s['surfaced']}</b> worth looking at · "
         f"<b>{s['applied']}</b> applied · <b>{s['shortlisted']}</b> shortlisted<br>"
-        f"{s['filed_for_2028']} filed as penultimate/graduate-only for 2028 — "
-        f"in the sheet, not here<br>"
+        f"{s['filed_year']} filed as penultimate/graduate-only for 2028 · "
+        f"{s['filed_other']} filed as not a student or engineering role<br>"
+        f"{s['hidden']} left out as closed or not seen by any source in weeks<br>"
         f"{s['with_deadline']}/{s['surfaced']} have a stated closing date; the email "
         f"sources and the employer watchlist supply one, Adzuna never does</div>"
     )
@@ -565,7 +762,7 @@ def urgent_candidates(
     window = int(config.get("scoring.closing_urgency.urgent_days", 5))
     out = [
         j for j in jobs
-        if is_surfaced(j)
+        if is_live(j, today, hide_after_days(config))
         and _open_and_unacted(j)
         and j.id not in already_sent
         and (days := _days_left(j, today)) is not None
@@ -597,15 +794,11 @@ def group_urgent(jobs: list[Job]) -> list[UrgentAlert]:
     normalised company keys on its own id rather than joining a bucket of
     unrelated employers with blank names.
     """
-    order: list[tuple[str, date | None]] = []
-    groups: dict[tuple[str, date | None], UrgentAlert] = {}
-    for job in jobs:
-        key = (job.company_norm or f"\x00{job.id}", job.closing_date)
-        if key not in groups:
-            groups[key] = UrgentAlert(company=job.company, closing_date=job.closing_date)
-            order.append(key)
-        groups[key].jobs.append(job)
-    return [groups[key] for key in order]
+    return [
+        UrgentAlert(company=bucket[0].company, closing_date=bucket[0].closing_date,
+                    jobs=bucket)
+        for bucket in group_by_employer_deadline(jobs)
+    ]
 
 
 def _urgent_one(job: Job, note: str) -> tuple[str, str]:

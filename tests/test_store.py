@@ -199,3 +199,20 @@ def test_merge_does_not_overwrite_existing_user_data(store):
     got = store.get(keep.id)
     assert got.status == "rejected"
     assert got.notes == "mine"
+
+
+def test_update_scores_touches_only_the_score_columns(store):
+    """A rescore must not be able to make a listing look recently seen --
+    aging is keyed on last_seen -- or to touch anything the user typed."""
+    job = _job(last_seen=date(2026, 8, 1), description="original")
+    store.insert(job)
+    store.set_user_columns(job.id, status="shortlisted", notes="call them")
+    before = store.get(job.id)
+
+    assert store.update_scores([(job.id, 61.5, "because")]) == 1
+    after = store.get(job.id)
+
+    assert (after.score, after.score_reason) == (61.5, "because")
+    for column in ("last_seen", "first_seen", "description", "status", "notes",
+                   "title", "closing_date", "eligibility_verdict"):
+        assert getattr(after, column) == getattr(before, column), column

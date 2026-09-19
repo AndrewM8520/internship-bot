@@ -111,10 +111,11 @@ gmail:
     - {folder: "src/prosple",        source: prosple}
     - {folder: "src/indeed",         source: indeed}
     # Still no parser, so this is listed but not fetched (see
-    # src/parsers/__init__.py). As at 2026-08-14 the label holds one marketing
-    # email and no alert. Glassdoor also shares Indeed's listing pool (same
-    # parent), so measure duplication against the store before writing a
-    # parser -- see "Candidate sources" in README.md.
+    # src/parsers/__init__.py). Measured 2026-08-20: the label holds 6 real
+    # alerts, 17 distinct jobs, 0 of them already in the store -- and 0 of 17
+    # would reach the digest, because the saved search is "Audio Engineer
+    # Intern" and Glassdoor matches on "Engineer". The fix is re-scoping the
+    # alert on Glassdoor, then re-measuring; see README "Waiting on the user".
     - {folder: "src/glassdoor",      source: glassdoor}
 
 # src/relevance.py -- the "is this engineering?" gate.
@@ -142,6 +143,16 @@ digest:
   # that reaches the reader otherwise: the digest sends happily from the stale
   # store and "0 new" is the only tell. 0 disables the line.
   stale_after_days: 5
+  # A listing with NO stated deadline that no source has seen for this long is
+  # left out of the emails and the `top` tab (DECIDED 2026-09-19). It is not
+  # deleted and not flagged: src/surfacing.py computes this at read time from
+  # last_seen, so a listing that is seen again simply comes back.
+  hide_after_days_unseen: 45
+  # A shortlisted row stays on the nag list this long after its deadline.
+  keep_closed_shortlist_days: 14
+  # Three or more roles from one employer sharing one deadline are shown as
+  # one entry (WSP's summer program is 12 listings, one per discipline).
+  group_min: 3
   caps:
     # Uncapped, the "year level not stated" section is 376 rows long, which is
     # not a digest -- it is the database with extra steps.
@@ -149,6 +160,10 @@ digest:
     open: 10
     soft: 10
     unknown: 10
+    # Surfaced, still live, and never yet shown in any digest. He reads only
+    # the emails, so without this a listing that misses its one "new" week
+    # (capped out, or surfaced later by a rule change) is never seen at all.
+    earlier: 10
     shortlisted: 15
     # EMAILS per ingest run, not listings. A dozen urgent emails at once is
     # not urgent, it is spam.
@@ -301,6 +316,8 @@ scoring:
     # cannot pay to reach is worth as little as one whose deadline has passed.
     relocation: 0.15
     watchlist: 0.06
+    # Aging for listings with no stated deadline -- see scoring.freshness.
+    freshness: 0.12
     salary: 0.02
     source: 0.02
 
@@ -347,6 +364,53 @@ scoring:
     unstated_value: -0.6       # outside Sydney and silent         -> -9
     refused_value: -1.0        # "at your own expense"             -> -15
 
+  # FIXED 2026-09-19. These two blocks sat under the top-level `relocation:`
+  # key below, one indent level out, from the day they were written -- so
+  # `scoring.source_values` resolved to nothing and every source scored the
+  # 0.4 fallback. The tuned values had never once applied. At weight 0.02 the
+  # cost was ~1 point on a Prosple/GradConnection row; the real hazard was
+  # closing_urgency, where the code defaults happened to equal these numbers,
+  # so retuning urgent_days here would have silently done nothing -- including
+  # to the urgent-alert window. tests/test_config_paths.py now fails if a path
+  # the code reads does not resolve in this file.
+  source_values:
+    adzuna: 0.40
+    gradconnection: 1.00
+    prosple: 1.00
+    seek: 0.50
+    indeed: 0.40
+    linkedin: 0.40
+    watchlist: 0.90
+
+  closing_urgency:
+    urgent_days: 5             # also the urgent-alert window (src/digest.py)
+    boost_days: 7
+
+  # DECIDED 2026-09-19: listings age. Measured that day, 373 of 1053 surfaced
+  # rows had no deadline and were 30+ days old, competing on equal terms with
+  # one found that morning -- nothing in the score knew how old anything was.
+  #
+  # A BONUS factor, applicable ONLY when no closing date is stated. A future
+  # deadline proves the listing is open, and a past one already costs the full
+  # closing_urgency penalty, so neither is aged: stating a deadline must never
+  # cost a listing rank.
+  #
+  # Keyed on days since `last_seen`, not on "was it in this run".
+  # adzuna.max_days_old is 7, so an open listing legitimately drops out of the
+  # query results after a week; grace_days covers that plus a missed run.
+  #
+  # Stepped, not continuous: a smooth decay would change every undated score
+  # on every run and rewrite the whole `jobs` tab each sync for no ranking
+  # difference anyone could see.
+  freshness:
+    grace_days: 14
+    # days unseen -> value (x weights.freshness x 100 = points)
+    steps:
+      21: -0.25                # -3
+      28: -0.50                # -6
+      35: -0.75                # -9
+      45: -1.00                # -12, and hidden from the emails from here on
+
 # src/relocation.py -- "will they pay to get him there?"
 # Patterns here are ADDED to the defaults in the module, not a replacement.
 relocation:
@@ -354,20 +418,6 @@ relocation:
   # Negators are checked first: "relocation assistance is not provided"
   # contains a positive signal by construction.
   negators: []
-
-  source_values:
-    adzuna: 0.40
-    gradconnection: 1.00
-    prosple: 1.00
-    macquarie: 1.00
-    seek: 0.50
-    indeed: 0.40
-    linkedin: 0.40
-    watchlist: 0.90
-
-  closing_urgency:
-    urgent_days: 5             # triggers the urgent alert in Phase 7
-    boost_days: 7
 
 keywords:
   # Role-type terms matter MORE than discipline terms for a first year

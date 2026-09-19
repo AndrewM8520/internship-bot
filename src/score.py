@@ -8,8 +8,8 @@ They are a weighted average, renormalised over whichever ones are applicable,
 so a core factor with no data is dropped from both numerator and denominator
 rather than scored as zero.
 
-BONUS factors (closing urgency, watchlist, salary) are additive on top. Absent
-data contributes exactly nothing.
+BONUS factors (closing urgency, relocation, freshness, watchlist, salary) are
+additive on top. Absent data contributes exactly nothing.
 
 The split matters because pure renormalisation misbehaves on bonus-shaped
 data: adding an applicable factor whose value is below the running average
@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
+from src.surfacing import days_unseen
 from src.textmatch import word_present as _word_present
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
@@ -51,6 +52,8 @@ FACTOR_KINDS = {
     # Additive, and the only factor that is routinely negative. A Sydney role
     # never pays it: it is inapplicable there, not zero.
     "relocation": BONUS,
+    # Aging, for listings that state no deadline. Negative or nothing.
+    "freshness": BONUS,
 }
 
 
@@ -106,6 +109,13 @@ class Scorer:
         ]
         self.title_multiplier = float(kw.get("title_multiplier", 2.0))
         self.saturation = float(kw.get("saturation", 8.0))
+
+        fresh = config.get("scoring.freshness", {}) or {}
+        self.freshness_grace = int(fresh.get("grace_days", 14))
+        self.freshness_steps = sorted(
+            (int(days), float(value))
+            for days, value in (fresh.get("steps", {}) or {}).items()
+        )
 
         reloc = config.get("scoring.relocation", {}) or {}
         self.relocation_supported = float(reloc.get("supported_value", 1.0))
@@ -234,6 +244,38 @@ class Scorer:
         return Factor("relocation", self.relocation_unstated, weight, True,
                       "outside Sydney, no relocation support stated")
 
+    def _freshness(self, job: Job) -> Factor:
+        """How long since any source last reported it (DECIDED 2026-09-19).
+
+        Applicable only to a listing with NO stated deadline. One with a
+        future date is demonstrably open; one with a past date already pays
+        the full closing_urgency penalty and must not pay twice. Either way,
+        stating a deadline never costs rank -- the same rule that made
+        closing_urgency a bonus in the first place.
+
+        Inside the grace period it is inapplicable rather than zero-valued,
+        so a fresh listing's reason is not padded with a factor that says
+        nothing. adzuna.max_days_old is 7: an open listing legitimately goes
+        unseen for a week or more, and that must cost it nothing.
+
+        Stepped so that scores hold still between steps. `today` moves every
+        run; a continuous decay would change every undated score every run.
+        """
+        weight = self.weights.get("freshness", 0.12)
+        if job.closing_date is not None:
+            return Factor("freshness", 0.0, weight, False,
+                          "deadline stated; not aged")
+        unseen = days_unseen(job, self.today)
+        if unseen is None or unseen <= self.freshness_grace:
+            return Factor("freshness", 0.0, weight, False, "seen recently")
+        value = 0.0
+        for days, step_value in self.freshness_steps:
+            if unseen >= days:
+                value = step_value
+        if value == 0.0:
+            return Factor("freshness", 0.0, weight, False, "seen recently")
+        return Factor("freshness", value, weight, True, f"not seen for {unseen}d")
+
     def is_watchlisted(self, company_norm: str) -> bool:
         # src/watchlist.py owns the matching as well as the list, so this and
         # src/relevance.py cannot answer it differently.
@@ -283,6 +325,7 @@ class Scorer:
             self._keyword_fit(job),
             self._location(job),
             self._relocation(job),
+            self._freshness(job),
             self._watchlist(job),
             self._salary(job),
             self._source(job),
@@ -356,3 +399,27 @@ def apply_scores(jobs: list[Job], scorer: Scorer) -> None:
         result = scorer.score(job)
         job.score = result.score
         job.score_reason = result.reason
+
+
+def rescore_store(store, scorer: Scorer) -> int:
+    """Re-score every stored row against `scorer.today`. Returns rows changed.
+
+    Scoring used to run only on the rows an ingest touched, which froze the
+    two factors that depend on the date. Measured 2026-09-19: 76 rows still
+    carried "closes in 0-7d (+20)" for a deadline that had passed, and 34 of
+    the 50 best-scoring surfaced rows were closed. A score is a function of
+    the listing AND today, so every reader re-runs it first -- the ingest, and
+    also the digest and the sheet, so that a broken ingest cannot leave the
+    Saturday email ranking on last week's dates.
+
+    Only rows whose score or reason actually moved are written. Most do not
+    (the freshness factor is stepped for exactly this reason), which keeps a
+    sheet sync from rewriting every row.
+    """
+    changed = []
+    for job in store.all_jobs():
+        result = scorer.score(job)
+        if result.score != job.score or result.reason != job.score_reason:
+            changed.append((job.id, result.score, result.reason))
+    store.update_scores(changed)
+    return len(changed)

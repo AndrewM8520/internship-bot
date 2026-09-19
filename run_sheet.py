@@ -28,6 +28,7 @@ from src.sheet import (
     open_named,
     open_spreadsheet,
 )
+from src.score import Scorer, rescore_store
 from src.store import Store
 
 
@@ -84,6 +85,8 @@ def main(argv=None) -> int:
 
     store = Store(args.db) if args.db else Store()
     try:
+        # Scores depend on today's date; see score.rescore_store.
+        rescore_store(store, Scorer(config))
         sync = SheetSync(worksheet, store, dry_run=args.dry_run)
         if args.pull_only:
             sync.pull()

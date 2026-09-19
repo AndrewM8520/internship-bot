@@ -41,7 +41,7 @@ from src.report import (
     print_sheet_summary,
     print_watchlist_summary,
 )
-from src.score import Scorer, apply_scores
+from src.score import Scorer, apply_scores, rescore_store
 from src.store import Store
 
 MAIL_SOURCES = "gradconnection prosple seek indeed linkedin".split()
@@ -283,10 +283,18 @@ def main(argv=None) -> int:
             job.relocation_support = move.level
             job.relocation_evidence = move.evidence
 
-        apply_scores(touched, Scorer(config))
+        scorer = Scorer(config)
+        apply_scores(touched, scorer)
 
         existing_ids = {j.id for j in existing}
         store.upsert_many(touched, existing_ids)
+
+        # Then everything else. Scoring only `touched` froze closing_urgency
+        # at whatever "today" was when a row was last matched; see
+        # score.rescore_store for what that did to the ranking.
+        rescored = rescore_store(store, scorer)
+        if rescored:
+            print(f"  rescored {rescored} stored rows against today's date")
 
         # Only now are the fetched messages truly handled, so only now do the
         # mailbox watermarks move. Committed earlier, a parser raising between

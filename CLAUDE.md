@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 868 tests, ~28s
+./venv/bin/python -m pytest -q                     # 906 tests, ~32s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -62,8 +62,10 @@ and work against the copy before touching the real store.
 3. **Dedupe** — `src/dedupe.py:reconcile` against the existing store.
 4. **Classify** — four independent classifiers (below), applied only to
    inserted/updated rows.
-5. **Score** — `src/score.py`.
-6. **Persist**, then urgent alerts, then the sheet sync. Alerts before the
+5. **Score** — `src/score.py`, for the touched rows.
+6. **Persist**, then `score.rescore_store` over the **whole** store (scores
+   depend on today's date; scoring only touched rows froze `closing_urgency`
+   for weeks), then urgent alerts, then the sheet sync. Alerts before the
    sheet: a deadline matters more than a spreadsheet refresh.
 
 `run_digest.py` and `run_sheet.py` read the same store independently, so a
@@ -97,7 +99,9 @@ asymmetry is the core design idea, not an inconsistency:
 | `relocation.py` | will they **pay to get him there**? | penalised (see below) |
 
 The first three are **gates**: a listing must pass all three to reach the
-digest (`src/digest.py:is_surfaced`). `relocation` is **not** a gate — it only
+digest (`src/surfacing.py:is_surfaced`). What is actually shown is
+`surfacing.is_live` — surfaced, deadline not passed, and seen by some source
+recently — which the digest, the urgent alert and the `top` tab all share. `relocation` is **not** a gate — it only
 feeds scoring, and only for roles outside Sydney/NSW.
 
 `relocation` penalising silence contradicts the rule the other three follow.
@@ -157,6 +161,17 @@ Employers are read through `src/watchlist.py`, which `score.py` and
 `relevance.py` also use so the list cannot drift.
 
 ## Invariants worth not breaking
+
+- **The reader uses the emails only, never the sheet.** Improvements and
+  health signals go in the digest or an alert. "Has he seen this?" comes from
+  `alerts_sent` (`kind='digest'`, recorded only on a real send), not `status`.
+- **Anything that depends on today's date is computed at read time, not
+  stored.** `is_live` is a predicate, not a column. `score` is stored, so
+  every reader calls `rescore_store` first. `Store.update_scores` writes
+  score columns only — a rescore must never be able to move `last_seen`,
+  which aging is keyed on.
+- **A replay stamps the cached run's date** (`src/ingest/__init__.py:run_date`),
+  so `--replay` against the real store cannot make old listings look fresh.
 
 - **Nothing is ever deleted.** Failing a gate files a row; it does not remove
   it. Offshore watchlist listings are declined at the door (never stored),

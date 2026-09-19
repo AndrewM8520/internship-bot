@@ -28,6 +28,7 @@ from typing import Any
 import requests
 
 from src.config import RAW_DIR, Config
+from src.ingest import run_date
 from src.models import Job
 from src.parsers.links import clean as clean_url
 from src.normalise import (
@@ -299,6 +300,7 @@ def _replay(today: date, stats: FetchStats) -> tuple[list[Job], FetchStats]:
         return [], stats
 
     stats.replayed_from = run_id
+    today = run_date(run_id, today)       # when it was seen, not when replayed
     jobs: list[Job] = []
     for path in sorted(_run_dir(run_id).glob("*.json")):
         try:

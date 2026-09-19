@@ -250,6 +250,22 @@ class Store:
             [row[c] for c in COMPUTED_COLUMNS] + [job.id],
         )
 
+    def update_scores(self, rows: Iterable[tuple[str, float, str]]) -> int:
+        """Write `score` and `score_reason`, and nothing else.
+
+        Not update_computed(): that rewrites every computed column from the
+        object in hand, `last_seen` included, and a rescore must never be able
+        to make a listing look more recently seen than it was -- aging is
+        keyed on that column.
+        """
+        rows = list(rows)
+        self.conn.executemany(
+            "UPDATE jobs SET score = ?, score_reason = ? WHERE id = ?",
+            [(score, reason, job_id) for job_id, score, reason in rows],
+        )
+        self.conn.commit()
+        return len(rows)
+
     def upsert_many(self, jobs: Iterable[Job], existing_ids: set[str]) -> tuple[int, int]:
         inserted = updated = 0
         for job in jobs:
