@@ -23,6 +23,7 @@ from src.config import Config, load_config
 OPTIONAL = {
     "digest.smtp_host", "digest.smtp_port",     # src/notify.py defaults
     "relevance.exclude",                        # replaces the module default
+    "relevance.title_veto",
     "role_level.patterns",                      # extends the module default
     "role_level.description_patterns",
 }

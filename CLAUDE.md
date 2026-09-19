@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 906 tests, ~32s
+./venv/bin/python -m pytest -q                     # 954 tests, ~35s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -59,11 +59,15 @@ and work against the copy before touching the real store.
    before parsing.
 2. **Migrate/backfill** — `store.reclean_urls`, `backfill_*`, `migrate_norms`.
    Runs first so matching compares like with like.
-3. **Dedupe** — `src/dedupe.py:reconcile` against the existing store.
-4. **Classify** — four independent classifiers (below), applied only to
-   inserted/updated rows.
-5. **Score** — `src/score.py`, for the touched rows.
-6. **Persist**, then `score.rescore_store` over the **whole** store (scores
+3. **Reclassify, if the rules changed** — `src/reclassify.py` fingerprints
+   each classifier's `RULES_VERSION` plus the config they read; on a change
+   all four re-run over the whole store and the transitions are printed.
+   Bump `RULES_VERSION` when a classifier's code changes meaning.
+4. **Dedupe** — `src/dedupe.py:reconcile` against the existing store.
+5. **Classify** — four independent classifiers (below), for inserted/updated
+   rows, via `reclassify.Classifiers.apply` (the same path step 3 uses).
+6. **Score** — `src/score.py`, for the touched rows.
+7. **Persist**, then `score.rescore_store` over the **whole** store (scores
    depend on today's date; scoring only touched rows froze `closing_urgency`
    for weeks), then urgent alerts, then the sheet sync. Alerts before the
    sheet: a deadline matters more than a spreadsheet refresh.
@@ -94,8 +98,8 @@ asymmetry is the core design idea, not an inconsistency:
 | Module | Question | Silence means |
 |---|---|---|
 | `eligibility.py` | what **year** does it want? | ignorance → `unknown`, never `open` |
-| `rolelevel.py` | is it a **student role at all**? | absence → not a student role |
-| `relevance.py` | is it **engineering**? | `unclear` → filed, not shown |
+| `rolelevel.py` | is it a **student role at all**? | absence → not a student role; trade `apprentice` is its own filed level |
+| `relevance.py` | is it **engineering**? | `unclear` → filed, not shown; placement `broker`s and admin/clinical titles filed too |
 | `relocation.py` | will they **pay to get him there**? | penalised (see below) |
 
 The first three are **gates**: a listing must pass all three to reach the

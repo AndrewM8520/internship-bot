@@ -21,26 +21,24 @@ from datetime import date
 
 from src.config import MissingSecret, ensure_data_dirs, load_config
 from src.dedupe import find_duplicate_pairs, reconcile
-from src.eligibility import EligibilityClassifier, classify_job
 from src.ingest import adzuna, gmail
 from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
 from src.relevance import RelevanceClassifier
-from src.relevance import classify_job as classify_relevance
 from src.relocation import RelocationClassifier
-from src.relocation import classify_job as classify_relocation
 from src.rolelevel import RoleLevelClassifier
-from src.rolelevel import classify_job as classify_role
 from src.report import (
     emit_json,
     print_eligibility_diagnostics,
     print_listings,
     print_mail_summary,
     print_next_steps,
+    print_reclassification,
     print_run_summary,
     print_sheet_summary,
     print_watchlist_summary,
 )
+from src.reclassify import Classifiers, reclassify_if_stale
 from src.score import Scorer, apply_scores, rescore_store
 from src.store import Store
 
@@ -73,6 +71,9 @@ def parse_args(argv=None):
                    help="skip urgent alerts entirely")
     p.add_argument("--dry-run-email", action="store_true", dest="dry_run_email",
                    help="print urgent alerts instead of sending them")
+    p.add_argument("--reclassify", action="store_true",
+                   help="re-run the classifiers over every stored row even if "
+                        "the rules have not changed")
     p.add_argument("--db", default=None, help="override the SQLite path")
     return p.parse_args(argv)
 
@@ -255,33 +256,21 @@ def main(argv=None) -> int:
             if pairs:
                 print(f"  merged {len(pairs)} newly-detected duplicate rows")
 
+        # Rows already stored were classified under whatever rules were
+        # current when an ingest last touched them. When the rules or their
+        # config have changed since, re-run them over everything -- BEFORE
+        # reconcile, so `existing` is read after the change.
+        reclassified = reclassify_if_stale(store, config, force=args.reclassify)
+        if reclassified is not None and not args.as_json:
+            print_reclassification(reclassified)
+
         existing = store.all_jobs()
         result = reconcile(jobs, existing, threshold=threshold)
 
         touched = result.to_insert + result.to_update
-        classifier = EligibilityClassifier(config)
-        roles = RoleLevelClassifier(config)
-        relevance = RelevanceClassifier(config)
-        relocation = RelocationClassifier(config)
+        classifiers = Classifiers.from_config(config)
         for job in touched:
-            verdict = classify_job(job, classifier)
-            job.eligibility_verdict = verdict.verdict
-            job.eligibility_confidence = verdict.confidence
-            job.eligibility_evidence = verdict.evidence
-            # Separate question from the year level: is this a student role
-            # at all? See src/rolelevel.py.
-            role = classify_role(job, roles)
-            job.role_level = role.level
-            job.role_level_evidence = role.evidence
-            # Third gate: is it engineering? See src/relevance.py.
-            rel = classify_relevance(job, relevance)
-            job.relevance = rel.level
-            job.relevance_evidence = rel.evidence
-            # Not a gate: nothing is filtered on this. It only tells scoring
-            # whether an out-of-Sydney role is affordable. See src/score.py.
-            move = classify_relocation(job, relocation)
-            job.relocation_support = move.level
-            job.relocation_evidence = move.evidence
+            classifiers.apply(job)
 
         scorer = Scorer(config)
         apply_scores(touched, scorer)
@@ -293,7 +282,7 @@ def main(argv=None) -> int:
         # at whatever "today" was when a row was last matched; see
         # score.rescore_store for what that did to the ranking.
         rescored = rescore_store(store, scorer)
-        if rescored:
+        if rescored and not args.as_json:
             print(f"  rescored {rescored} stored rows against today's date")
 
         # Only now are the fetched messages truly handled, so only now do the

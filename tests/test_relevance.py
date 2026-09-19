@@ -154,3 +154,87 @@ class TestConfigurable:
         config = Config({"relevance": {"include": [r"\bwidget\b"]},
                          "keywords": {}, "watchlist": {}})
         assert RelevanceClassifier(config).classify("Widget Intern").level == "relevant"
+
+
+class TestPlacementBrokers:
+    """DECIDED 2026-09-19: filed. They sell placements and title each one like
+    a vacancy, so they pass every gate; five of the thirty best-scoring
+    surfaced rows that day were theirs."""
+
+    @pytest.mark.parametrize("company", [
+        "premium graduate placements", "study and work", "readygrad",
+        "career panacea", "gradability",
+    ])
+    def test_a_broker_is_filed_however_good_the_title(self, company):
+        assert level("Mechanical Engineering Intern", "", company) == "broker"
+
+    def test_the_evidence_names_the_broker_and_where_the_list_lives(self):
+        result = CLASSIFIER.classify("Mechanical Engineer Internship", "",
+                                     "premium graduate placements australia")
+        assert result.evidence == (
+            "pay-to-intern broker: premium graduate placements "
+            "(config brokers.names)"
+        )
+
+    def test_matching_is_whole_word(self):
+        """The `abb` / "abbott" lesson, applied before it bites."""
+        assert level("Engineering Intern", "", "readygrade consulting") == "relevant"
+        assert level("Engineering Intern", "", "study and works") == "relevant"
+
+    def test_broker_is_not_surfaced(self):
+        from src.relevance import SURFACED_RELEVANCE
+
+        assert "broker" not in SURFACED_RELEVANCE
+
+    def test_no_configured_brokers_is_a_no_op(self):
+        bare = RelevanceClassifier(None)
+        assert bare.classify("Engineering Intern", "", "readygrad").level == "relevant"
+
+
+class TestATitleThatNamesAnotherJob:
+    """Admin, clinical and teaching titles admitted by a discipline word that
+    sat beside them. Every title here is from the live store, 2026-09-19."""
+
+    @pytest.mark.parametrize("title, description", [
+        ("Junior Administration Assistant",
+         "Air Dinkum Mechanical Services is seeking a junior..."),
+        ("Engineering Administrative Assistant", ""),
+        ("Trainee Business Administrator", "support our design and construct team"),
+        ("Medical Laboratory Assistant - Pathology Collector / Phlebotomist", ""),
+        ("Laboratory Assistant - Specimen Reception", ""),
+        ("Dental Laboratory Assistant (522430)", ""),
+        ("Trainer/ Assessor - Electrical", ""),
+        ("Casual Teacher (Auto Mechanical - NSW based)", ""),
+        ("Receptionist Administration Assistant", "mechanical workshop"),
+    ])
+    def test_it_is_filed_whatever_discipline_word_is_nearby(self, title, description):
+        assert level(title, description) == "off_topic"
+
+    def test_the_evidence_says_so(self):
+        result = CLASSIFIER.classify("Engineering Administrative Assistant")
+        assert result.evidence == 'title names another job: "Administrative"'
+
+    def test_not_even_a_watchlist_employer_rescues_it(self):
+        """The hatch is for titles SILENT about the field. This one is not."""
+        assert level("Administration Assistant", "", "cochlear") == "off_topic"
+        assert level("Internship (Grid Solutions)", "", "siemens") == "watchlist"
+
+    @pytest.mark.parametrize("title", [
+        # IT stays in (DECIDED 2026-08-12), so `administrator` is not vetoed.
+        "Network Administrator Intern",
+        "Systems Administrator - Graduate Intern",
+        # The informal market PLAN.md s2.2 targets on purpose.
+        "Laboratory Assistant",
+        "Workshop Assistant",
+        "Trade Assistant - Fabrication",
+        # Hands-on work in the title overrides the veto.
+        "Workshop & Administration Assistant",
+    ])
+    def test_what_is_deliberately_not_vetoed(self, title):
+        assert level(title, "engineering workshop") == "relevant"
+
+    def test_the_list_is_replaceable_from_config(self):
+        from src.config import Config
+
+        none = RelevanceClassifier(Config({"relevance": {"title_veto": []}}))
+        assert none.classify("Engineering Administrative Assistant").level == "relevant"

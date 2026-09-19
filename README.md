@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 906 tests
+./venv/bin/python -m pytest -q                     # 954 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -98,12 +98,49 @@ engineers, a Senior Anthropologist and a Chef de Cuisine.
 | `role_level` (`src/rolelevel.py`) | is it a **student role at all**? | absence — not a student role |
 | `relevance` (`src/relevance.py`) | is it **engineering**? | `unclear` — filed, not shown |
 
-Measured on the live store (2026-08-14, 876 rows): **876 stored → 813 pass
-eligibility → 374 also pass role level → 294 also pass relevance.** These are
+Measured on the live store (2026-09-19, 3,055 rows): **3,055 stored → 2,838
+pass eligibility → 874 also pass role level → 539 also pass relevance.** Five
+weeks earlier, at 876 rows, the same chain read 876 → 813 → 374 → 294. These are
 a snapshot, not a constant: they move with every ingest, and with every
 lexicon correction — tightening the relevance gate and the role-level
 description rescue moved the last figure from 304 to 294, and widening
 `assistant` to `assistants?` gave 6 of those back.
+
+### What the first five weeks of real data filed (2026-09-19)
+
+The store tripled and the surfaced list became mostly noise: **1,053 surfaced,
+of which about 75 were unexpired engineering internships in NSW.** Three
+rules, each decided with him, took it to **539**:
+
+| rule | rows it files | how |
+|---|---|---|
+| **Trade apprenticeships** | 421 surfaced (467 stored) | `role_level = apprentice`, a new level outside `SURFACED_LEVELS`. `apprentice` had been a STUDENT marker. A title that *also* says cadet, trainee or intern still passes on that word — "2027 Cadets, Apprentices, Trainees Intake" is a council cadetship — and the description rescue no longer trusts the word at all: it had promoted "Boilermaker" and "Workshop Leading Hand" because the ad mentioned supervising apprentices. |
+| **Pay-to-intern brokers** | 46 surfaced (68 stored) | `relevance = broker`, from `brokers.names` in `config.yaml`, matched whole-word on `company_norm`. They sell placements and title each like a vacancy, so they passed every gate: five of the thirty best-scoring rows were theirs. |
+| **Titles naming another job** | 37 surfaced | `_TITLE_VETO` in `src/relevance.py`: administration, receptionist, payroll, pathology, phlebotomy, dental, teacher, assessor… filed `off_topic` *before* the include pass and the watchlist hatch. "Junior Administration Assistant" had passed on `mechanical` — from the employer's name, *Air Dinkum Mechanical Services*, repeated in the snippet. |
+
+All 514 rows that stopped surfacing were read, not sampled; none is an
+engineering internship, and no row filed as an apprenticeship carries an
+intern/cadet/trainee word. The largest tie in the ranking went from **233
+rows at 17.8** — interstate apprenticeships indistinguishable from one
+another — to 35.
+
+A description-hit threshold was tried before the title veto and was worse:
+"two or more distinct discipline hits" filed *AEMO Internship Pool 2026/27*
+and *GHD Summer Internship Program* while keeping the admin assistants, whose
+snippets say electrical, mechanic **and** mechanical.
+
+Deliberately **not** vetoed: `administrator` (IT roles stay in, decided
+2026-08-12), and the trade/workshop/lab-assistant family — `PLAN.md` §2.2's
+informal market, which the `workshop-lab-assistant` query exists to find.
+
+**Rule changes reach stored rows.** The classifiers only ever ran on rows an
+ingest touched, so a fix reached a few hundred listings and left the rest
+under the old rules. `src/reclassify.py` fingerprints each classifier's
+`RULES_VERSION` *and* the config subtrees they read; when that changes,
+`run_ingest.py` re-runs all four over the whole store and prints every
+transition and every listing whose surfaced state flipped. Against a copy
+(`--db`), that printout is the before/after measurement. `--reclassify`
+forces it.
 
 `relevance` has two escape hatches, because requiring a discipline keyword
 drops real work. A **watchlist employer** is relevant by definition —
@@ -876,6 +913,14 @@ credential in `.env`.
   was chosen deliberately with that stated. See "Can he afford to be there?".
 - **Ingest is not daily.** Four runs a week is a quota decision, not an
   oversight.
+- **Trade apprenticeships are filed** (2026-09-19), as `role_level =
+  apprentice`. Cadets and trainees are untouched, and a title naming both
+  passes on the cadet/trainee word. Do not add `apprentice` to Adzuna's
+  `what_exclude`: it applies to descriptions, and council cadetship ads say
+  "cadets, apprentices, trainees".
+- **Pay-to-intern brokers are filed** (2026-09-19), as `relevance = broker`,
+  from `brokers.names`. Gradability is on the list on the same evidence as
+  the others; remove it there if he says it is a real employer.
 - **He reads the emails, not the sheet** (2026-09-19). All 3,055 rows were
   still `status = new` after five weeks. Every user-visible improvement and
   every health signal has to land in the digest or an alert; nothing may

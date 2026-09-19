@@ -31,6 +31,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+#: Bump when the rules below change meaning; see src/reclassify.py.
+RULES_VERSION = 1
+
 PROVIDED = "provided"
 REFUSED = "refused"
 UNCLEAR = "unclear"

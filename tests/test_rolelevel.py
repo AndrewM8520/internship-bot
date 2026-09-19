@@ -24,8 +24,6 @@ class TestStudentRoles:
         "Undergraduate Engineer - Robotics",
         "Robotics Cadetship",
         "Cadet Civil Technical Officer",
-        "Engineering Apprentices",
-        "Apprenticeships - 2027 Intake!",
         "Work Experience Placement",
         "Mechanical Engineering Internships",
         "Summer Internship - Acoustics Engineering",
@@ -145,7 +143,6 @@ class TestTheDescriptionLexiconIsNarrower:
     @pytest.mark.parametrize("description", [
         "A 12 week internship based in our Sydney office.",
         "This cadetship runs across two years of your degree.",
-        "An apprenticeship with day release to TAFE.",
         "Work experience placements for students.",
         "Our summer program runs from November.",
         "Applications for the vacation program close in August.",
@@ -198,3 +195,64 @@ class TestOrderingIsLoadBearing:
         """Eligibility files these as graduates_only for the 2028 calendar;
         role level must not contradict that by calling them entry."""
         assert level("Graduate Engineering Program 2027") == "graduate"
+
+
+class TestTradeApprenticeshipsAreFiled:
+    """DECIDED 2026-09-19. `apprentice` was a STUDENT marker, and 424 of the
+    1,053 surfaced rows that day were Apprentice Welder / Boilermaker /
+    Maintenance Fitter -- a four-year trade qualification, not summer work
+    for an engineering undergraduate. Titles below are from the live store."""
+
+    @pytest.mark.parametrize("title", [
+        "Engineering Apprentices",
+        "Apprenticeships - 2027 Intake!",
+        "Apprentice Mechanical Fitter",
+        "Apprenticeship - Boilermaker",
+        "Apprentice Electrician",
+        "Automotive Light Vehicle Mechanic Apprenticeship (1st Year)",
+        "Mechanical Engineering (Machinist) Apprenticeship",
+    ])
+    def test_a_title_whose_only_student_word_is_apprentice(self, title):
+        assert level(title) == "apprentice"
+
+    def test_apprentice_is_not_surfaced(self):
+        from src.rolelevel import SURFACED_LEVELS
+
+        assert "apprentice" not in SURFACED_LEVELS
+
+    def test_it_reads_as_apprentice_not_professional(self):
+        """Filed either way, but the sheet should say why: checked before the
+        professional nouns, or "fitter" / "electrician" claim it first."""
+        result = RoleLevelClassifier().classify("Apprentice Maintenance Fitter")
+        assert (result.level, result.evidence) == ("apprentice", 'title: "Apprentice"')
+
+    @pytest.mark.parametrize("title", [
+        "2027 Cadets, Apprentices, Trainees Intake",
+        "Apprenticeship and Traineeship Pathways - Expression of Interest",
+        "Engineering Apprentice/Cadet",
+    ])
+    def test_a_cadet_or_trainee_marker_still_wins(self, title):
+        """Council intakes advertise all three in one title. Only a title
+        whose ONLY student-ish word is "apprentice" is filed as one."""
+        assert level(title) == "student"
+
+    @pytest.mark.parametrize("title", [
+        "Engineering Cadet", "Trainee Lab Technician", "Trainee Drafter",
+    ])
+    def test_cadets_and_trainees_are_untouched(self, title):
+        assert level(title) == "student"
+
+    @pytest.mark.parametrize("title", [
+        "Boilermaker", "Workshop Leading Hand", "Trainer/ Assessor - Electrical",
+    ])
+    def test_a_description_mentioning_apprentices_rescues_nothing(self, title):
+        """14 surfaced rows were professional trade roles rescued to `student`
+        because the ad mentioned supervising apprentices."""
+        text = "You will mentor our apprentices and support the apprenticeship program."
+        assert level(title, text) not in ("student", "entry")
+
+
+def test_coop_needs_a_left_boundary():
+    assert level("Scoop Operator") != "student"
+    assert level("Engineering Co-op") == "student"
+    assert level("Mechanical Coop Student") == "student"

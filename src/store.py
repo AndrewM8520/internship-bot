@@ -108,6 +108,12 @@ CREATE TABLE IF NOT EXISTS digest_state (
     name      TEXT PRIMARY KEY,
     last_run  TEXT NOT NULL
 );
+-- Small facts about the store itself. Today: the fingerprint of the
+-- classifier rules the rows were last classified under (src/reclassify.py).
+CREATE TABLE IF NOT EXISTS meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS alerts_sent (
     job_id   TEXT NOT NULL,
     kind     TEXT NOT NULL,
@@ -265,6 +271,39 @@ class Store:
         )
         self.conn.commit()
         return len(rows)
+
+    def update_classification(self, rows) -> int:
+        """Write classifier output for `(job_id, {column: value})` pairs.
+
+        Restricted to reclassify.CLASSIFICATION_COLUMNS for the same reason
+        update_scores is restricted: re-running the rules over a stored row
+        must not be able to touch when it was seen, or what the user typed.
+        """
+        from src.reclassify import CLASSIFICATION_COLUMNS
+
+        rows = list(rows)
+        assignments = ", ".join(f"{c} = ?" for c in CLASSIFICATION_COLUMNS)
+        self.conn.executemany(
+            f"UPDATE jobs SET {assignments} WHERE id = ?",
+            [[values[c] for c in CLASSIFICATION_COLUMNS] + [job_id]
+             for job_id, values in rows],
+        )
+        self.conn.commit()
+        return len(rows)
+
+    def get_meta(self, key: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT value FROM meta WHERE key = ?", (key,)
+        ).fetchone()
+        return row["value"] if row else None
+
+    def set_meta(self, key: str, value: str) -> None:
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        self.conn.commit()
 
     def upsert_many(self, jobs: Iterable[Job], existing_ids: set[str]) -> tuple[int, int]:
         inserted = updated = 0

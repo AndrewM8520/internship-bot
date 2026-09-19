@@ -67,8 +67,15 @@ adzuna:
       params: {what_or: "mechatronics robotics automation mechanical",
                what_and: "student", what_exclude: *exclude}
       max_pages: 2
+    # No "apprentice" since 2026-09-19, when trade apprenticeships stopped
+    # being surfaced. It saves no quota -- calls are fixed by max_pages, and
+    # in that day's run apprentice titles came from every query (52 from
+    # mechatronics-intern, 45 undergraduate-engineer, 31 here, 20
+    # engineering-intern) -- it is just no longer something to ask for. Do NOT
+    # move it to what_exclude: Adzuna applies exclusions to the description
+    # too, and a council cadetship ad says "cadets, apprentices, trainees".
     - name: engineering-cadet
-      params: {what_or: "cadetship cadet trainee apprentice",
+      params: {what_or: "cadetship cadet trainee",
                what_and: "engineering", what_exclude: *exclude}
       max_pages: 2
     # Informal market (PLAN.md s2.2) -- these employers rarely say
@@ -118,6 +125,24 @@ gmail:
     # alert on Glassdoor, then re-measuring; see README "Waiting on the user".
     - {folder: "src/glassdoor",      source: glassdoor}
 
+# src/brokers.py -- pay-to-intern placement brokers. DECIDED 2026-09-19:
+# filed (relevance = `broker`), not surfaced. They sell placements, usually
+# unpaid, and title each one like a vacancy ("Mechanical Engineering Intern",
+# Sydney), so they pass every gate and rank near the top: five of the thirty
+# best-scoring surfaced rows that day were theirs.
+#
+# Matched as whole words against company_norm. Measured 2026-09-19, rows
+# stored / of which surfaced:
+#   premium graduate placements 28/23 · study and work 24/10 · gradability 6/4
+#   readygrad 5/5 · career panacea 5/4          total 68 stored, 46 surfaced
+brokers:
+  names:
+    - premium graduate placements
+    - study and work
+    - gradability
+    - readygrad
+    - career panacea
+
 # src/relevance.py -- the "is this engineering?" gate.
 relevance:
   # DECIDED 2026-08-12, do not "fix" this without asking him:
@@ -128,6 +153,11 @@ relevance:
   #
   # include: extra patterns, on top of keywords.discipline + domain_bonus
   # exclude: replaces the default off-topic list in src/relevance.py entirely
+  # title_veto: replaces _TITLE_VETO in src/relevance.py entirely. Those are
+  #   titles naming an admin / clinical / teaching job, filed whatever
+  #   discipline word sits beside them (37 surfaced rows, 2026-09-19). Do not
+  #   add `administrator` (IT roles stay in) or the trade/workshop/lab
+  #   assistant family (PLAN.md s2.2's informal market) without asking him.
   include: []
 
 digest:
@@ -300,7 +330,9 @@ eligibility:
     - 'work experience'
     - '\bjunior\b'
     - 'assistant'
-    - 'apprentice'
+    # No 'apprentice' (2026-09-19): trade apprenticeships are filed by
+    # src/rolelevel.py, and a complete-description "Apprentice Aircraft
+    # Maintenance Engineer" would otherwise be inferred `open` while filed.
 
 scoring:
   # Weighted sum over APPLICABLE factors only, then renormalised. A factor with

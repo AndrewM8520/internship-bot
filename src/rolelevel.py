@@ -31,13 +31,29 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+#: Bump when the rules below change meaning, so src/reclassify.py re-runs
+#: them over rows already in the store. Config edits are picked up without it.
+RULES_VERSION = 2
+
 STUDENT = "student"
 ENTRY = "entry"
 GRADUATE = "graduate"
 PROFESSIONAL = "professional"
+#: A trade apprenticeship. DECIDED 2026-09-19: filed, not surfaced. It used to
+#: be a STUDENT marker, on the reasoning that an apprentice is a learner --
+#: true, and beside the point: it is a four-year trade qualification, not
+#: work an engineering undergraduate does over summer. Measured that day, 424
+#: of the 1,053 surfaced rows (40%) were Apprentice Welder / Boilermaker /
+#: Maintenance Fitter / Electrician, and the single largest score tie in the
+#: store (233 rows at 17.8) was interstate apprenticeships indistinguishable
+#: from one another.
+#:
+#: Its own level rather than `professional`, so the sheet says why a row was
+#: filed and the run report can count them.
+APPRENTICE = "apprentice"
 UNCLEAR = "unclear"
 
-LEVELS = (STUDENT, ENTRY, GRADUATE, PROFESSIONAL, UNCLEAR)
+LEVELS = (STUDENT, ENTRY, GRADUATE, PROFESSIONAL, APPRENTICE, UNCLEAR)
 
 #: The levels a first-year should actually be shown. Everything else stays in
 #: the sheet and out of the digest.
@@ -47,9 +63,13 @@ _DEFAULTS = {
     "student": [
         r"intern(?:ship)?s?\b", r"vacation(?:er|ers)?\b", r"undergraduate",
         r"undergrad\b", r"\bstudents?\b", r"cadet(?:ship)?s?\b",
-        r"trainee(?:ship)?s?\b", r"work experience", r"apprentice(?:ship)?s?\b",
+        r"trainee(?:ship)?s?\b", r"work experience",
         r"summer (?:program|programme|scholar)", r"industrial placement",
-        r"\bplacement\b", r"co-?op\b", r"scholarship",
+        # Left boundary: a bare `co-?op` matched inside "Scoop".
+        r"\bplacement\b", r"(?<!\w)co-?op\b", r"scholarship",
+    ],
+    "apprentice": [
+        r"apprentice(?:ship)?s?\b",
     ],
     "entry": [
         # `assistants?`: employers advertising several of the same opening
@@ -98,7 +118,11 @@ _DESCRIPTION_TRUSTED = ("student", "entry")
 #: that also appears in one.
 _DESCRIPTION_DEFAULTS = {
     "student": [
-        r"intern(?:ship)?s?\b", r"cadet(?:ship)?s?\b", r"apprentice(?:ship)?s?\b",
+        # No `apprentice`: with it, "Boilermaker", "Workshop Leading Hand" and
+        # "Trainer/Assessor - Electrical" were rescued to `student` because
+        # the ad mentioned supervising apprentices (14 surfaced rows,
+        # 2026-09-19, every one of them noise).
+        r"intern(?:ship)?s?\b", r"cadet(?:ship)?s?\b",
         r"work experience", r"industrial placement",
         r"vacation (?:program(?:me)?|student|work|scheme)",
         r"summer (?:program(?:me)?|scholar)",
@@ -144,16 +168,24 @@ class RoleLevelClassifier:
     def classify(self, title: str, description: str = "") -> RoleLevelResult:
         title = title or ""
 
-        # Order is load-bearing, and it is student, professional, entry:
+        # Order is load-bearing, and it is student, apprentice, professional,
+        # entry:
         #
         #   student first  -- "Cadet Civil Technical Officer" is a cadetship
-        #                     that happens to contain a professional noun.
+        #                     that happens to contain a professional noun. It
+        #                     also means "2027 Cadets, Apprentices, Trainees
+        #                     Intake" passes on the cadet marker: only a title
+        #                     whose ONLY student-ish word is "apprentice" is
+        #                     filed as one.
+        #   apprentice     -- BEFORE professional, or "Apprentice Fitter" reads
+        #                     as `professional` on "fitter": filed either way,
+        #                     but for the wrong stated reason.
         #   professional   -- BEFORE entry, because the entry signals are the
         #                     weak ones. "Senior Engineer (Part-Time)" is a
         #                     senior role; checking entry first would read
         #                     "part-time" and call it entry level.
         #   entry last     -- so it only claims titles nothing stronger did.
-        for level in (STUDENT, PROFESSIONAL, ENTRY, GRADUATE):
+        for level in (STUDENT, APPRENTICE, PROFESSIONAL, ENTRY, GRADUATE):
             hit = self._first_match(level, title)
             if hit:
                 return RoleLevelResult(level, f'title: "{hit}"')

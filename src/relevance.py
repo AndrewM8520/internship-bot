@@ -33,16 +33,23 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from src.brokers import matches as broker_match
+from src.brokers import names as broker_names
 from src.textmatch import word_pattern
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
+#: Bump when the rules below change meaning; see src/reclassify.py.
+RULES_VERSION = 2
+
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
 OFF_TOPIC = "off_topic"
+#: A pay-to-intern placement broker, not an employer. See src/brokers.py.
+BROKER = "broker"
 UNCLEAR = "unclear"
 
-LEVELS = (RELEVANT, WATCHLIST, OFF_TOPIC, UNCLEAR)
+LEVELS = (RELEVANT, WATCHLIST, OFF_TOPIC, BROKER, UNCLEAR)
 
 #: Surfaced to the reader. `unclear` is filed: he asked for precision, and a
 #: listing that names neither his field nor a known employer usually is not.
@@ -61,6 +68,39 @@ _EXTRA_INCLUDE = (
     r"\binstrument(?:ation|s)?\b", r"\bmaintenance\b",
     r"\bdesign\b", r"\bmanufactur",
 )
+
+#: A title that names an administrative, clinical or teaching JOB is that job,
+#: whatever discipline word sits next to it. "Administration Assistant" at
+#: Air Dinkum Mechanical Services passed on `mechanical` -- from the employer's
+#: name, repeated in the snippet -- and "Medical Laboratory Assistant -
+#: Phlebotomist" passed on `laborator`. Checked BEFORE the include pass and
+#: before the watchlist hatch: that hatch exists for titles that are SILENT
+#: about the field ("Internship (Grid Solutions)"), and these are not silent.
+#:
+#: Measured 2026-09-19 on the 583 surfaced rows left after apprentices and
+#: brokers: 37 vetoed, every one read by hand, none of them engineering work.
+#:
+#: A title threshold on description hits was tried first and was worse: "two
+#: or more distinct hits" filed "AEMO Internship Pool 2026/27" and "GHD Summer
+#: Internship Program" while keeping the admin assistants, whose snippets say
+#: electrical, mechanic AND mechanical.
+#:
+#: Deliberately absent:
+#:   administrator -- "Systems/Network Administrator Intern" is IT, and IT
+#:                    stays in (DECIDED 2026-08-12).
+#:   sales         -- "Technical Sales Engineering Intern" is a real internship
+#:                    (and \bsales\b is already a title exclude for the rest).
+#:   trade/workshop/lab assistant -- the informal market PLAN.md s2.2 targets.
+_TITLE_VETO = (
+    r"\badministration\b", r"\badministrative\b", r"\badmin\b",
+    r"business administrat", r"\breceptionist\b", r"\bpayroll\b",
+    r"phlebotom", r"\bpathology\b", r"patient care", r"\bdental\b",
+    r"\bteacher\b", r"\bassessor\b", r"specimen reception", r"data entry",
+)
+
+#: ...unless the title ALSO names hands-on work. "Workshop & Administration
+#: Assistant" at a driveshaft shop is the informal market, with paperwork.
+_VETO_OVERRIDE = (r"\bworkshop\b",)
 
 #: Explicitly NOT his field. Matched against the title first, because a
 #: description can mention "our engineering team" on a hospitality ad.
@@ -92,7 +132,9 @@ class RelevanceClassifier:
     def __init__(self, config=None):
         include_terms: list[str] = []
         exclude_terms = list(_DEFAULT_EXCLUDE)
+        veto_terms = list(_TITLE_VETO)
         watchlist: list[str] = []
+        self.brokers = broker_names(config)
 
         if config is not None:
             # Whole words only. These are plain terms, not patterns, and
@@ -110,10 +152,15 @@ class RelevanceClassifier:
             override = config.get("relevance.exclude", None)
             if override:
                 exclude_terms = [str(p) for p in override]
+            veto = config.get("relevance.title_veto", None)
+            if veto is not None:
+                veto_terms = [str(p) for p in veto]
 
         include_terms.extend(_EXTRA_INCLUDE)
         self.include = [re.compile(p, re.IGNORECASE) for p in include_terms]
         self.exclude = [re.compile(p, re.IGNORECASE) for p in exclude_terms]
+        self.title_veto = [re.compile(p, re.IGNORECASE) for p in veto_terms]
+        self.veto_override = [re.compile(p, re.IGNORECASE) for p in _VETO_OVERRIDE]
         self.watchlist = watchlist
 
     def _match(self, patterns, text: str) -> str | None:
@@ -126,6 +173,18 @@ class RelevanceClassifier:
     def classify(self, title: str, description: str = "",
                  company_norm: str = "") -> RelevanceResult:
         title = title or ""
+
+        # Who is advertising comes before what they say: a broker's titles are
+        # written to look exactly like the listings this gate exists to pass.
+        broker = broker_match(company_norm, self.brokers)
+        if broker:
+            return RelevanceResult(
+                BROKER, f"pay-to-intern broker: {broker} (config brokers.names)"
+            )
+
+        vetoed = self._match(self.title_veto, title)
+        if vetoed and not self._match(self.veto_override, title):
+            return RelevanceResult(OFF_TOPIC, f'title names another job: "{vetoed}"')
 
         # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
         # list is the answer to "who does the work I want". Matched through

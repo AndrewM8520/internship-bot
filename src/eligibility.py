@@ -36,6 +36,9 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+#: Bump when the rules below change meaning; see src/reclassify.py.
+RULES_VERSION = 1
+
 INCLUSIVE = "inclusive"
 EXCLUSIVE = "exclusive"
 STRONG = "strong"

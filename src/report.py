@@ -431,3 +431,30 @@ def emit_json(jobs: list[Job], fetch_stats, dedupe_stats, mail_stats=None,
         ],
     }
     print(json.dumps(payload, indent=2, default=str))
+
+
+def print_reclassification(result) -> None:
+    """What a rule change did to rows already in the store.
+
+    This is the measurement a classifier change is judged on, so it prints
+    every listing whose surfaced state flipped, not a sample: run against a
+    copy of the store (--db) and read them.
+    """
+    print(f"  reclassified {result.rows} stored rows under changed rules: "
+          f"{result.changed} changed, surfaced "
+          f"{result.surfaced_before} -> {result.surfaced_after}")
+    for (column, old, new), count in sorted(
+        result.transitions.items(), key=lambda kv: (kv[0][0], -kv[1])
+    ):
+        print(f"    {column:<20} {old:>16} -> {new:<16} {count:>5}")
+    gained = [f for f in result.flips if f[2] == "gained"]
+    lost = [f for f in result.flips if f[2] == "lost"]
+    for label, flips in (("now surfaced", gained), ("no longer surfaced", lost)):
+        if not flips:
+            continue
+        limit = 40
+        print(f"    {label} ({len(flips)}):")
+        for title, company, _ in sorted(flips)[:limit]:
+            print(f"      {(company or '?')[:28]:<28} {title[:70]}")
+        if len(flips) > limit:
+            print(f"      … and {len(flips) - limit} more")
