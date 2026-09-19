@@ -328,3 +328,35 @@ def test_replaying_mail_twice_does_not_duplicate(cached_run, cached_mail):
     after = Store(db)
     assert after.count() == count
     after.close()
+
+
+def test_a_replay_records_no_source_health(cached_run):
+    """A replay says nothing about whether a source still works; recording it
+    would reset the clock on a real outage."""
+    db = run(cached_run)
+    store = Store(db)
+    try:
+        assert store.source_runs() == []
+    finally:
+        store.close()
+
+
+def test_a_source_that_is_down_fails_the_unit(cached_run, monkeypatch, capsys):
+    """Everything that can break is caught so the run can finish -- and used
+    to exit 0, so systemd's OnFailure mail could never fire."""
+    from src.ingest.adzuna import FetchStats
+
+    def down(config, replay=False):
+        return [], FetchStats(errors=["HTTP 401 Unauthorized"])
+
+    monkeypatch.setattr(run_ingest.adzuna, "fetch", down)
+    code = run_ingest.main(["--db", str(cached_run / "jobs.db"), "--no-sheet",
+                            "--no-watchlist", "--no-email", "--sources", "adzuna"])
+    assert code == 1
+    assert "SOURCE DOWN" in capsys.readouterr().err
+    store = Store(str(cached_run / "jobs.db"))
+    try:
+        rows = store.source_runs()
+        assert [(r["source"], r["ok"]) for r in rows] == [("adzuna", 0)]
+    finally:
+        store.close()

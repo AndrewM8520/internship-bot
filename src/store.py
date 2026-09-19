@@ -108,6 +108,20 @@ CREATE TABLE IF NOT EXISTS digest_state (
     name      TEXT PRIMARY KEY,
     last_run  TEXT NOT NULL
 );
+-- One row per source per LIVE fetch (src/health.py). What lets the digest say
+-- "the mailbox has not worked for nine days" instead of sending happily from
+-- whatever Adzuna found. Never written by a replay.
+CREATE TABLE IF NOT EXISTS source_runs (
+    source    TEXT NOT NULL,
+    run_at    TEXT NOT NULL,
+    ok        INTEGER NOT NULL,
+    listings  INTEGER NOT NULL DEFAULT 0,
+    messages  INTEGER NOT NULL DEFAULT 0,
+    empty     INTEGER NOT NULL DEFAULT 0,
+    error     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (source, run_at)
+);
+
 -- Small facts about the store itself. Today: the fingerprint of the
 -- classifier rules the rows were last classified under (src/reclassify.py).
 CREATE TABLE IF NOT EXISTS meta (
@@ -168,8 +182,15 @@ class Store:
     def __init__(self, path: Path | str = DB_PATH):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path)
+        # The ingest and the digest are separate processes on separate
+        # timers, and after a catch-up boot they can overlap. In the default
+        # rollback journal a reader blocks a writer and the 5s default
+        # timeout turns that into "database is locked" -- the digest errors
+        # and he gets nothing until next Saturday. WAL lets a reader and a
+        # writer proceed together; the timeout covers writer-vs-writer.
+        self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
         self._add_missing_columns()
         self.conn.commit()
@@ -290,6 +311,28 @@ class Store:
         )
         self.conn.commit()
         return len(rows)
+
+    def record_source_run(self, when, run) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO source_runs "
+            "(source, run_at, ok, listings, messages, empty, error) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (run.source, when.isoformat(timespec="seconds"), int(run.ok),
+             run.listings, run.messages, run.empty, run.error),
+        )
+        self.conn.commit()
+
+    def source_runs(self, limit_per_source: int = 30) -> list[dict]:
+        """Newest first. Capped per source: health only ever asks about the
+        recent past, and this table grows by ~20 rows a run."""
+        cur = self.conn.execute(
+            "SELECT * FROM ("
+            "  SELECT *, ROW_NUMBER() OVER ("
+            "    PARTITION BY source ORDER BY run_at DESC) AS n FROM source_runs"
+            ") WHERE n <= ? ORDER BY run_at DESC",
+            (limit_per_source,),
+        )
+        return [dict(row) for row in cur.fetchall()]
 
     def get_meta(self, key: str) -> str | None:
         row = self.conn.execute(

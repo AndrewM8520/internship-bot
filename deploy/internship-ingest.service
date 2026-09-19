@@ -11,6 +11,8 @@ OnFailure=internship-failure@%n.service
 
 [Service]
 Type=oneshot
+# See internship-digest.service: every date here is Sydney-local by design.
+Environment=TZ=Australia/Sydney
 WorkingDirectory=%h/projects/internship-bot
 ExecStart=%h/projects/internship-bot/venv/bin/python run_ingest.py
 

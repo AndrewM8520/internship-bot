@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from src.models import Job
+from src.health import Health
+from src.health import report as health_report
 from src.notify import Message
 from src.store import Store
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
@@ -131,6 +133,9 @@ class Digest:
     #: Ids that some earlier digest already showed. Only the closing section
     #: repeats a listing week to week, so only it says which ones are repeats.
     seen_before: frozenset[str] = frozenset()
+    #: Per-source health (src/health.py). He reads nothing else, so this is
+    #: the only place a broken source can be reported.
+    health: "Health | None" = None
 
     @property
     def rendered_ids(self) -> list[str]:
@@ -142,6 +147,9 @@ class Digest:
         return (
             not any(section.jobs for section in self.sections)
             and not self.changed_pages
+            # A digest whose only news is "the mailbox is down" must still
+            # send. That is the week it matters most.
+            and not (self.health and self.health.alarms)
         )
 
 
@@ -366,6 +374,7 @@ def build(
         changed_pages=changed_pages(store, config, today=today, since=since),
         stale_days=_staleness(jobs, config, today=today),
         seen_before=shown_before,
+        health=health_report(store, config, today=today, since=since),
     )
 
 
@@ -521,6 +530,13 @@ def render_text(digest: Digest) -> str:
         lines.append("   journalctl --user -u internship-ingest -n 40")
         lines.append("")
 
+    if digest.health and digest.health.alarms:
+        lines.append("!! A SOURCE IS DOWN — listings are being missed:")
+        for alarm in digest.health.alarms:
+            lines.append(f"   - {alarm}")
+        lines.append("   journalctl --user -u internship-ingest -n 60")
+        lines.append("")
+
     for section in digest.sections:
         if not section.jobs:
             continue
@@ -591,6 +607,11 @@ def render_text(digest: Digest) -> str:
         f"{s['with_deadline']}/{s['surfaced']} have a stated closing date — "
         f"the email sources and the employer watchlist supply one; Adzuna never does"
     )
+    if digest.health:
+        if digest.health.healthy_line:
+            lines.append(f"sources: {digest.health.healthy_line}")
+        for note in digest.health.notes:
+            lines.append(f"note: {note}")
     if digest.sheet_url:
         lines.append(digest.sheet_url)
     return "\n".join(lines)
@@ -624,6 +645,17 @@ def render_html(digest: Digest) -> str:
             'is built on stale data.<br>'
             '<span style="color:#666;font-size:13px">journalctl --user -u '
             'internship-ingest -n 40</span></div>'
+        )
+
+    if digest.health and digest.health.alarms:
+        body.append(
+            '<div style="border:1px solid #b00020;background:#fdf3f4;color:#b00020;'
+            'padding:10px 12px;border-radius:4px;margin-bottom:18px">'
+            '<b>A source is down — listings are being missed.</b><ul '
+            'style="margin:6px 0 6px;padding-left:18px">'
+            + "".join(f"<li>{_esc(a)}</li>" for a in digest.health.alarms)
+            + '</ul><span style="color:#666;font-size:13px">journalctl --user -u '
+            'internship-ingest -n 60</span></div>'
         )
 
     for section in digest.sections:
@@ -730,6 +762,14 @@ def render_html(digest: Digest) -> str:
         f"{s['with_deadline']}/{s['surfaced']} have a stated closing date; the email "
         f"sources and the employer watchlist supply one, Adzuna never does</div>"
     )
+    if digest.health and (digest.health.healthy_line or digest.health.notes):
+        bits = ([f"sources: {digest.health.healthy_line}"]
+                if digest.health.healthy_line else [])
+        bits += [f"note: {n}" for n in digest.health.notes]
+        body.append(
+            '<div style="color:#888;font-size:12px;margin-top:8px">'
+            + "<br>".join(_esc(b) for b in bits) + '</div>'
+        )
     if digest.sheet_url:
         body.append(
             f'<p><a href="{_esc(digest.sheet_url)}" style="color:#0b57d0">'

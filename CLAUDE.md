@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 975 tests, ~36s
+./venv/bin/python -m pytest -q                     # 998 tests, ~30s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -74,6 +74,13 @@ and work against the copy before touching the real store.
 
 `run_digest.py` and `run_sheet.py` read the same store independently, so a
 broken ingest cannot silently kill the digest.
+
+Each **live** fetch records a row per source in `source_runs` (`src/health.py`);
+the digest turns those into a "source is down" box, a parser-rot alarm, or a
+footer note for an employer that answers and lists nothing. A replay records
+nothing. `run_ingest.py` exits 1 when a whole source is down — after storing
+everything else — so systemd's `OnFailure=` mail can fire; one employer or a
+Sheets 503 is not that.
 
 ### SQLite is the source of truth
 

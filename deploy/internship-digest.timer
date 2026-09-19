@@ -11,7 +11,7 @@ OnCalendar=Sat *-*-* 09:00
 # urgent alerts from the ingest run.
 Persistent=true
 
-RandomizedDelaySec=5min
+RandomizedDelaySec=0
 
 [Install]
 WantedBy=timers.target

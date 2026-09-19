@@ -188,6 +188,54 @@ def search_bodies(plan: ApiPlan, terms: list[str]) -> list[tuple[str, dict[str, 
     return out
 
 
+def workday_country_facet(payload: Any, country: str = "Australia"
+                          ) -> tuple[str, str, int] | None:
+    """(facetParameter, id, count) for `country` in a Workday search response.
+
+    Workday returns the newest 20 of however many roles match, worldwide, and
+    the Australian ones are rarely among them: on 2026-09-19 Thales had 41
+    Australian roles behind a 2,000-result "intern" search and ABB 3 behind
+    1,069, and both employers had yielded nothing in five weeks -- HTTP 200,
+    zero errors, zero listings. Even SMEC, which did yield, had 25 Australian
+    results of 127 and was only ever shown the first 20 of the 127.
+
+    The response carries its own filter vocabulary, so the id is READ here
+    rather than hardcoded. It was the same id on all seven tenants measured,
+    but nothing promises that. The country facet sits nested inside
+    `locationMainGroup`, hence the walk. Returns None when the country is not
+    among the facets, which means no role there matched this search.
+    """
+    def walk(facets, parent=None):
+        for facet in facets or []:
+            if not isinstance(facet, dict):
+                continue
+            param = facet.get("facetParameter") or parent
+            for value in facet.get("values") or []:
+                if not isinstance(value, dict):
+                    continue
+                if (value.get("descriptor") == country and value.get("id")
+                        and param == "locationCountry"):
+                    return param, str(value["id"]), int(value.get("count") or 0)
+                if "values" in value:
+                    found = walk([value], param)
+                    if found:
+                        return found
+        return None
+
+    if not isinstance(payload, dict):
+        return None
+    return walk(payload.get("facets"))
+
+
+def with_facet(body: dict[str, Any], param: str, value_id: str,
+               offset: int = 0) -> dict[str, Any]:
+    """`body` restricted to one facet value, at `offset`."""
+    out = dict(body)
+    out["appliedFacets"] = {**(body.get("appliedFacets") or {}), param: [value_id]}
+    out["offset"] = offset
+    return out
+
+
 _LOCALE = re.compile(r"^[a-z]{2}([-_][A-Za-z]{2,4})?$")
 
 

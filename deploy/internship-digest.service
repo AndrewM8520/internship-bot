@@ -2,6 +2,14 @@
 Description=internship-bot: weekly digest email
 Documentation=file://%h/projects/internship-bot/README.md
 After=network-online.target
+# Ordering only, not a dependency: if an ingest is running or queued, wait for
+# it to finish. It matters on a catch-up boot. Both timers are Persistent, so
+# after the machine has been off over a Saturday morning they both fire
+# together, and a digest that wins that race is built from last week's store
+# while contending with the ingest for the SQLite file. Deliberately not
+# Wants=: that would start a second Saturday ingest and spend Adzuna quota
+# (README "Ingest is not daily").
+After=internship-ingest.service
 Wants=network-online.target
 
 # A failed run is otherwise visible only in journalctl -- the digest keeps
@@ -10,10 +18,19 @@ OnFailure=internship-failure@%n.service
 
 [Service]
 Type=oneshot
+# Every date in this system is Sydney-local by design ("closes in 3 days", the
+# `since` watermark, first_seen). Nothing pinned what "local" meant, so a host
+# in another zone -- a VPS, per PLAN.md s13 -- would shift every deadline a day.
+Environment=TZ=Australia/Sydney
+# After= can only order against a job that already exists, and the ingest
+# timer carries up to 10 minutes of RandomizedDelaySec. Waiting it out is what
+# makes the ordering above reliable on a catch-up boot. On a normal Saturday
+# the 07:30 ingest finished long ago and this costs a quarter of an hour.
+ExecStartPre=/bin/sleep 900
 WorkingDirectory=%h/projects/internship-bot
 ExecStart=%h/projects/internship-bot/venv/bin/python run_digest.py
 
-TimeoutStartSec=10min
+TimeoutStartSec=45min
 Restart=no
 
 StandardOutput=journal

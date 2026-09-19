@@ -583,6 +583,14 @@ watchlist_check:
   # searches), so this one is too. PLAN.md s12's "relocation: yes" means
   # Perth, not Pretoria.
   australia_only: true
+  # Workday only. When a search response's own facets say some of its matches
+  # are in Australia, the search is re-issued filtered to them and paged up to
+  # this many results per term. Without it the newest 20 WORLDWIDE came back
+  # and the Australia filter then dropped every one: measured 2026-09-19,
+  # Thales had 41 Australian roles behind a 2,000-result search and ABB 3
+  # behind 1,069, and both had yielded 0 listings for five weeks with HTTP 200
+  # and no errors. One extra request per search term that has local matches.
+  max_local_results: 60
   # Workday and SmartRecruiters need one extra request per listing to get the
   # full description. Capped so an employer with 400 open roles cannot turn
   # one careers check into 400 requests. New listings are fetched first.
@@ -614,6 +622,12 @@ watchlist_check:
   # signal, and until now consecutive_errors was recorded and read by nothing.
   # 3 at four runs a week is about five days of silence. 0 disables it.
   error_streak_warn: 3
+  # An api-mode employer whose ATS ANSWERS and lists nothing, this many runs
+  # running, gets a footer note in the digest. ABB and Thales did exactly that
+  # for five weeks (2026-09-19) and nothing said so. 6 runs is ~10 days: long
+  # enough that an employer with genuinely no student roles this fortnight
+  # does not nag, short enough that a broken search is noticed.
+  zero_streak_warn: 6
 
 # PLAN.md s6. Three uses, one list, read through src/watchlist.py:
 #   - a flat scoring bonus            (scoring.weights.watchlist)

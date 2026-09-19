@@ -21,6 +21,7 @@ from datetime import date
 
 from src.config import MissingSecret, ensure_data_dirs, load_config
 from src.dedupe import find_duplicate_pairs, reconcile
+from src import health
 from src.ingest import adzuna, gmail
 from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
@@ -197,6 +198,7 @@ def main(argv=None) -> int:
     store = Store(args.db) if args.db else Store()
     try:
         jobs = []
+        adzuna_jobs = []
         fetch_stats = mail_stats = watchlist_stats = None
 
         if requested is None or "adzuna" in requested:
@@ -227,6 +229,16 @@ def main(argv=None) -> int:
             config, store, args, requested
         )
         jobs.extend(watchlist_jobs)
+
+        # What each source did this run, for the digest to report on. Live
+        # fetches only: a replay says nothing about whether a source works.
+        source_runs = health.runs_from_stats(
+            fetch_stats=fetch_stats, adzuna_listings=len(adzuna_jobs),
+            mail_stats=mail_stats,
+            mail_sources=[e["source"] for e in gmail.configured_labels(config, mail_sources)],
+            watchlist_stats=watchlist_stats,
+        )
+        health.record(store, source_runs)
 
         # Bring any rows written by an older normalisation up to date first, so
         # matching compares like with like. Ids are preserved, so nothing the
@@ -297,10 +309,16 @@ def main(argv=None) -> int:
         _fire_urgent(config, store, args)
         sheet_stats = _sync_sheet(config, store, args)
 
+        # Everything a working source found is stored and alerted on by now,
+        # so this costs nothing -- but a source that is DOWN has to fail the
+        # unit, or systemd's OnFailure mail can never fire: every one of these
+        # is caught above precisely so the run can finish, and used to exit 0.
+        critical = health.is_critical(source_runs)
+
         if args.as_json:
             emit_json(touched, fetch_stats, result.stats, mail_stats,
                       watchlist_stats)
-            return 0
+            return 1 if critical else 0
 
         elapsed = time.monotonic() - started
         print_run_summary(fetch_stats, result.stats, store.count(), elapsed)
@@ -310,6 +328,12 @@ def main(argv=None) -> int:
         print_eligibility_diagnostics(touched)
         print_listings(touched, limit=args.limit)
         print_next_steps(touched)
+        if critical:
+            print("\nSOURCE DOWN — the run finished, but exits non-zero so the "
+                  "failure mail fires:", file=sys.stderr)
+            for line in critical:
+                print(f"  {line}", file=sys.stderr)
+            return 1
         return 0
     finally:
         store.conn.commit()

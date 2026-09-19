@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 975 tests
+./venv/bin/python -m pytest -q                     # 998 tests
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -520,6 +520,37 @@ does, so the walled ones stay unfetched rather than being worked around.
   digest. `watchlist_check.australia_only` now checks for a country name as
   well as the location bucket.
 
+### Half of it was returning nothing, silently (2026-09-19)
+
+Five of the ten wired employers had yielded **zero listings in five weeks
+while returning HTTP 200 and zero errors**. The cost was concrete: Arup's
+vacation scheme reached the store only through Adzuna's 500-character snippet
+and was classified from that. Five employers, three different causes:
+
+| employer | what was actually wrong | status |
+|---|---|---|
+| **ABB, Thales** | Workday returns the newest 20 of however many match, *worldwide*, and the Australia filter then dropped all 20. Thales had **41** Australian roles behind a 2,000-result "intern" search; ABB 3 behind 1,069. | **fixed in code** — below |
+| **BAE Systems** | `careers.smartrecruiters.com/BAESystems3` is BAE Systems **Inc.**, the US company. The cached page lists TS/SCI roles in Virginia and says "Australia" zero times. The hash was tracking the wrong company. | needs the right URL — a live probe |
+| **Bosch** | the URL is the global landing page: 11 links, none of them jobs, so its hash never moves. The page itself names an Australian entry point (`?country=au`). | needs a live probe |
+| **Arup** | `jobs.arup.com/latest-jobs` is page 1 of a global newest-first feed — ten listings, all Americas — so "Arup changed" fires whenever anyone posts anywhere. | needs a filtered, server-rendered URL — a live probe |
+
+**The Workday fix.** A search response carries its own filter vocabulary, so
+`jobposting.workday_country_facet` reads the `locationCountry` id for
+Australia out of the first response (it sits nested inside
+`locationMainGroup`), and when the count is above zero the search is
+re-issued with that facet applied, paged up to
+`watchlist_check.max_local_results`. One extra request per search term that
+has local matches, none otherwise. The id was identical on all seven tenants
+measured, and is read rather than hardcoded all the same. It helps the
+employers that *were* yielding too: SMEC had 25 Australian results of 127 and
+was only ever shown the first 20 of the 127. Rows the ATS itself placed in
+Australia skip our reading of the location string — Workday shows some as a
+bare site name. Old cached runs have no filtered responses, so
+`--replay-watchlist` of one shows no change; **the first live run is the
+measurement.**
+
+Tested against the real ABB payloads (`tests/fixtures/watchlist/workday-abb-*`).
+
 ### Why it is country-filtered
 
 These are multinationals: Boeing lists 730 roles worldwide, ABB 2000, Bosch
@@ -640,6 +671,41 @@ and `base.parse_closing_date` would read that posting date as a deadline.
   Prosple alert that destroyed 9 of its 11 job links — fixtures that would have
   passed while the real parser failed. That pass is now header-only; the bodies
   were already handled from their decoded form.
+
+## Source health, in the digest
+
+He reads the emails and nothing else, so that is where a broken source has to
+be reported. It was not reported anywhere. Every partial failure in the
+ingest is caught so one broken source cannot cost the others — an IMAP login
+failure, an Adzuna 401, a parser raising on every message — and then the
+process exited 0, so `OnFailure=` could never fire. The digest's one check
+took `max(last_seen)` over *all* listings; Adzuna is four rows in five, so
+while it worked, the mailbox could have been dead for months.
+
+Each **live** fetch now leaves a row per source in `source_runs`
+(`src/health.py`); a replay leaves none, because it says nothing about whether
+a source works. The digest reports three things, and only when wrong:
+
+- **A source is down** — its last two or more fetches failed, or one failed
+  and nothing has worked for `digest.stale_after_days`. Red box, first thing
+  in the email, with the error. One bad run is weather and says nothing. A
+  digest whose *only* news is this still sends: that is the week it matters.
+- **A parser has rotted** — alert emails arrived and *all* parsed to zero
+  listings. Rot does not raise; it quietly finds nothing. Some empties are
+  normal (LinkedIn files marketing under the alert label: 2 of 7 every run),
+  so only all-of-them is the signal.
+- **An employer answers and lists nothing** — `zero_streak_warn` runs running,
+  for api-mode employers only. A footer note, not an alarm: it may be true.
+  This is what ABB and Thales did for five weeks.
+
+A healthy week is one grey line: `sources: all 7 sources fetched without
+error`.
+
+`run_ingest.py` also now **exits 1 when a whole source is down** — after
+storing and alerting on everything the working sources found — so the
+`OnFailure=` mail fires. Deliberately narrow: one employer's careers page or
+a Sheets 503 stays exit 0 and goes in the digest, because paging on those four
+times a week is how a failure mail gets filtered to a folder.
 
 ## Scheduling
 
@@ -956,6 +1022,16 @@ credential in `.env`.
 - **Silence about relocation is penalised** (2026-08-13). This contradicts
   the "absence is not evidence" rule the rest of the project follows, and it
   was chosen deliberately with that stated. See "Can he afford to be there?".
+- **The digest waits for the ingest, but does not start one.**
+  `internship-digest.service` has `After=internship-ingest.service` plus a
+  15-minute `ExecStartPre` sleep, because after a catch-up boot both
+  `Persistent` timers fire together and the ingest timer has up to 10 minutes
+  of random delay. Not `Wants=`: that would run a second Saturday ingest.
+  Both units pin `TZ=Australia/Sydney`.
+- **The store is in WAL mode.** `data/jobs.db-wal` and `-shm` now sit beside
+  `jobs.db`. Back up with `sqlite3 jobs.db ".backup x.db"` / `VACUUM INTO`, or
+  copy all three files — copying `jobs.db` alone while a run is in progress
+  can miss recent writes.
 - **Ingest is not daily.** Four runs a week is a quota decision, not an
   oversight.
 - **Trade apprenticeships are filed** (2026-09-19), as `role_level =

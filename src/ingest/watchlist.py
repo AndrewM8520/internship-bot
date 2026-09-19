@@ -77,6 +77,10 @@ class EmployerStats:
     #: "Boeing did not answer", which look identical in the listings column
     #: and mean opposite things.
     api_responded: bool = False
+    #: source_ids the ATS's own country filter returned. Carried here because
+    #: the Australia filter runs twice (before the detail budget is spent, and
+    #: again over whatever the ladder produced) and both passes must agree.
+    confirmed_local: set = field(default_factory=set)
     details_fetched: int = 0
     http_status: int | None = None
     calls: int = 0
@@ -210,6 +214,9 @@ class _Checker:
         self.australia_only = bool(
             config.get("watchlist_check.australia_only", True)
         )
+        self.max_local_results = int(
+            config.get("watchlist_check.max_local_results", 60)
+        )
         self.robots = RobotsCache(session, self.timeout)
         self.honour_robots = bool(config.get("watchlist_check.honour_robots", True))
 
@@ -260,6 +267,8 @@ class _Checker:
         jobs: list[Job] = []
         refs: dict[str, str] = {}
         seen: set[str] = set()
+        #: source_ids the ATS itself said are in Australia (a country facet).
+        confirmed: set[str] = set()
         for label, body in jobposting.search_bodies(plan, self.search_terms):
             payload = self._payload(
                 employer.slug, f".api.{label}.json", stats, plan.url,
@@ -268,9 +277,20 @@ class _Checker:
             )
             if payload is None:
                 continue
+            # The endpoint answered. Whether it had anything FOR US is a
+            # separate question, and conflating the two is how "no Australian
+            # roles" and "the endpoint broke" became indistinguishable.
+            stats.api_responded = True
             found, found_refs = jobposting.parse_listing_payload(
                 plan, payload, employer.name, today, employer.slug
             )
+            local = self._australian_pages(employer, plan, label, body, payload,
+                                           stats, today)
+            for job in local[0]:
+                confirmed.add(job.source_ids)
+            stats.confirmed_local = confirmed
+            found = local[0] + found
+            found_refs = {**found_refs, **local[1]}
             # The searches overlap heavily -- "intern" and "student" return
             # much the same roles -- so merge on source_ids rather than
             # letting dedupe sort it out later at the cost of the detail
@@ -284,11 +304,10 @@ class _Checker:
 
         if not jobs:
             return None
-        stats.api_responded = True
 
         # BEFORE the detail calls, not after: a detail fetch spent on a role in
         # Beijing is a request that buys nothing, and the cap is small.
-        jobs = self._australia_only(jobs, stats)
+        jobs = self._australia_only(jobs, stats, confirmed)
         if not jobs:
             return None
 
@@ -329,7 +348,51 @@ class _Checker:
                     jobposting.apply_detail(plan.family, job, detail)
         return jobs
 
-    def _australia_only(self, jobs: list[Job], stats: EmployerStats) -> list[Job]:
+    def _australian_pages(self, employer: Employer, plan, label: str, body,
+                          payload, stats: EmployerStats, today: date):
+        """Re-ask a Workday search for its Australian results only.
+
+        The first response says, in its own facets, how many of its matches
+        are in Australia and what id filters to them. When that is more than
+        zero, ask again with the facet applied and page through up to
+        `max_local_results`. See jobposting.workday_country_facet for what
+        the unfiltered newest-20 was costing.
+
+        One extra request per search term that has Australian matches, and
+        none otherwise. Old cached runs have no `.au` files, so a replay of
+        one simply finds nothing here and keeps the unfiltered results.
+        """
+        if not self.australia_only or plan.family != jobposting.WORKDAY:
+            return [], {}
+        facet = jobposting.workday_country_facet(payload)
+        if facet is None or facet[2] <= 0:
+            return [], {}
+        param, value_id, count = facet
+        page = int((body or {}).get("limit") or 20)
+        wanted = min(count, self.max_local_results)
+
+        jobs: list[Job] = []
+        refs: dict[str, str] = {}
+        for offset in range(0, wanted, page):
+            local = self._payload(
+                employer.slug, f".api.{label}.au{offset}.json", stats, plan.url,
+                method=plan.method,
+                json_body=jobposting.with_facet(body or {}, param, value_id, offset),
+                params=plan.params or None,
+            )
+            if local is None:
+                break
+            found, found_refs = jobposting.parse_listing_payload(
+                plan, local, employer.name, today, employer.slug
+            )
+            if not found:
+                break
+            jobs.extend(found)
+            refs.update(found_refs)
+        return jobs, refs
+
+    def _australia_only(self, jobs: list[Job], stats: EmployerStats,
+                        confirmed: frozenset | set = frozenset()) -> list[Job]:
         """Drop listings that are not in Australia.
 
         Every other source in this project is already country-scoped: Adzuna
@@ -351,9 +414,14 @@ class _Checker:
         """
         if not jobs or not self.australia_only:
             return jobs
+        # `confirmed` came back from the ATS's own country filter, which
+        # outranks our reading of a location string: Workday shows some roles
+        # as a bare site name ("Rydalmere") that normalise.py does not know.
         kept = [
             j for j in jobs
-            if j.location_bucket != "unknown" and not _names_another_country(j.location)
+            if j.source_ids in confirmed
+            or (j.location_bucket != "unknown"
+                and not _names_another_country(j.location))
         ]
         stats.dropped_offshore += len(jobs) - len(kept)
         return kept
@@ -432,7 +500,7 @@ class _Checker:
             elif stats.api_responded:
                 stats.mode = "api"
 
-            jobs = self._australia_only(jobs, stats)
+            jobs = self._australia_only(jobs, stats, stats.confirmed_local)
 
             # An employer whose ATS answered but whose roles are all offshore
             # is a working check with nothing to report, not a failure. Only a

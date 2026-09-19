@@ -1049,3 +1049,106 @@ class TestApiEmployersRecordSuccess:
         monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
         stats = wl.fetch(self._config(), store, session=self._session())[1]
         assert stats.rotting == []
+
+
+# -- Workday: ask for Australia, do not hope it is in the newest twenty -------
+
+class TestWorkdayCountryFacet:
+    """Payloads are REAL: data/watchlist/20260919T015943Z, copied unedited."""
+
+    def test_the_facet_is_read_from_the_response_not_hardcoded(self):
+        from src.parsers.jobposting import workday_country_facet
+
+        param, value_id, count = workday_country_facet(load("workday-abb-intern"))
+        assert param == "locationCountry"
+        assert value_id == "d903bb3fedad45039383f6de334ad4db"
+        assert count == 3                       # of 1,069 worldwide
+
+    def test_no_australian_matches_means_no_facet(self):
+        from src.parsers.jobposting import workday_country_facet
+
+        assert workday_country_facet(load("workday-abb-cadet")) is None
+        assert workday_country_facet({}) is None
+        assert workday_country_facet(None) is None
+
+    def test_with_facet_keeps_the_search_and_adds_the_filter(self):
+        from src.parsers.jobposting import with_facet
+
+        body = {"appliedFacets": {}, "limit": 20, "offset": 0, "searchText": "intern"}
+        out = with_facet(body, "locationCountry", "abc", offset=20)
+        assert out == {"appliedFacets": {"locationCountry": ["abc"]}, "limit": 20,
+                       "offset": 20, "searchText": "intern"}
+        assert body["appliedFacets"] == {}      # not mutated
+
+    @pytest.fixture
+    def store(self, tmp_path):
+        s = Store(tmp_path / "jobs.db")
+        yield s
+        s.close()
+
+    def _run(self, store, tmp_path, monkeypatch, *, australia_only=True):
+        from src.ingest import watchlist as wl
+
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", tmp_path / "watchlist")
+        bodies = []
+
+        class Recording(FakeSession):
+            def request(self, method, url, **kwargs):
+                if kwargs.get("json") is not None:
+                    bodies.append(kwargs["json"])
+                return super().request(method, url, **kwargs)
+
+        session = Recording({
+            "robots.txt": ROBOTS_ALLOW_ALL,
+            "/wday/cxs/": FakeResponse(payload=load("workday-abb-intern")),
+            "abb.wd3": FakeResponse(200, "<html><p>Careers</p></html>"),
+        })
+        config = Config({
+            "watchlist_check": {"delay_seconds": 0, "honour_robots": True,
+                                "max_detail_fetches_per_employer": 0,
+                                "australia_only": australia_only,
+                                "search_terms": ["intern"],
+                                "max_local_results": 60},
+            "watchlist": {"tier1": [{
+                "name": "abb",
+                "careers_url": "https://abb.wd3.myworkdayjobs.com/External_Career_Page",
+            }]},
+        })
+        _jobs, stats = wl.fetch(config, store, session=session)
+        return bodies, stats
+
+    def test_a_search_with_local_matches_is_reissued_filtered_to_them(
+        self, store, tmp_path, monkeypatch
+    ):
+        bodies, stats = self._run(store, tmp_path, monkeypatch)
+        assert bodies[0]["appliedFacets"] == {}
+        assert bodies[1]["appliedFacets"] == {
+            "locationCountry": ["d903bb3fedad45039383f6de334ad4db"]
+        }
+        assert bodies[1]["searchText"] == "intern"
+        # 3 Australian matches fit one page of 20: exactly one extra request.
+        assert len(bodies) == 2
+        assert next(iter(stats.per_employer.values())).api_responded is True
+
+    def test_nothing_extra_is_requested_when_the_filter_is_off(
+        self, store, tmp_path, monkeypatch
+    ):
+        bodies, _ = self._run(store, tmp_path, monkeypatch, australia_only=False)
+        assert len(bodies) == 1
+
+    def test_a_row_the_ats_placed_in_australia_survives_an_unknown_location(self):
+        """Workday shows some roles as a bare site name normalise.py does not
+        know. The ATS's own country filter outranks our reading of a string."""
+        from src.ingest.watchlist import EmployerStats, _Checker
+        from src.models import Job
+
+        checker = _Checker.__new__(_Checker)
+        checker.australia_only = True
+        here = Job(title="Intern", source_ids="watchlist:abb:1",
+                   location="Rydalmere Site 4", location_bucket="unknown")
+        there = Job(title="Intern", source_ids="watchlist:abb:2",
+                    location="Rydalmere Site 4", location_bucket="unknown")
+        stats = EmployerStats(name="abb", slug="abb")
+        kept = checker._australia_only([here, there], stats, {"watchlist:abb:1"})
+        assert kept == [here]
+        assert stats.dropped_offshore == 1

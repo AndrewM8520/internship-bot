@@ -216,3 +216,10 @@ def test_update_scores_touches_only_the_score_columns(store):
     for column in ("last_seen", "first_seen", "description", "status", "notes",
                    "title", "closing_date", "eligibility_verdict"):
         assert getattr(after, column) == getattr(before, column), column
+
+
+def test_the_store_is_in_wal_mode(store):
+    """Ingest and digest are separate processes that can overlap after a
+    catch-up boot; in rollback-journal mode that is "database is locked"."""
+    mode = store.conn.execute("PRAGMA journal_mode").fetchone()[0]
+    assert mode.lower() == "wal"
