@@ -23,6 +23,7 @@ from src.config import MissingSecret, ensure_data_dirs, load_config
 from src.dedupe import find_duplicate_pairs, reconcile
 from src import health
 from src.ingest import adzuna, gmail
+from src.ingest import marks as marks_ingest
 from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
 from src.relevance import RelevanceClassifier
@@ -33,6 +34,7 @@ from src.report import (
     print_eligibility_diagnostics,
     print_listings,
     print_mail_summary,
+    print_marks_summary,
     print_next_steps,
     print_reclassification,
     print_run_summary,
@@ -43,7 +45,7 @@ from src.reclassify import Classifiers, reclassify_if_stale
 from src.score import Scorer, apply_scores, rescore_store
 from src.store import Store
 
-MAIL_SOURCES = "gradconnection prosple seek indeed linkedin".split()
+MAIL_SOURCES = "gradconnection prosple seek indeed linkedin macquarie".split()
 
 
 def parse_args(argv=None):
@@ -124,6 +126,30 @@ def _fire_urgent(config, store, args):
         print(f"\nurgent alert failed (the run itself is fine): {exc}\n",
               file=sys.stderr)
     return []
+
+
+def _apply_marks(config, store, args, requested):
+    """Read his applied / later / skip emails and write the statuses.
+
+    After the store is up to date and BEFORE the urgent alerts and the sheet:
+    an `applied` sent on Tuesday must silence Wednesday's urgent alert for
+    that deadline, and the sheet push should carry the new status out.
+
+    Failures are swallowed and reported, like every other network step
+    here: a mailbox hiccup must not cost a run that has already stored
+    everything it fetched. The watermark did not move, so the marks are
+    simply read next time.
+    """
+    if requested is not None and "marks" not in requested:
+        return None
+    try:
+        return marks_ingest.fetch(config, store, replay=args.replay_mail)
+    except MissingSecret as exc:
+        print(f"\nskipping marks: {exc}\n", file=sys.stderr)
+    except Exception as exc:
+        print(f"\nreading marks failed (the run itself is fine): {exc}\n",
+              file=sys.stderr)
+    return None
 
 
 def _check_watchlist(config, store, args, requested):
@@ -308,6 +334,10 @@ def main(argv=None) -> int:
         if mail_stats is not None:
             gmail.commit_state(store, mail_stats, date.today())
 
+        # His marks first: a listing he applied to this week must not be
+        # alerted on or pushed to the sheet as still open.
+        marks_stats = _apply_marks(config, store, args, requested)
+
         # Before the sheet: a deadline four days out matters more than a
         # spreadsheet refresh, and the sheet is the more likely to fail.
         _fire_urgent(config, store, args)
@@ -327,6 +357,7 @@ def main(argv=None) -> int:
         elapsed = time.monotonic() - started
         print_run_summary(fetch_stats, result.stats, store.count(), elapsed)
         print_mail_summary(mail_stats)
+        print_marks_summary(marks_stats)
         print_watchlist_summary(watchlist_stats)
         print_sheet_summary(sheet_stats)
         print_eligibility_diagnostics(touched)

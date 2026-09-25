@@ -34,6 +34,7 @@ from src.health import Health
 from src.health import report as health_report
 from src.notify import Message
 from src.store import Store
+from src import marks
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
     hide_after_days,
     is_expired,
@@ -136,6 +137,9 @@ class Digest:
     #: Per-source health (src/health.py). He reads nothing else, so this is
     #: the only place a broken source can be reported.
     health: "Health | None" = None
+    #: Where the applied / later / skip links send their mark: the bot's own
+    #: inbox (src/marks.py). Empty when unconfigured, and then no links.
+    mark_to: str = ""
 
     @property
     def rendered_ids(self) -> list[str]:
@@ -375,6 +379,7 @@ def build(
         stale_days=_staleness(jobs, config, today=today),
         seen_before=shown_before,
         health=health_report(store, config, today=today, since=since),
+        mark_to=mark_address(),
     )
 
 
@@ -469,6 +474,34 @@ def _sheet_url() -> str:
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit" if sheet_id else ""
 
 
+def mark_address() -> str:
+    """The bot's own inbox, which src/ingest/marks.py reads back."""
+    from src.config import Config
+    return Config.secret("GMAIL_ADDRESS", required=False) or ""
+
+
+def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
+    """applied · later · skip, each a mailto: with the mark pre-filled.
+
+    Several jobs make ONE link per action covering all of them, labelled so:
+    an employer's twelve disciplines are one decision, and one tap.
+    """
+    if not mark_to:
+        return ""
+    links = " · ".join(
+        f'<a href="{_esc(marks.mailto(mark_to, action, jobs))}" '
+        f'style="color:#0b57d0;text-decoration:none">{action}</a>'
+        for action in marks.LINK_ACTIONS
+    )
+    label = (f'<span style="color:#888">all {len(jobs)} roles: </span>'
+             if len(jobs) > 1 else "")
+    return f'<div style="font-size:12px;margin-top:3px">{label}{links}</div>'
+
+
+def _mark_ids_text(jobs: list[Job]) -> str:
+    return " ".join(marks.short_id(j) for j in jobs)
+
+
 # -- rendering ---------------------------------------------------------------
 
 def _relocation_note(job: Job) -> str:
@@ -519,6 +552,10 @@ def render_text(digest: Digest) -> str:
     lines = [f"internship digest — {digest.generated:%a %d %b %Y}"]
     if digest.since:
         lines.append(f"new since {digest.since:%d %b}")
+    if digest.mark_to:
+        # The example uses a placeholder, not a real id: this text is what a
+        # reply quotes back, and src/marks.py stops reading at the quote.
+        lines.append("reply to mark a listing: applied <id> / later <id> / skip <id>")
     lines.append("")
 
     # First, before anything it might be an explanation for: a thin digest
@@ -560,12 +597,15 @@ def render_text(digest: Digest) -> str:
             lines.append(f"         {detail}")
             if entry.is_group:
                 for member in entry.jobs:
-                    lines.append(f"         - {member.title}")
+                    lines.append(f"         - {member.title}"
+                                 + (f"  id {marks.short_id(member)}" if digest.mark_to else ""))
                     lines.append(f"           {member.url}")
             else:
                 if job.eligibility_evidence:
                     lines.append(f"         evidence: {job.eligibility_evidence[:100]}")
                 lines.append(f"         {job.url}")
+                if digest.mark_to:
+                    lines.append(f"         id {marks.short_id(job)}")
             lines.append("")
         if section.hidden:
             lines.append(f"  … {section.hidden} more not shown")
@@ -636,6 +676,13 @@ def render_html(digest: Digest) -> str:
         + (f' · new since {digest.since:%d %b}' if digest.since else '')
         + '</div>',
     ]
+    if digest.mark_to:
+        body.append(
+            '<div style="color:#666;font-size:13px;margin:-12px 0 18px">'
+            'Under each listing: <b>applied</b> · <b>later</b> · <b>skip</b>. '
+            'Tap one and send the email it opens; the listing stops showing up.'
+            '</div>'
+        )
 
     if digest.stale_days is not None:
         body.append(
@@ -719,6 +766,7 @@ def render_html(digest: Digest) -> str:
                    f'{_esc(job.eligibility_evidence[:140])}</div>'
                    if job.eligibility_evidence and not entry.is_group else '')
                 + members
+                + _mark_links_html(digest.mark_to, entry.jobs)
                 + '</div>'
             )
         if section.hidden:
@@ -841,7 +889,7 @@ def group_urgent(jobs: list[Job]) -> list[UrgentAlert]:
     ]
 
 
-def _urgent_one(job: Job, note: str) -> tuple[str, str]:
+def _urgent_one(job: Job, note: str, mark_to: str = "") -> tuple[str, str]:
     """The original three-line body (PLAN.md s9), unchanged."""
     text = "\n".join([
         f"{job.title}",
@@ -853,18 +901,24 @@ def _urgent_one(job: Job, note: str) -> tuple[str, str]:
         f'<div>{_esc(job.company or "?")} · {_esc(job.location or "location unknown")} · '
         f'<span style="color:#b00020;font-weight:600">{_esc(note)}</span></div>'
         f'<p><a href="{_esc(job.url)}" style="color:#0b57d0">{_esc(job.url)}</a></p>'
+        + _mark_links_html(mark_to, [job])
     )
+    if mark_to:
+        text += f"\nid {marks.short_id(job)}"
     return text, html_body
 
 
-def _urgent_many(alert: UrgentAlert, note: str) -> tuple[str, str]:
+def _urgent_many(alert: UrgentAlert, note: str, mark_to: str = "") -> tuple[str, str]:
     """One employer, one deadline, several roles. Best-scoring first."""
     jobs = sorted(alert.jobs, key=lambda j: -j.score)
     company = alert.company or "?"
 
     lines = [f"{company} · {len(jobs)} roles · {note}", ""]
     for job in jobs:
-        lines += [job.title, f"  {job.location or 'location unknown'}", f"  {job.url}", ""]
+        lines += [job.title, f"  {job.location or 'location unknown'}", f"  {job.url}"]
+        if mark_to:
+            lines.append(f"  id {marks.short_id(job)}")
+        lines.append("")
 
     html_parts = [
         f'<div style="font-weight:600;font-size:16px">{_esc(company)} — '
@@ -878,24 +932,27 @@ def _urgent_many(alert: UrgentAlert, note: str) -> tuple[str, str]:
             f'<a href="{_esc(job.url)}" style="color:#0b57d0;font-weight:600">'
             f'{_esc(job.title)}</a>'
             f'<div style="color:#555">{_esc(job.location or "location unknown")}</div>'
-            f'</li>'
+            + _mark_links_html(mark_to, [job])
+            + '</li>'
         )
     html_parts.append("</ul>")
+    html_parts.append(_mark_links_html(mark_to, jobs))     # one tap for the lot
     return "\n".join(lines).rstrip() + "\n", "".join(html_parts)
 
 
-def urgent_message(alert: UrgentAlert, today: date) -> Message:
+def urgent_message(alert: UrgentAlert, today: date, mark_to: str | None = None) -> Message:
     """Subject carries the whole point (PLAN.md s9)."""
     first = alert.jobs[0]
     note = _deadline_note(first, today)
     company = alert.company or "unknown"
+    mark_to = mark_address() if mark_to is None else mark_to
 
     if len(alert.jobs) == 1:
         subject = f"[URGENT] {company} — {note}"
-        text, body = _urgent_one(first, note)
+        text, body = _urgent_one(first, note, mark_to)
     else:
         subject = f"[URGENT] {company} — {len(alert.jobs)} roles — {note}"
-        text, body = _urgent_many(alert, note)
+        text, body = _urgent_many(alert, note, mark_to)
 
     html_body = (
         '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'

@@ -15,6 +15,8 @@ DATA_DIR = PROJECT_ROOT / "data"
 RAW_DIR = DATA_DIR / "raw"
 MAIL_DIR = DATA_DIR / "mail"
 WATCHLIST_DIR = DATA_DIR / "watchlist"
+#: His own mark emails, cached before parsing like every other fetch.
+MARKS_DIR = DATA_DIR / "marks"
 DB_PATH = DATA_DIR / "jobs.db"
 
 #: Echoed in MissingSecret and in .env.example. (An earlier comment here
@@ -82,3 +84,4 @@ def load_config(path: Path | None = None) -> Config:
 
 def ensure_data_dirs() -> None:
     RAW_DIR.mkdir(parents=True, exist_ok=True)
+    MARKS_DIR.mkdir(parents=True, exist_ok=True)

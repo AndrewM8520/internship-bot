@@ -21,6 +21,15 @@ Order is load-bearing: PULL THEN PUSH.
 
 The second one is silent and unrecoverable, which is why pull() runs first
 even though it is the less obvious order.
+
+"The sheet wins" needs one qualification, because the sheet is no longer the
+only place he marks a job: src/marks.py writes what he sends from the digest
+email, and tools/mark.py what he types in the terminal. Both change SQLite
+while the sheet still shows the value the LAST push put there -- and read
+naively, that stale echo looks like a deliberate edit and reverts the mark on
+the next sync. So the push records what it wrote (store.sheet_mirror), and
+pull() treats a cell equal to that record as "unchanged", not as an opinion.
+Only a cell that differs from what we wrote is his.
 """
 
 from __future__ import annotations
@@ -231,6 +240,7 @@ class SheetSync:
             return self.stats
 
         known = {job.id: job for job in self.store.all_jobs()}
+        mirror = self.store.get_sheet_mirror()
 
         for row in grid[1:]:
             job_id = self._value(row, index, "id")
@@ -243,7 +253,7 @@ class SheetSync:
                 self.stats.unknown_ids.append(job_id)
                 continue
 
-            changes = self._changes(row, index, job)
+            changes = self._changes(row, index, job, mirror.get(job_id))
             if not changes:
                 continue
 
@@ -259,7 +269,7 @@ class SheetSync:
             self.store.conn.commit()
         return self.stats
 
-    def _changes(self, row, index, job: Job) -> dict[str, str]:
+    def _changes(self, row, index, job: Job, mirror: dict | None = None) -> dict[str, str]:
         """What the sheet says that SQLite does not. Empty dict = nothing to do.
 
         An empty cell is "no opinion", not "clear this field" -- and so is a
@@ -273,8 +283,14 @@ class SheetSync:
         sync, silently. `new` is the default rather than a destination anyone
         deliberately chooses, so declining to act on it costs nothing: the way
         to say "I looked and I am out" is `not_interested`.
+
+        `mirror` is what the last push wrote for this row. A cell still equal
+        to it is our own echo, whatever SQLite now says -- see the module
+        docstring. Rows the push has never recorded fall back to the rules
+        above, which is how every row behaved before the mirror existed.
         """
         changes: dict[str, str] = {}
+        mirror = mirror or {}
 
         status = self._value(row, index, "status")
         if status and status not in VALID_STATUSES:
@@ -284,16 +300,18 @@ class SheetSync:
             self.stats.invalid_statuses.append(f"{job.id}: {status!r}")
         elif status == "new" and job.status != "new":
             pass                                    # see the docstring
+        elif status == mirror.get("status"):
+            pass                                    # our echo, not his edit
         elif status and status != job.status:
             changes["status"] = status
 
         applied = self._value(row, index, "applied_date")
         stored_applied = job.applied_date.isoformat() if job.applied_date else ""
-        if applied and applied != stored_applied:
+        if applied and applied != stored_applied and applied != mirror.get("applied_date"):
             changes["applied_date"] = applied
 
         notes = self._value(row, index, "notes")
-        if notes and notes != (job.notes or ""):
+        if notes and notes != (job.notes or "") and notes != mirror.get("notes"):
             changes["notes"] = notes
 
         return changes
@@ -335,25 +353,33 @@ class SheetSync:
 
         updates: list[dict] = []
         appends: list[list[Any]] = []
+        mirror = self.store.get_sheet_mirror()
+        written: dict[str, dict[str, str]] = {}
 
         for job in self._ordered():
             values = job_row(job)
             existing = row_of.get(job.id)
             if existing is None:
                 appends.append(values)
-                continue
-            # Push must not write user columns back from a stale in-memory
-            # Job, so whatever the sheet says wins -- except where the sheet
-            # says nothing. See _user_cell().
-            for header in USER_HEADERS:
-                position = HEADERS.index(header)
-                values[position] = self._user_cell(
-                    header, self._value(grid[existing - 1], index, header), job
-                )
-            updates.append({
-                "range": f"A{existing}:{_column_letter(len(HEADERS))}{existing}",
-                "values": [values],
-            })
+            else:
+                # Push must not write user columns back from a stale in-memory
+                # Job, so whatever the sheet says wins -- except where the
+                # sheet says nothing, or says only what we last wrote. See
+                # _user_cell().
+                last = mirror.get(job.id) or {}
+                for header in USER_HEADERS:
+                    position = HEADERS.index(header)
+                    values[position] = self._user_cell(
+                        header, self._value(grid[existing - 1], index, header), job,
+                        last.get(header),
+                    )
+                updates.append({
+                    "range": f"A{existing}:{_column_letter(len(HEADERS))}{existing}",
+                    "values": [values],
+                })
+            written[job.id] = {
+                h: str(values[HEADERS.index(h)] or "") for h in USER_HEADERS
+            }
 
         self.stats.rows_updated = len(updates)
         self.stats.rows_appended = len(appends)
@@ -365,10 +391,14 @@ class SheetSync:
             self.worksheet.batch_update(updates, value_input_option="RAW")
         if appends:
             self.worksheet.append_rows(appends, value_input_option="RAW")
+        # Only after the writes landed: a mirror of a push that failed would
+        # make the next pull discard whatever he typed in the meantime.
+        self.store.set_sheet_mirror(written)
         return self.stats
 
     @staticmethod
-    def _user_cell(header: str, sheet_value: str, job: Job) -> Any:
+    def _user_cell(header: str, sheet_value: str, job: Job,
+                   last_written: str | None = None) -> Any:
         """Reconcile one user-owned cell on the way out.
 
         The sheet is authoritative for these columns, so a value there is
@@ -379,12 +409,18 @@ class SheetSync:
         store's value is written out, so the two sides converge instead of
         disagreeing forever.
 
+        `last_written` is what the previous push put in this cell. A cell
+        still holding it carries no opinion either: SQLite has moved on (an
+        email mark, tools/mark.py) and the sheet is simply behind.
+
         pull() has already run by this point, so `job` carries anything the
         user typed into the sheet this cycle.
         """
+        stored = _cell(getattr(job, header))
+        if sheet_value and sheet_value == last_written:
+            return stored if header == "status" else (stored or "")
         if sheet_value and not (header == "status" and sheet_value == "new"):
             return sheet_value
-        stored = _cell(getattr(job, header))
         if header == "status" and stored == "new":
             return sheet_value or "new"
         return stored or sheet_value

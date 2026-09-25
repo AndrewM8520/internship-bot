@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1051 tests, ~30s
+./venv/bin/python -m pytest -q                     # 1116 tests, ~35s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -26,6 +26,7 @@ Read both before changing behaviour.
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python tools/watchlist_probe.py --all   # what each careers page supports
 ./venv/bin/python tools/mark.py --find acoustics   # set status/notes by hand
+./venv/bin/python run_ingest.py --sources marks --no-sheet --no-email  # read his email marks only
 ```
 
 There is no linter or formatter configured, and no build step.
@@ -91,12 +92,32 @@ sheet is a **projection** of `data/jobs.db`, with one exception: `status`,
 
 That inversion is structural, not a matter of care. `store.COMPUTED_COLUMNS`
 excludes `USER_COLUMNS`, so no pipeline code path can write them.
-`store.set_user_columns()` is the only write path and `src/sheet.py:pull()` is
-its only caller. **Do not widen that allowlist.**
+`store.set_user_columns()` is the only write path, and its three callers all
+carry something the user said: `src/sheet.py:pull()` (the sheet),
+`src/marks.py:apply()` (an `applied` / `later` / `skip` he sent from the
+digest email) and `tools/mark.py` (the terminal). **Do not widen that
+allowlist.**
 
 `src/sheet.py:sync()` is pull-then-push, deliberately. Push-then-pull would
 overwrite an 8am phone edit with a stale computed row and then read it back as
 if the user had typed it — silent and unrecoverable.
+
+"The sheet wins" is qualified by the `sheet_mirror` table: push records the
+user cells it wrote, and pull treats a cell still equal to that record as our
+own echo, not an edit. Without it, a `later` then `applied` sent by email was
+reverted by the next sync. A cell that differs from the record is his.
+
+### Marks travel by email
+
+Every digest row and urgent alert carries `applied · later · skip` mailto:
+links back to the bot's own inbox (subject pre-filled: `applied 74175922`),
+and a reply with the same words works. `src/ingest/marks.py` reads them on
+each ingest — INBOX, searched server-side for `FROM` the digest recipient and
+gated again in code — and applies them **before** the urgent alerts and the
+sheet push. The grammar in `src/marks.py` reads only above the quoted reply
+and binds an action word to ids on its own line, so the quoted digest can
+never mark anything; the text digest prints `id <8 hex>` and an example with a
+`<id>` placeholder for the same reason. Keep it that way.
 
 ### Four classifiers, three gates
 
@@ -163,6 +184,15 @@ marketing share one From address, and the most alert-sounding subjects carry no
 jobs. `src/parsers/prosple.py` gates on structure instead (a link to a
 `/jobs-internships/` page). Do not "simplify" that to an `is_job_alert` call —
 see README "Prosple and Indeed" for the table of what that would have missed.
+
+**Macquarie** (`src/parsers/macquarie.py`) — the uni newsletter, **forwarded**
+from his Outlook by a rule; the parser is written against the forwarded form.
+~90 listings per edition, every one with a deadline. The email's *section*
+("Casual and part-time", "Internships"…) is written into the description and
+`rolelevel.py` trusts the phrase `casual/part-time listing` from there — the
+only way a casual job titled "Production Operators" can pass the role gate.
+Do not widen that phrase to prose (`part-time role`): measured, it promotes
+senior work.
 
 **Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
 only component allowed to fetch a web page (`PLAN.md` §3), and the only source

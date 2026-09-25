@@ -273,6 +273,40 @@ def print_sheet_summary(stats) -> None:
     print()
 
 
+def print_marks_summary(stats) -> None:
+    """His mark emails (src/ingest/marks.py). Silent when there were none:
+    most runs have none, and a heading over nothing is noise."""
+    if stats is None or not (stats.messages_seen or stats.error):
+        return
+    print()
+    print(_c(_rule("="), BOLD))
+    print(_c("  MARKS FROM EMAIL", BOLD))
+    print(_c(_rule("="), BOLD))
+    if stats.replayed:
+        print(f"  source            replay from data/marks/{stats.replayed_from}")
+    else:
+        print(f"  folder            {stats.folder}")
+    print(f"  messages          {stats.messages_seen}, {stats.marks} mark(s), "
+          f"{len(stats.applied)} written")
+    for line in stats.applied[:30]:
+        print(_c(f"      {line}", DIM))
+    if stats.unknown:
+        print(_c(f"  {len(stats.unknown)} id(s) matched nothing in the store: "
+                 f"{', '.join(stats.unknown[:10])}", YELLOW))
+    if stats.ambiguous:
+        print(_c(f"  {len(stats.ambiguous)} id(s) matched more than one row: "
+                 f"{', '.join(stats.ambiguous[:10])}", YELLOW))
+    if stats.rejected_senders:
+        print(_c(f"  {stats.rejected_senders} message(s) ignored: not from an "
+                 f"allowed sender (marks.senders)", YELLOW))
+    if stats.fetch_failures:
+        print(_c(f"  {stats.fetch_failures} message(s) the server would not hand "
+                 f"over; retried next run", YELLOW))
+    if stats.error:
+        print(f"  {_c('error', RED)}             {stats.error}")
+    print()
+
+
 def print_eligibility_diagnostics(jobs: list[Job]) -> None:
     """The Phase 1 deliverable: how much eligibility signal does Adzuna carry?"""
     print()

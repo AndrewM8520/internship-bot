@@ -156,7 +156,9 @@ def _uidvalidity(conn, folder: str) -> int | None:
     return int(found.group(1)) if found else None
 
 
-def _search_uids(conn, *, last_uid: int | None, lookback_days: int) -> list[int]:
+def _search_uids(
+    conn, *, last_uid: int | None, lookback_days: int, extra: tuple[str, ...] = ()
+) -> list[int]:
     """UIDs to fetch, newest-watermark first with a date fallback.
 
     `UID SEARCH UID n:*` has a trap: the `*` is the highest UID in the
@@ -164,14 +166,17 @@ def _search_uids(conn, *, last_uid: int | None, lookback_days: int) -> list[int]
     grown the server returns that highest UID anyway -- i.e. the newest
     message comes back forever, re-parsed on every run. Hence the explicit
     `uid > last_uid` filter below rather than trusting the range.
+
+    `extra` narrows the search server-side (src/ingest/marks.py adds a FROM),
+    and is ANDed with the range as RFC 3501 does for every extra key.
     """
     if last_uid:
-        criteria = (f"UID {last_uid + 1}:*",)
+        criteria: tuple[str, ...] = (f"UID {last_uid + 1}:*",)
     else:
         since = (datetime.now(UTC).date() - timedelta(days=lookback_days))
         criteria = ("SINCE", since.strftime("%d-%b-%Y"))
 
-    status, data = conn.uid("SEARCH", None, *criteria)
+    status, data = conn.uid("SEARCH", None, *criteria, *extra)
     if status != "OK" or not data or not data[0]:
         return []
     uids = [int(tok) for tok in data[0].split()]

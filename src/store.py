@@ -135,6 +135,19 @@ CREATE TABLE IF NOT EXISTS alerts_sent (
     PRIMARY KEY (job_id, kind)
 );
 
+-- The user columns as the sheet push LAST WROTE them (src/sheet.py). What
+-- lets the pull tell a cell he typed from a cell we put there: a sheet value
+-- equal to this row is our own echo, not an edit, and must not overrule a
+-- status set since by email or by tools/mark.py. Without it, `later` then
+-- `applied` from the digest was reverted by the next sync -- the sheet still
+-- said `shortlisted`, and the sheet "wins".
+CREATE TABLE IF NOT EXISTS sheet_mirror (
+    job_id        TEXT PRIMARY KEY,
+    status        TEXT NOT NULL DEFAULT '',
+    applied_date  TEXT NOT NULL DEFAULT '',
+    notes         TEXT NOT NULL DEFAULT ''
+);
+
 -- Per-employer careers-page state (PLAN.md s6). content_hash is what makes
 -- "something changed at Cochlear" answerable without parsing the page.
 --
@@ -368,13 +381,14 @@ class Store:
     ) -> bool:
         """The ONLY write path into USER_COLUMNS. Returns True if anything changed.
 
-        This exists for one caller: src/sheet.py pulling back what the user
-        typed into the Google Sheet on their phone. It is deliberately NOT a
-        widening of update_computed()'s allowlist -- the pipeline still
-        physically cannot touch these columns, and the guarantee in
-        tests/test_store.py holds unchanged. The distinction that matters is
-        provenance: this method writes what the USER typed, never what the
-        pipeline computed.
+        Three callers, all carrying something the USER said: src/sheet.py
+        pulling back what he typed into the sheet, src/marks.py applying an
+        `applied` / `later` / `skip` he sent from the digest email, and
+        tools/mark.py from the terminal. It is deliberately NOT a widening of
+        update_computed()'s allowlist -- the pipeline still physically cannot
+        touch these columns, and the guarantee in tests/test_store.py holds
+        unchanged. The distinction that matters is provenance: this method
+        writes what the user decided, never what the pipeline computed.
 
         Only non-None arguments are written, so clearing a field is an
         explicit "" rather than an accident of omission.
@@ -404,6 +418,31 @@ class Store:
             list(updates.values()) + [job_id],
         )
         return cur.rowcount > 0
+
+    # -- what the sheet push last wrote --------------------------------------
+
+    def get_sheet_mirror(self) -> dict[str, dict[str, str]]:
+        cur = self.conn.execute(
+            "SELECT job_id, status, applied_date, notes FROM sheet_mirror"
+        )
+        return {
+            row["job_id"]: {"status": row["status"], "applied_date": row["applied_date"],
+                            "notes": row["notes"]}
+            for row in cur.fetchall()
+        }
+
+    def set_sheet_mirror(self, rows: dict[str, dict[str, str]]) -> None:
+        """Record the user cells as just written to the sheet. Commits."""
+        self.conn.executemany(
+            "INSERT INTO sheet_mirror (job_id, status, applied_date, notes) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(job_id) DO UPDATE SET status = excluded.status, "
+            "applied_date = excluded.applied_date, notes = excluded.notes",
+            [(job_id, str(v.get("status", "") or ""), str(v.get("applied_date", "") or ""),
+              str(v.get("notes", "") or ""))
+             for job_id, v in rows.items()],
+        )
+        self.conn.commit()
 
     # -- what has already been sent -----------------------------------------
 

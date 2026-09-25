@@ -53,7 +53,17 @@ DROP_HEADERS = frozenset({
     # ids of every job recommended to him. None of it is listing data and all
     # of it is personal.
     "recommendation_job_ids", "sponsored_job_ids", "work_rights_text", "filters",
+    # Found on the Macquarie newsletter, which arrives FORWARDED from his
+    # university Outlook: Exchange stamps the forwarder's tenant id, an
+    # encrypted user principal name and a thread index on the way out.
+    "thread-index", "thread-topic", "msip_labels", "x-originatororg",
+    "references", "in-reply-to",
 })
+
+#: Header-name PREFIXES dropped wholesale. Exchange's `x-ms-*`,
+#: `x-microsoft-*` and `x-forefront-*` families are dozens of per-tenant
+#: routing and antispam values and not one of them is listing data.
+DROP_HEADER_PREFIXES = ("x-ms-", "x-microsoft-", "x-forefront-")
 
 #: Replaced with the placeholder recipient.
 RECIPIENT_HEADERS = ("To", "Cc", "Bcc", "List-Unsubscribe", "List-Unsubscribe-Post",
@@ -196,9 +206,21 @@ def _redact_query(query: bytes) -> bytes:
     """
     kept = []
     for pair in query.split(b"&"):
-        key = pair.split(b"=", 1)[0].lower()
+        key, _sep, value = pair.partition(b"=")
+        key = key.lower()
         if key in _KEEP_QUERY_KEYS:
             kept.append(pair)
+        elif value and _is_destination(value):
+            # A wrapper that carries its destination in the QUERY, not the
+            # path: CareerHub's `et.careerhub.com.au/Link/v1/<token>?url=
+            # https%3a%2f%2fwww.careerhub.mq.edu.au%2f...`. Blanking it left
+            # a fixture whose 91 job links unwrapped to nothing, so the
+            # parser found 0 -- the "passes while the real parser fails"
+            # failure the module docstring describes, in reverse. The
+            # destination is itself a URL, so it gets the same treatment
+            # before it is put back.
+            inner = unquote(value.decode("ascii", "ignore")).encode()
+            kept.append(key + b"=" + quote(_redact_url(inner), safe="").encode())
         elif key:
             kept.append(key + b"=" + PLACEHOLDER_TOKEN.encode())
     return b"&".join(kept)
@@ -293,7 +315,8 @@ def redact(raw: bytes, inbox: str = "") -> bytes:
     msg = email.message_from_bytes(raw)
 
     for header in list(msg.keys()):
-        if header.lower() in DROP_HEADERS:
+        name = header.lower()
+        if name in DROP_HEADERS or name.startswith(DROP_HEADER_PREFIXES):
             del msg[header]
     for header in RECIPIENT_HEADERS:
         del msg[header]

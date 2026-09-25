@@ -124,6 +124,30 @@ gmail:
     # Intern" and Glassdoor matches on "Engineer". The fix is re-scoping the
     # alert on Glassdoor, then re-measuring; see README "Waiting on the user".
     - {folder: "src/glassdoor",      source: glassdoor}
+    # Macquarie's "MQ Student Employment | Jobs of the Week" arrives at his
+    # UNI address, which the bot cannot read. An Outlook rule (set up
+    # 2026-09-25) forwards it to the bot's Gmail; a Gmail filter on the
+    # forwarded subject puts it under this label. src/parsers/macquarie.py
+    # was written against the first two real forwards: ~90 listings per
+    # edition, every one with an employer and a closing date, in five
+    # sections (casual/part-time, full-time, international, graduate
+    # programs, internships). The section travels as the description.
+    - {folder: "src/macquarie",      source: macquarie}
+
+# src/marks.py + src/ingest/marks.py -- marking a listing from the digest
+# email. Every listing in the digest carries applied / later / skip links
+# (mailto: back to the bot's own inbox, subject pre-filled) and a reply with
+# the same words works too. The ingest searches `folder` server-side for mail
+# FROM one of `senders` and applies what it finds.
+marks:
+  enabled: true
+  # His own mail lands in the bot's INBOX regardless of what the alert
+  # filters do with the alerts, so no Gmail filter or label is needed.
+  folder: INBOX
+  # Who may mark. Empty = whoever the digest is sent to (DIGEST_TO in .env,
+  # else the bot's own address). Add an address here if his phone sends from
+  # a different account than the digest goes to.
+  senders: []
 
 # src/brokers.py -- pay-to-intern placement brokers. DECIDED 2026-09-19:
 # filed (relevance = `broker`), not surfaced. They sell placements, usually
@@ -449,6 +473,10 @@ scoring:
     indeed: 0.40
     linkedin: 0.40
     watchlist: 0.90
+    # Uni-exclusive listings that never reach an aggregator, and the one
+    # source whose casual/part-time section is student work by construction
+    # (PLAN.md s5 ranked it first). Every listing states a deadline.
+    macquarie: 1.00
 
   closing_urgency:
     urgent_days: 5             # also the urgent-alert window (src/digest.py)

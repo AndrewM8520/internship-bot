@@ -26,6 +26,8 @@ _MODULES: dict[str, str] = {
     "linkedin": "src.parsers.linkedin",
     "prosple": "src.parsers.prosple",
     "indeed": "src.parsers.indeed",
+    # Forwarded from his uni mailbox by an Outlook rule (2026-09-25).
+    "macquarie": "src.parsers.macquarie",
     # glassdoor is deliberately absent: as at 2026-08-14 the label holds one
     # marketing email and no alert. Registering a source early fetches mail
     # nothing can read and fills the run report with phantom "0 listings" rows.

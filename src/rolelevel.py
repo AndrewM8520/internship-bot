@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 #: Bump when the rules below change meaning, so src/reclassify.py re-runs
 #: them over rows already in the store. Config edits are picked up without it.
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 STUDENT = "student"
 ENTRY = "entry"
@@ -132,6 +132,15 @@ _DESCRIPTION_DEFAULTS = {
         r"entry[- ]level",
         r"no (?:prior |previous )?experience (?:is )?(?:required|necessary|needed)",
         r"first[- ]year students?",
+        # A job BOARD's own categorisation, which src/parsers/macquarie.py
+        # writes into the description ("Casual and part-time listing from MQ
+        # Student Employment"): a title like "Production Operators" says
+        # nothing about casual work; the section it sat under does. Only the
+        # word "listing" -- the wider "casual/part-time position|role|job"
+        # was tried first (2026-09-25) and promoted a clinical nurse, a TAFE
+        # lecturer and an RPEQ engineer on prose about part-time SENIOR
+        # work, 3 noise rows of 4. This form never occurs in prose.
+        r"\b(?:casual|part[- ]time) listing\b",
     ],
 }
 

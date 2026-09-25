@@ -101,6 +101,8 @@ _ID_PATTERNS: tuple[tuple[re.Pattern[str], re.Pattern[str]], ...] = (
     (re.compile(r"(?:^|\.)linkedin\.com$"), re.compile(r"/jobs/view/(\d+)")),
     # adzuna, for completeness
     (re.compile(r"(?:^|\.)adzuna\.com(?:\.au)?$"), re.compile(r"/land/ad/(\d+)")),
+    # careerhub.mq.edu.au/students/jobs/6023204 -- any university's CareerHub
+    (re.compile(r"(?:^|\.)careerhub\.[a-z]+\.edu\.au$"), re.compile(r"/students/jobs/(\d+)")),
 )
 
 #: Query params that ARE the id rather than tracking noise. Checked before

@@ -761,6 +761,69 @@ and `base.parse_closing_date` would read that posting date as a deadline.
   passed while the real parser failed. That pass is now header-only; the bodies
   were already handled from their decoded form.
 
+## Macquarie (2026-09-25)
+
+`PLAN.md` §5 ranked the uni careers portal above every aggregator, and the
+first two editions bear that out on one axis at least: **every listing states
+a closing date** — 91 and 92 of them — where the whole store had 54.
+
+It arrives **forwarded**. The "MQ Student Employment | Jobs of the Week"
+newsletter goes to his university Outlook, which the bot cannot read (SSO,
+and password IMAP is gone); an Outlook rule forwards a copy to the bot's
+Gmail. `src/parsers/macquarie.py` is written against that forwarded form —
+Outlook's `From: / Sent: / To:` preamble, its re-wrapped HTML, the works —
+because that is the only form it will ever see. The fixtures are the two
+real forwards, with his name and uni address scrubbed on top of the usual
+redaction (`tests/fixtures/email/macquarie/`).
+
+The layout: a heading, then one bullet per listing —
+`<a href=tracker>Title</a> | Employer | Suburb | Closes 23 Oct` — in five
+sections: *Casual and Part-time*, *Full-time*, *Jobs open to International
+Students*, *Featured Graduate Programs*, *Featured Internships*. The
+tracker link (`et.careerhub.com.au/Link/v1/<guid>/<token>?url=…`) carries
+the real CareerHub URL in its query, which `links.unwrap()` already followed;
+the numeric `/students/jobs/<id>` is the native id.
+
+Three things the real data taught, each with a test:
+
+- **Outlook re-wraps the anchor text.** "Paralegal\n/ Legal Secretary" on
+  the wire. Reading the bullet's first *line* gave a title of "Paralegal" and
+  an employer of "Paralegal". Whitespace is collapsed over the whole `<li>`.
+- **Editors paste.** One title was pasted twice into one bullet; one bullet
+  had a second "Apply Now" link mid-line pointing at a *different* job id;
+  the spotlight blurbs have "Apply now" buttons. "Apply now" anchors are
+  never titles, and a doubled title is undoubled.
+- **Redaction was blanking the destination.** The URL pass kept only
+  id-shaped query values, so `?url=https://www.careerhub…` became
+  `?url=REDACTED` and the fixture's 91 job links unwrapped to nothing — a
+  fixture that would have passed a "produces zero" parser. A query value
+  that is itself a URL is now kept (and redacted in its own right).
+
+**The section is listing data.** The parser writes it into the description:
+"Casual and part-time listing from MQ Student Employment". That is the
+board's own statement of the arrangement, and it is the only way "Production
+Operators" can ever pass the role-level gate — the title says nothing. So
+`src/rolelevel.py` (`RULES_VERSION` 3) trusts exactly that phrase,
+`(casual|part-time) listing`, as an `entry` signal from the description.
+The wider form — `casual/part-time (position|role|job)` — was tried first and
+promoted a clinical nurse, a TAFE lecturer and an RPEQ engineer on prose about
+part-time *senior* work (3 noise rows of 4); the narrow one moves **0** of
+3,378 stored rows. He asked for the casual section specifically — "any
+engineering kind of related job that I can make money from" — and with the
+role gate satisfied by the section, relevance alone decides, which is the
+right shape for that question.
+
+**Measured on the two editions (114 distinct listings): 6 surface.** The
+five engineering internships (BT Imaging electrical, CSIRO mechanical,
+Martens civil design, Jane Street Linux, Square by Square full-stack) and one
+Junior Project Engineer (UEA, full-time). The casual section this fortnight
+was law, accounting, tutoring, marketing, allied health and coaching; the one
+borderline row is *Production Operators* at HUBER+SUHNER (an RF-connector
+manufacturer, Frenchs Forest), filed `unclear` on relevance because the
+title names no discipline. Whether hands-on manufacturing floor work counts
+as engineering-related is his call, not the lexicon's — ask before adding
+`production`/`assembler` terms, which would also admit media production.
+
 ## Source health, in the digest
 
 He reads the emails and nothing else, so that is where a broken source has to
@@ -869,8 +932,59 @@ first row of the tab says so.
 
 `status`, `applied_date` and `notes` are yours. The pipeline can never write
 them — they are excluded from the SQL update allowlist in `src/store.py`. The
-one sanctioned path is `store.set_user_columns()`, called only by the sheet
-pull.
+one sanctioned path is `store.set_user_columns()`, and it has three callers,
+each carrying something *you* said: the digest email, the sheet, the
+terminal.
+
+### From the email (added 2026-09-25)
+
+You read the emails and nothing else, so the emails carry the decision back.
+Under every listing in the digest, and in every urgent alert, there are three
+links:
+
+    applied · later · skip
+
+Each is a `mailto:` to the bot's own inbox with the subject already filled in
+(`applied 74175922`). Tap one, send the email it opens, done. `applied` also
+records the date you sent it; `later` puts the listing on the "shortlisted,
+still not applied" nag list; `skip` (`not_interested`) hides it for good;
+`undo` reverses a mis-tap. Any of them drops the listing from the "closing
+soon" and "new" sections — the only sections that could otherwise show it
+again.
+
+Replying works too. The text version prints `id 74175922` under each listing;
+write `applied 74175922`, `later 74175922, 5724ebe7`, `skip 0168fdad` — one
+action word per line, ids after it — and send. The grammar (`src/marks.py`)
+only reads what is *above* the quoted digest, and an action word only claims
+the ids on its own line, so the quoted digest — with its own ids and its
+"3 applied" footer — cannot mark anything.
+
+The next ingest (Mon/Wed/Fri/Sat 07:30) reads them: `src/ingest/marks.py`
+searches the bot's INBOX server-side for mail **from your address** (`DIGEST_TO`,
+or `marks.senders` in `config.yaml`) and checks the `From` header again in
+code. Nobody else can mark. Same read-only IMAP discipline as the alerts
+(EXAMINE, PEEK, cache to `data/marks/` before parsing, UID watermark), and the
+run report prints what was written:
+
+    MARKS FROM EMAIL
+    messages          2, 3 mark(s), 3 written
+        Arup — Engineering Vacation Program: new → applied
+        WSP — Summer Program - Mechanical: new → not_interested
+
+Marks are applied *before* the urgent alerts and the sheet push in the same
+run, so an `applied` sent on Tuesday silences Wednesday's urgent alert for
+that deadline.
+
+**The sheet no longer blindly wins.** The sheet sync used to treat any
+non-`new` status cell as your deliberate edit. With marks arriving by email
+that was a bug: `later` pushed `shortlisted` to the sheet, `applied` a week
+later set SQLite to `applied`, and the next sync read the sheet's stale
+`shortlisted` back as if you had typed it. The push now records what it
+wrote (`sheet_mirror` table) and the pull treats a cell equal to that record
+as our own echo, not your opinion. A cell that *differs* from what we wrote is
+still yours and still wins.
+
+### From the sheet or the terminal
 
 Either edit the `status` cell in the sheet from your phone, or, in the
 terminal:
@@ -885,9 +999,10 @@ terminal:
 (The `sqlite3` CLI is not installed on this machine, which is why `mark.py`
 exists. `sudo apt install sqlite3` if you want raw SQL as well.)
 
-Both work, and they converge: the sheet wins for anything you have deliberately
-typed, but a sheet cell reading `new` is treated as "no opinion" rather than as
-an instruction to revert a `sqlite3` edit.
+All three converge: the sheet wins for anything you have deliberately typed
+there, but a cell reading `new`, or still reading whatever the last push put
+in it, is "no opinion" rather than an instruction to revert an email mark or
+a `mark.py` edit.
 
 Statuses are `new` / `shortlisted` / `applied` / `interviewing` / `rejected` /
 `not_interested`. Anything else typed into the sheet is rejected and reported,
@@ -942,12 +1057,13 @@ figures are dated where they appear; this paragraph and the sections marked
 
 - [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
       no longer need a login session.
-- [x] ~~A CareerHub alert for Macquarie~~ — **subscribed 2026-08-13**, but it
-      delivers to his *university* address, which he cannot change and which
-      the bot cannot read. **Macquarie is a manual check**, as `PLAN.md` §5
-      always allowed. If he ever wants it automated, the one clean route is a
-      forwarding rule from the uni mailbox to `bot-inbox@gmail.com`
-      plus a `src/macquarie` label — no credentials, no scraping.
+- [ ] **Macquarie: the Gmail side.** The Outlook forwarding rule is set up
+      (2026-09-25) and the parser is done — see "Macquarie" below. What is
+      still missing is in the **bot's** Gmail: a label `src/macquarie` and a
+      filter `from:(students.mq.edu.au) subject:("Jobs of the Week")` →
+      apply that label, ticked "also apply to matching conversations" so the
+      two forwards already in the inbox are picked up. Until then the label
+      cannot be selected and the source reports as down.
 - [ ] Careers URLs for the 9 unwired watchlist employers, if any become
       reachable. All nine are currently blocked for a stated reason, so this
       is not a matter of looking harder — see "The employer watchlist".

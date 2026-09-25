@@ -1,0 +1,145 @@
+"""Macquarie "Jobs of the Week" -- forwarded from his uni Outlook.
+
+Both fixtures are real forwarded editions (2026-09-25), so the invariants
+here are the real numbers: 91 and 92 listings, every one with an employer
+and a closing date.
+"""
+
+import email
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from src.parsers import macquarie, parse_message
+from src.parsers.links import native_id
+
+FIXTURES = Path(__file__).parent / "fixtures" / "email" / "macquarie"
+EDITIONS = sorted(FIXTURES.glob("*.eml"))
+TODAY = date(2026, 9, 25)
+
+
+def _parse(path: Path):
+    return macquarie.parse(email.message_from_bytes(path.read_bytes()), TODAY)
+
+
+@pytest.fixture(scope="module")
+def jobs():
+    return _parse(FIXTURES / "00000566.eml")
+
+
+class TestInvariants:
+    @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
+    def test_produces_many_listings(self, path):
+        assert len(_parse(path)) >= 80
+
+    @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
+    def test_every_listing_has_employer_url_and_deadline(self, path):
+        for job in _parse(path):
+            assert job.title and job.company, job
+            assert job.url.startswith("https://www.careerhub.mq.edu.au/students/jobs/"), job.url
+            assert job.closing_date is not None, job.title
+            assert job.source == "macquarie"
+            assert job.description_is_complete is False
+
+    @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
+    def test_identity_is_the_careerhub_id(self, path):
+        for job in _parse(path):
+            assert native_id(job.url).isdigit(), job.url
+            assert job.source_ids == f"macquarie:{native_id(job.url)}"
+
+    @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
+    def test_no_tracking_wrapper_is_stored(self, path):
+        for job in _parse(path):
+            assert "et.careerhub.com.au" not in job.url
+
+    @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
+    def test_no_duplicate_ids(self, path):
+        ids = [job.source_ids for job in _parse(path)]
+        assert len(ids) == len(set(ids))
+
+    def test_registered(self):
+        msg = email.message_from_bytes((FIXTURES / "00000566.eml").read_bytes())
+        assert len(parse_message("macquarie", msg, TODAY)) == 91
+
+
+class TestFields:
+    def _by_title(self, jobs, prefix):
+        return next(j for j in jobs if j.title.startswith(prefix))
+
+    def test_title_survives_outlooks_rewrap(self, jobs):
+        # The anchor text is "Paralegal\n/ Legal Secretary ..." on the wire.
+        job = self._by_title(jobs, "Paralegal / Legal Secretary")
+        assert job.company == "Newhouse & Arnold Solicitors"
+        assert job.location == ""                    # genuinely absent
+        assert job.closing_date == date(2026, 9, 27)
+
+    def test_four_cell_row(self, jobs):
+        job = self._by_title(jobs, "Production Operators")
+        assert job.company == "HUBER+SUHNER"
+        assert job.location == "Frenchs Forest"
+        assert job.closing_date == date(2026, 9, 30)
+
+    def test_section_is_carried_as_the_description(self, jobs):
+        assert self._by_title(jobs, "Production Operators").description == (
+            "Casual and part-time listing from MQ Student Employment"
+        )
+        assert self._by_title(jobs, "Mechanical Engineer - Cotton").description == (
+            "Internships listing from MQ Student Employment"
+        )
+        assert self._by_title(jobs, "Junior Project Engineer").description == (
+            "Full-time listing from MQ Student Employment"
+        )
+        assert self._by_title(jobs, "Civil Engineer").description.startswith(
+            "Jobs open to international students"
+        )
+
+    def test_section_counts(self, jobs):
+        from collections import Counter
+        counts = Counter(j.description.split(" listing")[0] for j in jobs)
+        assert counts == {
+            "Casual and part-time": 17, "Full-time": 18,
+            "Jobs open to international students": 27,
+            "Graduate programs": 10, "Internships": 19,
+        }
+
+    def test_closing_year_is_inferred(self, jobs):
+        assert self._by_title(jobs, "Union Summer 2027").closing_date == date(2026, 11, 1)
+
+    def test_a_2026_27_program_title_is_not_read_as_a_date(self, jobs):
+        job = self._by_title(jobs, "Garvan Summer Scholarship Program 2026/27")
+        assert job.closing_date == date(2026, 10, 23)
+
+
+@pytest.fixture(scope="module")
+def jobs2():
+    return _parse(FIXTURES / "00000567.eml")
+
+
+class TestSecondEdition:
+    def test_apply_now_buttons_are_not_listings(self, jobs2):
+        assert not any(j.title.lower().startswith("apply") for j in jobs2)
+        assert len(jobs2) == 92
+
+    def test_pasted_apply_now_link_does_not_split_the_row(self, jobs2):
+        job = next(j for j in jobs2 if j.title.startswith("Casual Maths Tutor"))
+        assert job.title == "Casual Maths Tutor - No experience needed (Casual)"
+        assert job.company == "Ezy Math Tutoring"
+        assert job.location == "Various"
+        assert job.closing_date == date(2026, 10, 5)
+
+    def test_doubled_title_is_undoubled(self, jobs2):
+        assert any(j.title == "Casual Holiday Care Educators" for j in jobs2)
+
+    def test_title_continues_outside_the_anchor(self, jobs2):
+        assert any(j.title == "Wait Staff (Casual)" for j in jobs2)
+
+
+class TestNotAnEdition:
+    def test_plain_forward_with_no_job_links_is_empty(self):
+        raw = (
+            b"From: Student <student@example.edu.au>\r\nTo: alerts@example.com\r\n"
+            b"Subject: Fw: something else\r\nContent-Type: text/html\r\n\r\n"
+            b"<p>Hi, see <a href='https://www.careerhub.mq.edu.au/students/events/detail/1'>event</a></p>"
+        )
+        assert macquarie.parse(email.message_from_bytes(raw), TODAY) == []
