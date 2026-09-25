@@ -818,11 +818,22 @@ five engineering internships (BT Imaging electrical, CSIRO mechanical,
 Martens civil design, Jane Street Linux, Square by Square full-stack) and one
 Junior Project Engineer (UEA, full-time). The casual section this fortnight
 was law, accounting, tutoring, marketing, allied health and coaching; the one
-borderline row is *Production Operators* at HUBER+SUHNER (an RF-connector
+borderline row was *Production Operators* at HUBER+SUHNER (an RF-connector
 manufacturer, Frenchs Forest), filed `unclear` on relevance because the
-title names no discipline. Whether hands-on manufacturing floor work counts
-as engineering-related is his call, not the lexicon's — ask before adding
-`production`/`assembler` terms, which would also admit media production.
+title names no discipline.
+
+**DECIDED 2026-09-25, his words: that one is "perfect".** The ad (behind
+the CareerHub login, so the bot never sees it) says ideal for mechatronics
+students — hands-on assembling and testing of cable and fibre-optic products
+for defence, aerospace and communications. That is exactly the paid,
+degree-adjacent casual work he meant. So `relevance.include` now names the
+title shapes: `production (operator|worker|technician)` and `assembl`. Not a
+bare `operator` (forklift, call centre) and not `production assistant`
+(media). Measured on the store: 2 of 3,378 rows move `unclear → relevant`
+(a Production Operator at Synergie, a Valve Assembly Operator at Emerson)
+and **0 newly surface** — both are full-time ads with no student signal, so
+the role gate files them, which is the rule working. The MQ row surfaces
+because its section says casual. 7 of 114 MQ listings now surface.
 
 ## Source health, in the digest
 

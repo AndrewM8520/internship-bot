@@ -182,7 +182,19 @@ relevance:
   #   discipline word sits beside them (37 surfaced rows, 2026-09-19). Do not
   #   add `administrator` (IT roles stay in) or the trade/workshop/lab
   #   assistant family (PLAN.md s2.2's informal market) without asking him.
-  include: []
+  #
+  # DECIDED 2026-09-25, his words: "Production Operators" at HUBER+SUHNER
+  # (casual, Frenchs Forest -- assembling and testing cable and fibre-optic
+  # products for defence, aerospace and communications; the ad says ideal
+  # for mechatronics students) is "perfect", exactly the paid hands-on
+  # work he meant by "engineering kind of related". The bot sees only the
+  # title, so the title shapes of that work are named here: a production
+  # operator/worker, an assembler. NOT a bare `operator` (forklift, call
+  # centre) and NOT `production assistant` (media). Measured that day on
+  # the store copy before keeping: see README "Macquarie".
+  include:
+    - "production (?:operator|worker|technician)s?"
+    - "\\bassembl"
 
 digest:
   # Weekly, Saturday 9:00 AM (PLAN.md s4) -- scheduling itself is Phase 8.
