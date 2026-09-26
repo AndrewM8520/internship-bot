@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1116 tests, ~35s
+./venv/bin/python -m pytest -q                     # 1120 tests, ~35s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -265,3 +265,8 @@ committed.
 Scheduling is user systemd units in `deploy/`, installed by `deploy/install.sh`,
 with `Persistent=true` so a run missed while the machine was off fires after
 the next boot.
+The same schedule runs as a Docker app on the NAS: `Dockerfile` (source is
+bind-mounted at `/app`, never copied in), `deploy/crontab` (supercronic) and
+`deploy/container-run.sh` (timeouts, `data/logs/<unit>.log`, the failure mail
+via `INTERNSHIP_LOG_FILE`). Only one host may run the schedule — README
+"Running on the NAS".

@@ -916,6 +916,77 @@ Ingest is deliberately not daily: at ~14 Adzuna calls a run, four runs a week
 is ~240 calls a month against a trial quota that third parties put near 1,000
 and that Adzuna does not publish.
 
+### Running on the NAS
+
+The same schedule as a Docker app on the TrueNAS box, with
+[supercronic](https://github.com/aptible/supercronic) in place of the timers.
+The systemd units stay in `deploy/` for a machine without Docker; nothing
+below replaces them in the repo, only on the host.
+
+```bash
+docker build -t internship-bot:local .          # once, and again only when requirements.txt changes
+docker run -d --name internship-bot --restart unless-stopped \
+    --user "$(id -u):$(id -g)" \
+    -v /path/to/internship-bot:/app \
+    internship-bot:local
+```
+
+In the TrueNAS Apps UI that is a custom app with image `internship-bot:local`,
+one host-path storage entry mapping the checkout to `/app`, and the run-as
+user set to whoever owns the checkout. Without `--user` the container runs as
+root and `jobs.db`, `data/raw/` and the logs come out root-owned on the host.
+
+**The image has no source in it.** The checkout is bind-mounted at `/app`, so
+`.env`, `service-account.json`, `config.yaml` and `data/` are read straight
+from the host and a `git pull` there changes what runs next morning with no
+rebuild. `venv/` in the checkout is ignored: the container uses the pip
+install baked into the image, which is why a `requirements.txt` change is the
+one thing that does need `docker build`.
+
+| File | Role |
+|---|---|
+| `Dockerfile` | python:3.12-slim + tzdata + supercronic (pinned, SHA256-checked) + `pip install` |
+| `deploy/crontab` | the two schedules, Sydney time (`TZ` is set in the image) |
+| `deploy/container-run.sh` | per-run timeout, timestamped log, failure mail — one script doing `TimeoutStartSec=`, `StandardOutput=` and `OnFailure=` |
+
+**Where the logs are.** Each run appends timestamped output to
+`data/logs/<unit>.log` in the checkout — `internship-ingest.log` and
+`internship-digest.log` — and the same lines go to `docker logs
+internship-bot`. The file is the durable one; `docker logs` is lost when the
+container is recreated. A run is bracketed by `=== <unit> start` and
+`=== <unit> exit <status>` lines, so `grep '=== ' data/logs/internship-ingest.log`
+is the run history.
+
+**A failed run still mails you.** On a non-zero exit the runner calls
+`tools/report_failure.py` with `INTERNSHIP_LOG_FILE` pointing at that log, and
+the notice carries the last 25 lines from the file instead of the journal,
+with `tail -n 100 <log>` as the how-to-look line. Exit `124` in the notice
+means the run hit its timeout (20 min ingest, 45 min digest, the same as the
+units).
+
+**Two things the timers did that the container does not.** There is no
+`Persistent=`: a run missed while the container is down is skipped, not
+replayed, and the next one is at most two days away. And there is no random
+delay on the ingest or 15-minute sleep before the digest — both existed for a
+machine that boots into both timers at once, and an always-on host has
+Saturday's 07:30 ingest finished long before 09:00.
+
+**Only ONE host may run the schedule at a time.** Remove the Mint timers
+*before* the container's first scheduled run:
+
+```bash
+./deploy/install.sh --remove      # on Mint
+```
+
+Two hosts on the schedule is not a redundancy, it is a fault: every run
+spends Adzuna quota twice, Saturday sends two digests with different ids in
+their mark links, and the two checkouts each have their own `data/jobs.db`
+that diverge from the first run onward — marks applied on one never reach the
+other, and there is no merge. Move the store (`data/`, `.env`,
+`service-account.json`) once, with the timers already gone, and run only from
+there. The same rule applies in reverse if the container ever comes back to
+Mint: stop the container first.
+
 ## The sheet has two tabs
 
 | Tab | What it is |

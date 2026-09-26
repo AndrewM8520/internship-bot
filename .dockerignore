@@ -1,0 +1,8 @@
+# The image never contains the source (the checkout is bind-mounted at
+# runtime), so the build context only needs requirements.txt. Everything
+# listed here is either secret, large, or host-specific.
+venv/
+data/
+.env
+service-account.json
+.git

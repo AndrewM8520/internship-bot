@@ -1,0 +1,21 @@
+# supercronic schedule for the container (Dockerfile at the repo root).
+# Same schedule as the systemd timers, in Sydney time: the image sets
+# TZ=Australia/Sydney and supercronic reads TZ.
+#
+# Two deliberate differences from the timers:
+#   - no RandomizedDelaySec on the ingest, and no 15-minute ExecStartPre
+#     sleep on the digest. Both existed for a machine that is not always on
+#     (a catch-up boot fires both timers at once). The NAS is always on, so
+#     Saturday's 07:30 ingest has finished (20-minute timeout) long before
+#     09:00 and the digest never contends with it for jobs.db.
+#   - no Persistent=. If the container is down at 07:30 the run is skipped;
+#     the next one is at most two days away, and the digest prints its own
+#     staleness warning (README "Scheduling").
+#
+# supercronic never overlaps a job with itself (no -overlapping flag), so a
+# run that outlives its slot cannot stack up behind it. Timeouts, logging and
+# the failure mail live in container-run.sh, not here.
+#
+# ┌ minute  ┌ hour  ┌ day of month  ┌ month  ┌ day of week
+30 7 * * mon,wed,fri,sat  /app/deploy/container-run.sh internship-ingest python3 run_ingest.py
+0  9 * * sat              /app/deploy/container-run.sh internship-digest python3 run_digest.py
