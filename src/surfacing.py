@@ -120,9 +120,45 @@ def is_held(job: Job, today: date) -> bool:
     return job.status_date is None or job.status_date.year >= today.year
 
 
+#: Statuses that answer ONE ROUND of a listing, not the listing. "I applied"
+#: is about the applications that were open when he said it; if the employer
+#: opens the position again he wants to hear, whether that is six weeks or a
+#: year on. `not_interested` is not here: skip is for good.
+ROUND_STATUSES = frozenset({"applied", "interviewing", "rejected"})
+
+
+def in_new_round(job: Job) -> bool:
+    """The position has been opened again since he last said anything.
+
+    A row marked before `status_date` existed has only `applied_date`, or
+    nothing; with no date at all, any new round is newer than what he said.
+    Same day is NOT newer: he can only have marked what he had been shown.
+    """
+    if job.round_started is None:
+        return False
+    said = job.status_date or job.applied_date
+    return said is None or job.round_started > said
+
+
+def is_answered(job: Job, today: date) -> bool:
+    """He has said something that rules this listing out TODAY.
+
+    skip: always. applied / interviewing / rejected: for the round he said
+    it in. not yet: for the calendar year he said it in.
+    """
+    if job.status == "not_interested":
+        return True
+    if job.status in ROUND_STATUSES:
+        return not in_new_round(job)
+    return is_held(job, today)
+
+
 def is_back(job: Job, today: date) -> bool:
-    """Marked `not yet` in an earlier year: the hold is over."""
-    return job.status == NOT_YET and not is_held(job, today)
+    """He answered it once, and the answer has run out: `not yet` from an
+    earlier year, or applied / rejected and the position is open again."""
+    if job.status == NOT_YET:
+        return not is_held(job, today)
+    return job.status in ROUND_STATUSES and in_new_round(job)
 
 
 def is_live(job: Job, today: date, hide_after: int = DEFAULT_HIDE_AFTER_DAYS) -> bool:

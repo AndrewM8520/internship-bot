@@ -1119,6 +1119,39 @@ Three things had to change for that to work:
 `skip` still means never. The four skips already sent are his decision and
 were left as they are; sending `not yet <id>` for one converts it.
 
+**"Applied" answers a round, not a listing (added 2026-09-29).** He applies,
+does not get it, and the employer opens the same position again — same
+employer, same title, so it lands on the row he marked, and `applied` used to
+hide that row for good. Now `applied`, `interviewing` and `rejected` answer
+the round that was open when he said it:
+
+- No reminder for the round he applied to: not in the digest, not as an
+  urgent alert.
+- When the position opens again, it is offered once in the "Open again"
+  section, tagged `[you applied 26 Sep 2026]`, and its new deadline gets its
+  own urgent alert. Tapping `applied` again answers the new round and moves
+  the applied date.
+- `skip` is still for good, and `not yet` is still timed by the calendar year.
+
+A new round is **silence, then a sighting** (`dedupe.starts_new_round`): no
+source reported the listing for `dedupe.new_round_gap_days` (21), then one
+did. When the stored deadline has passed and the fresh listing states a later
+one still ahead, `new_round_gap_days_dated` (10) is enough. The day it was
+seen again is stored in `round_started`, a pipeline column, and compared with
+`status_date` at read time.
+
+A new deadline alone is deliberately **not** a round. The first version used
+it, and a replay against the store flagged 8 listings, all wrong: each had
+been advertised without a break while its deadline rolled forward (EY's
+vacationer program, 17 Aug to 16 Oct). Requiring silence took that to 0, and
+those rows still pick up their later deadline and stay live.
+
+| Known limit | |
+|---|---|
+| A reopening inside the silence window | not detected; 10 days with deadlines, 21 without |
+| Next year's ad under a different title | a new row, shown as new, with no "you applied" tag |
+| He applies before the bot first sees the new round | offered once anyway; tap `applied` again |
+
 **The digest now confirms marks.** A mark goes to a mailbox nothing replies
 from, and the run report that lists what was written is something he never
 reads. The footer carries `marks received since the last digest: 1 applied ·

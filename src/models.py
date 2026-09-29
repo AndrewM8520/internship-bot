@@ -95,6 +95,12 @@ class Job:
     last_seen: date | None = None
     score: float = 0.0
     score_reason: str = ""
+    #: The day the CURRENT round of this listing was first seen, when it is
+    #: not the round the row was created for: the employer opened the same
+    #: position again (src/dedupe.py:starts_new_round). None for a listing
+    #: still on its first round. Computed by the pipeline; what he said about
+    #: a round is compared against it in src/surfacing.py.
+    round_started: date | None = None
 
     # --- user-owned. NEVER written by the pipeline. -------------------------
     status: str = "new"

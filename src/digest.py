@@ -39,6 +39,7 @@ from src.store import Store
 from src import marks
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
     hide_after_days,
+    is_answered,
     is_back,
     is_expired,
     is_held,
@@ -80,14 +81,46 @@ def how_to_look(lines: int) -> str:
             f"   (from the checkout on the NAS)")
 
 
-def back_kind(today: date) -> str:
-    """alerts_sent.kind for "a digest offered this `not yet` listing again".
+BACK_PREFIX = "back-"
+URGENT_KIND = "urgent"
 
-    Per year, because DIGEST_KIND cannot answer it: he marked the listing
-    FROM a digest, so it is in that set already and always will be. A
-    listing he answers `not yet` three years running is offered three times.
+
+def back_kind(job: Job, today: date) -> str:
+    """alerts_sent.kind for "a digest offered this listing AGAIN".
+
+    DIGEST_KIND cannot answer it: he marked the listing FROM a digest, so it
+    is in that set already and always will be. So the kind names what it is
+    back FOR -- the year, for `not yet`; the round, for one he applied to --
+    and a position that opens three times is offered three times.
     """
-    return f"back-{today.year}"
+    if job.status != "not_yet" and job.round_started is not None:
+        return f"{BACK_PREFIX}{job.round_started.isoformat()}"
+    return f"{BACK_PREFIX}{today.year}"
+
+
+def urgent_kind(job: Job) -> str:
+    """alerts_sent.kind for the urgent alert. Per round once there is more
+    than one, or last round's alert would silence this round's deadline."""
+    if job.round_started is None:
+        return URGENT_KIND
+    return f"{URGENT_KIND}-{job.round_started.isoformat()}"
+
+
+def urgent_already_sent(store: Store, jobs: list[Job]) -> set[str]:
+    sent = store.alerted_pairs(URGENT_KIND)
+    return {j.id for j in jobs if (j.id, urgent_kind(j)) in sent}
+
+
+def back_note(job: Job) -> str:
+    """Why a listing is in the "open again" section, in his words."""
+    if job.status == "not_yet":
+        when = f" in {job.status_date:%Y}" if job.status_date else ""
+        return f'you said "not yet"{when}'
+    said = job.applied_date if job.status == "applied" else None
+    said = said or job.status_date
+    word = {"applied": "you applied", "rejected": "marked rejected",
+            "interviewing": "marked interviewing"}.get(job.status, job.status)
+    return f"{word} {said:%d %b %Y}" if said else word
 
 #: Verdicts that file a listing for a later year rather than reject it.
 FILED_VERDICTS = frozenset({"penultimate_only", "final_year", "graduates_only"})
@@ -206,7 +239,7 @@ class Digest:
 def _open_and_unacted(job: Job, today: date) -> bool:
     """Nothing he has said rules it out TODAY. `not yet` rules it out for the
     year it was said in (surfacing.is_held), which is why this takes a date."""
-    return job.status not in ACTED and not is_held(job, today)
+    return not is_answered(job, today)
 
 
 def marked_since(jobs: list[Job], since: date | None) -> dict[str, int]:
@@ -380,14 +413,15 @@ def build(
         and j.id not in closing_ids
     ])
 
-    # `not yet` from an earlier year, open again now. Offered once per year;
-    # after that it is in the closing section when its deadline comes up,
-    # like anything else he has not answered.
-    offered = frozenset(store.already_alerted(back_kind(today)))
+    # Answered once, and the answer has run out: `not yet` from an earlier
+    # year, or a position he applied to that has opened again. Offered once
+    # per year / per round; after that it is in the closing section when its
+    # deadline comes up, like anything else he has not answered.
+    offered = store.alerted_pairs(BACK_PREFIX)
     back = _rank([
         j for j in live
         if is_back(j, today)
-        and j.id not in offered
+        and (j.id, back_kind(j, today)) not in offered
         and j.id not in closing_ids
     ])
 
@@ -402,9 +436,10 @@ def build(
         _section("closing", f"Closing within {closing_days} days",
                  "Deadline first. Everything else can wait a week; these cannot.",
                  closing_soon, caps["closing"], group_min),
-        _section("back", "Open again: you said \"not yet\"",
-                 "You marked these as not for your year group in an earlier "
-                 "year. They are being advertised again.",
+        _section("back", "Open again",
+                 "You answered these once: not for your year group yet, or "
+                 "you applied to an earlier round. They are being advertised "
+                 "again. Tap applied when you have applied to THIS round.",
                  back, caps["back"], group_min),
         _section("open", "New and open to your year level",
                  "The classifier found explicit language saying all students may apply.",
@@ -482,7 +517,7 @@ def record_shown(store: Store, digest: Digest) -> int:
         if section.key == "back":
             for job in section.jobs:
                 store.record_alert(job.id, digest.generated,
-                                   back_kind(digest.generated))
+                                   back_kind(job, digest.generated))
     return len(digest.rendered_ids)
 
 
@@ -640,8 +675,12 @@ def _seen_tag(section: Section, entry: Entry, digest: Digest) -> str:
     deadline should not be shown once and dropped -- so it is the one place
     the reader otherwise re-triages what he has already decided about.
     """
+    if section.key == "back":
+        return f"  [{back_note(entry.lead)}]"
     if section.key != "closing":
         return ""
+    if any(is_back(job, digest.generated) for job in entry.jobs):
+        return f"  [open again — {back_note(entry.lead)}]"
     if all(job.id in digest.seen_before for job in entry.jobs):
         return "  [seen before]"
     return "  [NEW]"
@@ -1097,7 +1136,7 @@ def send_urgent(store: Store, jobs: list[Job], config, mailer, *,
     today = today or date.today()
     if not config.get("digest.urgent_enabled", True):
         return []
-    already = store.already_alerted("urgent")
+    already = urgent_already_sent(store, jobs)
     limit = int(config.get("digest.caps.urgent_per_run", 5))
 
     candidates = urgent_candidates(jobs, config, today=today, already_sent=already)
@@ -1111,6 +1150,6 @@ def send_urgent(store: Store, jobs: list[Job], config, mailer, *,
         # would each re-alert on their own next run.
         if not getattr(mailer, "dry_run", False):
             for job in alert.jobs:
-                store.record_alert(job.id, today, "urgent")
+                store.record_alert(job.id, today, urgent_kind(job))
         sent.append(alert)
     return sent

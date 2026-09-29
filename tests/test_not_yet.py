@@ -177,14 +177,16 @@ class TestComingBack:
         store.record_alert(job.id, MARKED, "digest")
         digest = build(store, config, today=NEXT_YEAR, since=NEXT_YEAR - timedelta(days=7))
         assert shown(digest) == {"back": [job.id]}
-        assert 'OPEN AGAIN: YOU SAID "NOT YET"' in render_text(digest)
+        text = render_text(digest)
+        assert "OPEN AGAIN" in text and '[you said "not yet" in 2026]' in text
         assert "Open again" in render_html(digest)
 
     def test_offered_once_not_weekly(self, store, config):
         job = self._returned(store)
         digest = build(store, config, today=NEXT_YEAR)
         record_shown(store, digest)
-        assert job.id in store.already_alerted(back_kind(NEXT_YEAR))
+        assert job.id in store.already_alerted("back-2027")
+        assert back_kind(store.get(job.id), NEXT_YEAR) == "back-2027"
         later = build(store, config, today=NEXT_YEAR + timedelta(days=7))
         assert shown(later) == {}
 
@@ -239,9 +241,10 @@ class TestNextYearsRoundLandsOnLastYearsRow:
         merged = self._pair(date(2027, 4, 1), date(2027, 3, 20))
         assert merged.closing_date == date(2027, 4, 1)
 
-    def test_no_deadline_does_not_erase_one(self):
-        merged = self._pair(date(2026, 10, 3), None)
-        assert merged.closing_date == date(2026, 10, 3)
+    def test_no_deadline_does_not_erase_one_in_the_same_round(self):
+        # The stored deadline is still ahead when the fresh listing is seen.
+        merged = self._pair(date(2027, 4, 1), None)
+        assert merged.closing_date == date(2027, 4, 1)
 
 
 class TestHeIsToldWhatHisMarksDid:

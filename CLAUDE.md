@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1152 tests, ~35s
+./venv/bin/python -m pytest -q                     # 1180 tests, ~36s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -124,7 +124,12 @@ never mark anything; the text digest prints `id <8 hex>` and an example with a
 for the calendar year it was sent in (`surfacing.is_held`, computed at read
 time from `status_date`), then the digest offers it again once in an "open
 again" section if it is live. `skip` is for good. Most of what he declines is
-`not yet` — README ""Not yet" is not "skip"" has the measurement. The digest
+`not yet` — README ""Not yet" is not "skip"" has the measurement.
+`applied` / `interviewing` / `rejected` answer a **round**: when the position
+is opened again (`dedupe.starts_new_round` — silence then a sighting, stored
+as `round_started`) the listing is offered again. A new deadline alone is not
+a round; measured, that flagged 8 rolling-deadline listings, all wrong. Ask
+`surfacing.is_answered`, never `status in (...)`. The digest
 footer confirms marks received and reports any that matched nothing, because
 he never sees the run report.
 

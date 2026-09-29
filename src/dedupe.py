@@ -212,11 +212,61 @@ def find_duplicate_pairs(
     return pairs
 
 
+DEFAULT_ROUND_GAP_DAYS = 21
+DEFAULT_ROUND_GAP_DAYS_DATED = 10
+
+
+def starts_new_round(existing: Job, fresh: Job, gap_days: int,
+                     dated_gap_days: int = DEFAULT_ROUND_GAP_DAYS_DATED) -> bool:
+    """Is `fresh` the same position OPENED AGAIN, rather than the same ad?
+
+    Same employer, same title, so it lands on the stored row -- and what he
+    said about that row ("applied") was about the round that was open then.
+
+    The signal is SILENCE: no source reported the listing for a while, and
+    then one did. Alert emails repeat a running ad weekly and the watchlist
+    sees it every run, so a listing that went quiet and came back was taken
+    down and put up again. How long a silence is needed depends on what else
+    is known:
+
+      * `dated_gap_days` when the stored deadline has passed and the fresh
+        listing states a later one that is still ahead. The dates agree a
+        round ended and another began, so less silence is asked for.
+      * `gap_days` otherwise.
+
+    A new deadline ALONE is not a round. Measured on the store, 2026-09-29:
+    eight listings had a stored deadline that had passed and a fresh one
+    ahead, and every one had been advertised without a break -- EY's
+    vacationer program rolling 17 Aug to 16 Oct, Cochlear's watchlist rows.
+    Those are extensions, and he has already applied.
+
+    While the stored deadline is still ahead it is the same round whatever
+    else is true, and a fresh listing repeating a deadline that has passed is
+    a stale alert. 0 for either gap switches that signal off.
+    """
+    seen = fresh.last_seen or fresh.first_seen
+    last = existing.last_seen or existing.first_seen
+    if seen is None or last is None:
+        return False
+    silence = (seen - last).days
+    old = existing.closing_date
+    if old is not None:
+        if old >= seen:
+            return False
+        if fresh.closing_date is not None:
+            if fresh.closing_date < seen or fresh.closing_date <= old:
+                return False
+            return dated_gap_days > 0 and silence >= dated_gap_days
+    return gap_days > 0 and silence >= gap_days
+
+
 def reconcile(
     incoming: list[Job],
     existing: list[Job],
     *,
     threshold: float = 0.85,
+    round_gap_days: int = DEFAULT_ROUND_GAP_DAYS,
+    round_gap_days_dated: int = DEFAULT_ROUND_GAP_DAYS_DATED,
 ) -> DedupeResult:
     """Stages 0-2. Returns rows to insert and rows to update in place."""
     survivors, stats = collapse_intra_run(incoming, threshold)
@@ -261,7 +311,8 @@ def reconcile(
             stats.fuzzy_matches += 1
 
         target = claimed.get(match.id, match)
-        merged = _merge_onto_existing(target, job)
+        merged = _merge_onto_existing(target, job, round_gap_days,
+                                      round_gap_days_dated)
         claimed[match.id] = merged
         for sid in merged.source_id_set:
             source_index[sid] = merged
@@ -270,7 +321,10 @@ def reconcile(
     return result
 
 
-def _merge_onto_existing(existing: Job, fresh: Job) -> Job:
+def _merge_onto_existing(existing: Job, fresh: Job,
+                         round_gap_days: int = DEFAULT_ROUND_GAP_DAYS,
+                         round_gap_days_dated: int = DEFAULT_ROUND_GAP_DAYS_DATED,
+                         ) -> Job:
     """Refresh computed fields from `fresh` while keeping the stored identity.
 
     Note what is NOT copied: status, applied_date and notes stay as they are on
@@ -293,6 +347,14 @@ def _merge_onto_existing(existing: Job, fresh: Job) -> Job:
     _absorb_salary(existing, fresh)
     if fresh.posted_date:
         existing.posted_date = fresh.posted_date
+    # Before anything below moves last_seen or the deadline: is this the
+    # position opened again? If so the round's facts are the fresh listing's.
+    # The old deadline described a round that is over, and keeping it would
+    # leave the row expired; a new round that states none has none.
+    if starts_new_round(existing, fresh, round_gap_days, round_gap_days_dated):
+        existing.round_started = fresh.last_seen or fresh.first_seen
+        existing.closing_date = fresh.closing_date
+
     # A LATER deadline from a fresh fetch replaces the stored one: the round
     # was extended, or this is next year's round of the same program landing
     # on last year's row (same employer, same title, so it matches). Without

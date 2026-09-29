@@ -46,7 +46,7 @@ COMPUTED_COLUMNS = tuple(
 )
 
 _DATE_COLUMNS = ("posted_date", "closing_date", "first_seen", "last_seen",
-                 "applied_date", "status_date")
+                 "applied_date", "status_date", "round_started")
 _BOOL_COLUMNS = ("citizenship_required", "salary_is_estimated", "description_is_complete")
 
 SCHEMA = """
@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     last_seen               TEXT,
     score                   REAL NOT NULL DEFAULT 0,
     score_reason            TEXT NOT NULL DEFAULT '',
+    round_started           TEXT,
     -- user-owned below this line --
     status                  TEXT NOT NULL DEFAULT 'new',
     applied_date            TEXT,
@@ -229,6 +230,7 @@ class Store:
         "relocation_evidence": "TEXT NOT NULL DEFAULT ''",
         "salary_period": "TEXT NOT NULL DEFAULT ''",
         "status_date": "TEXT",
+        "round_started": "TEXT",
     }
 
     def _add_missing_columns(self) -> list[str]:
@@ -488,6 +490,15 @@ class Store:
             "SELECT job_id FROM alerts_sent WHERE kind = ?", (kind,)
         )
         return {row["job_id"] for row in cur.fetchall()}
+
+    def alerted_pairs(self, prefix: str) -> set[tuple[str, str]]:
+        """(job_id, kind) for every kind starting with `prefix`. For kinds
+        that carry a round or a year in their name ("back-2027")."""
+        cur = self.conn.execute("SELECT job_id, kind FROM alerts_sent")
+        return {
+            (row["job_id"], row["kind"]) for row in cur.fetchall()
+            if row["kind"].startswith(prefix)
+        }
 
     def record_alert(self, job_id: str, when: date, kind: str = "urgent") -> None:
         self.conn.execute(

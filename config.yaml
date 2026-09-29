@@ -267,6 +267,21 @@ sheets:
 
 dedupe:
   title_similarity: 0.85           # token-set Jaccard threshold
+  # When the same position is advertised again it matches its own stored row,
+  # and what he said about that row (`applied`, `rejected`) was about the
+  # round open at the time. A new round is SILENCE then a sighting: no source
+  # reported the listing for this many days, and then one did. Alert emails
+  # repeat a running ad weekly and the watchlist sees it every run, so three
+  # silent weeks is a listing that was taken down. A judgement, not a
+  # measurement. 0 switches the signal off.
+  new_round_gap_days: 21
+  # The shorter silence asked for when the dates agree: the stored deadline
+  # has passed and the fresh listing states a later one still ahead. Longer
+  # than a week, because a weekly alert is 7 days between sightings anyway.
+  # A new deadline alone is NOT enough -- measured 2026-09-29, all 8 rows
+  # with a passed deadline and a fresh one ahead had been advertised without
+  # a break (EY rolling 17 Aug -> 16 Oct). Those are extensions.
+  new_round_gap_days_dated: 10
 
 eligibility:
   # Window (chars) around a match, clipped to the containing sentence, that is

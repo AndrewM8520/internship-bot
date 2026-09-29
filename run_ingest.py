@@ -307,7 +307,12 @@ def main(argv=None) -> int:
             print_reclassification(reclassified)
 
         existing = store.all_jobs()
-        result = reconcile(jobs, existing, threshold=threshold)
+        result = reconcile(
+            jobs, existing, threshold=threshold,
+            round_gap_days=int(config.get("dedupe.new_round_gap_days", 21)),
+            round_gap_days_dated=int(
+                config.get("dedupe.new_round_gap_days_dated", 10)),
+        )
 
         touched = result.to_insert + result.to_update
         classifiers = Classifiers.from_config(config)
