@@ -293,6 +293,16 @@ def _merge_onto_existing(existing: Job, fresh: Job) -> Job:
     _absorb_salary(existing, fresh)
     if fresh.posted_date:
         existing.posted_date = fresh.posted_date
+    # A LATER deadline from a fresh fetch replaces the stored one: the round
+    # was extended, or this is next year's round of the same program landing
+    # on last year's row (same employer, same title, so it matches). Without
+    # this the row kept its first deadline for ever, stayed expired, and a
+    # recurring program could never be shown twice -- which is exactly what a
+    # `not yet` mark is waiting for. An EARLIER one never overwrites: two
+    # sources disagreeing is not evidence the deadline moved up.
+    if (fresh.closing_date and existing.closing_date
+            and fresh.closing_date > existing.closing_date):
+        existing.closing_date = fresh.closing_date
 
     _absorb(existing, fresh)
     return existing

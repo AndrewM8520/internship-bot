@@ -100,6 +100,10 @@ class Job:
     status: str = "new"
     applied_date: date | None = None
     notes: str = ""
+    #: The day he last SAID the status (the mark's sent date, or the day a
+    #: sheet edit was read). What `not_yet` is timed from: see
+    #: src/surfacing.py:is_held.
+    status_date: date | None = None
 
     def to_row(self) -> dict[str, Any]:
         out: dict[str, Any] = {}

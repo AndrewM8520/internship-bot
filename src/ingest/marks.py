@@ -91,7 +91,9 @@ def _handle(raw: bytes, store, senders: frozenset[str], today: date,
     stats.marks += len(found)
     if not found:
         return
-    result = grammar.apply(store, found, when=sent_date(msg) or today)
+    when = sent_date(msg) or today
+    result = grammar.apply(store, found, when=when)
+    grammar.note_unmatched(store, result.unmatched, when)
     stats.applied += [
         f"{a.job.company or '?'} — {a.job.title[:40]}: {a.previous} → {a.status}"
         for a in result.applied

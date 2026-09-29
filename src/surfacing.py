@@ -94,6 +94,37 @@ def is_stale(job: Job, today: date, hide_after: int) -> bool:
     return unseen is not None and unseen > hide_after
 
 
+#: The status the `not yet` mark writes (src/marks.py).
+NOT_YET = "not_yet"
+
+
+def is_held(job: Job, today: date) -> bool:
+    """He said "not yet" and the year he said it in is not over.
+
+    `not yet` means "not for my year group": most of what he declines is a
+    listing that never stated a year, shown because silence is `unknown`. His
+    year group changes with the calendar year, so that is how long the answer
+    is good for. From 1 January the listing is offered again IF it is live --
+    which for nearly all of them means next year's round has been advertised.
+
+    A calendar year rather than a day count on purpose. A fixed hold long
+    enough to cover the rest of a recruiting season (marked in March, the
+    same ad still running in August) would also swallow the start of the next
+    one for anything marked late in the year, and a missed round costs more
+    than a second tap.
+
+    Computed when asked, never stored: it depends on today's date.
+    """
+    if job.status != NOT_YET:
+        return False
+    return job.status_date is None or job.status_date.year >= today.year
+
+
+def is_back(job: Job, today: date) -> bool:
+    """Marked `not yet` in an earlier year: the hold is over."""
+    return job.status == NOT_YET and not is_held(job, today)
+
+
 def is_live(job: Job, today: date, hide_after: int = DEFAULT_HIDE_AFTER_DAYS) -> bool:
     """Passes the gates and is, as far as the data can say, still open."""
     return (

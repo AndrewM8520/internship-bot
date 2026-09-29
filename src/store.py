@@ -23,12 +23,16 @@ from src.config import DB_PATH
 from src.models import Job
 
 #: Hand-typed by the user. The pipeline never writes these.
-USER_COLUMNS = frozenset({"status", "applied_date", "notes"})
+USER_COLUMNS = frozenset({"status", "applied_date", "notes", "status_date"})
 
 #: PLAN.md s7. Enforced on the way in from the sheet, where a human can type
 #: anything at all into the cell.
 VALID_STATUSES = frozenset({
     "new", "shortlisted", "applied", "interviewing", "rejected", "not_interested",
+    # "Not for my year group YET" (2026-09-29). Hidden for the calendar year
+    # it was said in, then offered again -- unlike not_interested, which is
+    # for good. src/surfacing.py:is_held.
+    "not_yet",
 })
 
 #: Set once, on insert, then never overwritten.
@@ -41,7 +45,8 @@ COMPUTED_COLUMNS = tuple(
     c for c in ALL_COLUMNS if c not in USER_COLUMNS and c not in IMMUTABLE_COLUMNS
 )
 
-_DATE_COLUMNS = ("posted_date", "closing_date", "first_seen", "last_seen", "applied_date")
+_DATE_COLUMNS = ("posted_date", "closing_date", "first_seen", "last_seen",
+                 "applied_date", "status_date")
 _BOOL_COLUMNS = ("citizenship_required", "salary_is_estimated", "description_is_complete")
 
 SCHEMA = """
@@ -83,7 +88,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     -- user-owned below this line --
     status                  TEXT NOT NULL DEFAULT 'new',
     applied_date            TEXT,
-    notes                   TEXT NOT NULL DEFAULT ''
+    notes                   TEXT NOT NULL DEFAULT '',
+    status_date             TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_jobs_company_norm ON jobs(company_norm);
 CREATE INDEX IF NOT EXISTS idx_jobs_source_ids   ON jobs(source_ids);
@@ -222,6 +228,7 @@ class Store:
         "relocation_support": "TEXT NOT NULL DEFAULT 'unclear'",
         "relocation_evidence": "TEXT NOT NULL DEFAULT ''",
         "salary_period": "TEXT NOT NULL DEFAULT ''",
+        "status_date": "TEXT",
     }
 
     def _add_missing_columns(self) -> list[str]:
@@ -377,7 +384,8 @@ class Store:
         self.conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 
     def set_user_columns(
-        self, job_id: str, *, status=None, applied_date=None, notes=None
+        self, job_id: str, *, status=None, applied_date=None, notes=None,
+        when: date | None = None,
     ) -> bool:
         """The ONLY write path into USER_COLUMNS. Returns True if anything changed.
 
@@ -392,6 +400,11 @@ class Store:
 
         Only non-None arguments are written, so clearing a field is an
         explicit "" rather than an accident of omission.
+
+        `when` is the day he said it (default today) and is written to
+        `status_date` alongside any status. It only ever moves FORWARD for an
+        unchanged status: re-reading a cached `not yet` from last year must
+        not restart this year's hold, and must not shorten one either.
         """
         updates: dict[str, object] = {}
         if status is not None:
@@ -401,6 +414,16 @@ class Store:
                     f"{', '.join(sorted(VALID_STATUSES))}"
                 )
             updates["status"] = status
+            said = (when or date.today()).isoformat()
+            row = self.conn.execute(
+                "SELECT status, status_date FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is not None and (
+                row["status"] != status
+                or not row["status_date"]
+                or said > row["status_date"]
+            ):
+                updates["status_date"] = said
         if applied_date is not None:
             updates["applied_date"] = (
                 applied_date.isoformat() if isinstance(applied_date, date)

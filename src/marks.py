@@ -27,6 +27,7 @@ tests/test_store.py holds unchanged.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -42,6 +43,13 @@ ACTIONS: dict[str, str] = {
     "later": "shortlisted",
     "shortlist": "shortlisted",
     "shortlisted": "shortlisted",
+    # "Not for my year group yet." Most of what he declines is this, not
+    # disinterest: the listing never stated a year, so the classifier said
+    # `unknown` and showed it. `skip` would bury next year's round of the same
+    # program with it; this hides the listing for the calendar year and then
+    # offers it again (src/surfacing.py:is_held).
+    "notyet": "not_yet",
+    "not_yet": "not_yet",
     "skip": "not_interested",
     "not_interested": "not_interested",
     "interviewing": "interviewing",
@@ -50,8 +58,73 @@ ACTIONS: dict[str, str] = {
     "undo": "new",
 }
 
-#: The three shown under every listing, in this order.
-LINK_ACTIONS: tuple[str, ...] = ("applied", "later", "skip")
+#: The links shown under every listing, in this order. The word is what the
+#: subject carries and the grammar reads; LINK_LABELS is what he sees.
+LINK_ACTIONS: tuple[str, ...] = ("applied", "later", "notyet", "skip")
+LINK_LABELS: dict[str, str] = {"notyet": "not yet"}
+
+#: Two-word spellings he might type in a reply, as the one word the grammar
+#: knows. Matched on word boundaries: "cannot yet" must not become a mark.
+_PHRASES = (
+    (re.compile(r"\bnot[ -]interested\b"), "not_interested"),
+    (re.compile(r"\bnot[ -]yet\b"), "not_yet"),
+)
+
+
+def label(action: str) -> str:
+    return LINK_LABELS.get(action, action)
+
+
+def word_for(status: str) -> str:
+    """The word he would have used for a status: `not_interested` -> "skip"."""
+    for action in (*LINK_ACTIONS, "undo"):
+        if ACTIONS[action] == status:
+            return label(action)
+    return status
+
+
+#: meta key: marks that matched nothing, for the digest to report. A small
+#: rolling list rather than a table -- there should almost never be one.
+UNMATCHED_KEY = "marks.unmatched"
+UNMATCHED_KEPT = 20
+
+
+def note_unmatched(store: Store, unmatched: list[Mark], when: date) -> None:
+    """Remember marks that went nowhere, so the digest can say so.
+
+    The run report prints them, and he never reads the run report. Idempotent
+    on (mark, date): a replayed cache adds nothing.
+    """
+    if not unmatched:
+        return
+    entries = _unmatched_entries(store)
+    for mark in unmatched:
+        entry = {"mark": f"{word_for(mark.status)} {mark.id_prefix}",
+                 "sent": when.isoformat()}
+        if entry not in entries:
+            entries.append(entry)
+    store.set_meta(UNMATCHED_KEY, json.dumps(entries[-UNMATCHED_KEPT:]))
+
+
+def _unmatched_entries(store: Store) -> list[dict]:
+    try:
+        entries = json.loads(store.get_meta(UNMATCHED_KEY) or "[]")
+    except ValueError:
+        return []
+    return [e for e in entries if isinstance(e, dict) and "mark" in e and "sent" in e]
+
+
+def unmatched_since(store: Store, since: date | None) -> list[str]:
+    """"skip 1234abcd (sent 26 Sep)" for each one sent since the last digest."""
+    out = []
+    for entry in _unmatched_entries(store):
+        try:
+            sent = date.fromisoformat(entry["sent"])
+        except ValueError:
+            continue
+        if since is None or sent >= since:
+            out.append(f"{entry['mark']}  (sent {sent:%d %b})")
+    return out
 
 #: How many characters of the id the emails print. Eight is what tools/mark.py
 #: prints, and no two of ~1000 uuid4 ids have collided on it.
@@ -87,9 +160,12 @@ def parse(text: str) -> list[Mark]:
             continue
         if _QUOTE_START.match(line):
             break
-        # "not interested" is one word to the grammar.
+        # "not interested" and "not yet" are one word each to the grammar.
+        lowered = line.lower()
+        for pattern, word in _PHRASES:
+            lowered = pattern.sub(word, lowered)
         status: str | None = None
-        for token in _WORD.findall(line.lower().replace("not interested", "not_interested")):
+        for token in _WORD.findall(lowered):
             if token in ACTIONS:
                 status = ACTIONS[token]
             elif status and _ID.match(token):
@@ -119,6 +195,9 @@ class ApplyResult:
     #: Prefixes that matched more than one id -- the digest would have to
     #: print a longer one. Not expected at SHORT_ID.
     ambiguous: list[str] = field(default_factory=list)
+    #: The same two, as the marks themselves, so the digest can tell him what
+    #: he wrote ("skip 1234abcd") rather than only the id that went nowhere.
+    unmatched: list[Mark] = field(default_factory=list)
 
 
 def resolve(prefix: str, ids: list[str]) -> list[str]:
@@ -144,9 +223,11 @@ def apply(store: Store, marks: list[Mark], *, when: date | None = None) -> Apply
         matches = resolve(mark.id_prefix, ids)
         if not matches:
             result.unknown.append(mark.id_prefix)
+            result.unmatched.append(mark)
             continue
         if len(matches) > 1:
             result.ambiguous.append(mark.id_prefix)
+            result.unmatched.append(mark)
             continue
         job = by_id[matches[0]]
         applied_date: str | date | None = None
@@ -154,8 +235,11 @@ def apply(store: Store, marks: list[Mark], *, when: date | None = None) -> Apply
             applied_date = when
         elif mark.status == "new":
             applied_date = ""            # undo clears the date it set
-        store.set_user_columns(job.id, status=mark.status, applied_date=applied_date)
+        store.set_user_columns(job.id, status=mark.status,
+                               applied_date=applied_date, when=when)
         result.applied.append(Applied(job, mark.status, job.status))
+        # Two marks for one listing in one message apply in reading order.
+        job.status, job.status_date = mark.status, when
 
     if result.applied:
         store.conn.commit()

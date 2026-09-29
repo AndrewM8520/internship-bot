@@ -183,11 +183,12 @@ class TestLinks:
         subject = "skip aaaaaaaa bbbbbbbb"
         assert [m.id_prefix for m in marks.parse(subject)] == ["aaaaaaaa", "bbbbbbbb"]
 
-    def test_html_rows_carry_the_three_links(self, store):
+    def test_html_rows_carry_the_four_links(self, store):
         job = add(store)
         html = render_html(_digest([job]))
-        for action in ("applied", "later", "skip"):
+        for action in ("applied", "later", "notyet", "skip"):
             assert f"subject={action}%20{job.id[:8]}" in html
+        assert ">not yet</a>" in html
         assert "Under each listing" in html
 
     def test_text_rows_carry_the_id_and_the_hint(self, store):

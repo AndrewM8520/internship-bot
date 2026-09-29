@@ -148,6 +148,12 @@ marks:
   # else the bot's own address). Add an address here if his phone sends from
   # a different account than the digest goes to.
   senders: []
+  # The four links under each listing: applied / later / not yet / skip.
+  # `not yet` (added 2026-09-29) is "wrong year group": all five marks in the
+  # first week were on listings the eligibility classifier called `unknown`
+  # from a teaser, and four of those were skips. It hides the listing for the
+  # calendar year it was sent in; `skip` hides it for good. No setting here:
+  # the hold is the calendar year because his year group is.
 
 # src/brokers.py -- pay-to-intern placement brokers. DECIDED 2026-09-19:
 # filed (relevance = `broker`), not surfaced. They sell placements, usually
@@ -231,6 +237,10 @@ digest:
     # (capped out, or surfaced later by a rule change) is never seen at all.
     earlier: 10
     shortlisted: 15
+    # Listings he answered `not yet` in an EARLIER year that are live again
+    # (src/surfacing.py:is_back). Offered once per year. Empty until January
+    # 2027 -- the mark was added 2026-09-29.
+    back: 15
     # EMAILS per ingest run, not listings. A dozen urgent emails at once is
     # not urgent, it is spam.
     #

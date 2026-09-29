@@ -37,7 +37,9 @@ from src.store import Store
 from src import marks
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
     hide_after_days,
+    is_back,
     is_expired,
+    is_held,
     is_live,
     is_stale,
     is_surfaced,
@@ -48,6 +50,16 @@ ACTED = frozenset({"applied", "interviewing", "rejected", "not_interested"})
 
 #: alerts_sent.kind for "a digest showed this listing".
 DIGEST_KIND = "digest"
+
+
+def back_kind(today: date) -> str:
+    """alerts_sent.kind for "a digest offered this `not yet` listing again".
+
+    Per year, because DIGEST_KIND cannot answer it: he marked the listing
+    FROM a digest, so it is in that set already and always will be. A
+    listing he answers `not yet` three years running is offered three times.
+    """
+    return f"back-{today.year}"
 
 #: Verdicts that file a listing for a later year rather than reject it.
 FILED_VERDICTS = frozenset({"penultimate_only", "final_year", "graduates_only"})
@@ -140,6 +152,10 @@ class Digest:
     #: Where the applied / later / skip links send their mark: the bot's own
     #: inbox (src/marks.py). Empty when unconfigured, and then no links.
     mark_to: str = ""
+    #: What his marks did since the last digest, by word: {"not yet": 3}.
+    marked: dict[str, int] = field(default_factory=dict)
+    #: Marks he sent that matched no listing, as he wrote them.
+    unmatched_marks: list[str] = field(default_factory=list)
 
     @property
     def rendered_ids(self) -> list[str]:
@@ -154,11 +170,33 @@ class Digest:
             # A digest whose only news is "the mailbox is down" must still
             # send. That is the week it matters most.
             and not (self.health and self.health.alarms)
+            # Nor one whose only news is that a mark went nowhere.
+            and not self.unmatched_marks
         )
 
 
-def _open_and_unacted(job: Job) -> bool:
-    return job.status not in ACTED
+def _open_and_unacted(job: Job, today: date) -> bool:
+    """Nothing he has said rules it out TODAY. `not yet` rules it out for the
+    year it was said in (surfacing.is_held), which is why this takes a date."""
+    return job.status not in ACTED and not is_held(job, today)
+
+
+def marked_since(jobs: list[Job], since: date | None) -> dict[str, int]:
+    """What his marks did since the last digest, by the word he used.
+
+    The confirmation half of marking by email. He sends a mark into a mailbox
+    nothing replies from and reads no run report, so without this the only
+    evidence a mark worked is a listing's absence.
+    """
+    counts: dict[str, int] = {}
+    for job in jobs:
+        if job.status == "new" or job.status_date is None:
+            continue
+        if since is not None and job.status_date < since:
+            continue
+        word = marks.word_for(job.status)
+        counts[word] = counts.get(word, 0) + 1
+    return counts
 
 
 def _days_left(job: Job, today: date) -> int | None:
@@ -255,6 +293,7 @@ def build(
         "unknown": int(config.get("digest.caps.unknown", 10)),
         "earlier": int(config.get("digest.caps.earlier", 10)),
         "shortlisted": int(config.get("digest.caps.shortlisted", 15)),
+        "back": int(config.get("digest.caps.back", 15)),
     }
 
     jobs = store.all_jobs()
@@ -281,7 +320,7 @@ def build(
 
     closing_soon = [
         j for j in live
-        if _open_and_unacted(j)
+        if _open_and_unacted(j, today)
         and (days := _days_left(j, today)) is not None
         and 0 <= days <= closing_days
     ]
@@ -293,7 +332,8 @@ def build(
             j for j in live
             if j.eligibility_verdict == verdict
             and is_new(j)
-            and _open_and_unacted(j)
+            and _open_and_unacted(j, today)
+            and not is_back(j, today)         # has its own section
             and j.id not in closing_ids       # already shown at the top
         ])
 
@@ -307,7 +347,19 @@ def build(
         j for j in live
         if not is_new(j)
         and j.id not in shown_before
-        and _open_and_unacted(j)
+        and _open_and_unacted(j, today)
+        and not is_back(j, today)
+        and j.id not in closing_ids
+    ])
+
+    # `not yet` from an earlier year, open again now. Offered once per year;
+    # after that it is in the closing section when its deadline comes up,
+    # like anything else he has not answered.
+    offered = frozenset(store.already_alerted(back_kind(today)))
+    back = _rank([
+        j for j in live
+        if is_back(j, today)
+        and j.id not in offered
         and j.id not in closing_ids
     ])
 
@@ -322,6 +374,10 @@ def build(
         _section("closing", f"Closing within {closing_days} days",
                  "Deadline first. Everything else can wait a week; these cannot.",
                  closing_soon, caps["closing"], group_min),
+        _section("back", "Open again: you said \"not yet\"",
+                 "You marked these as not for your year group in an earlier "
+                 "year. They are being advertised again.",
+                 back, caps["back"], group_min),
         _section("open", "New and open to your year level",
                  "The classifier found explicit language saying all students may apply.",
                  new_open, caps["open"], group_min),
@@ -353,6 +409,7 @@ def build(
         "stored": len(jobs),
         "applied": sum(1 for j in jobs if j.status == "applied"),
         "shortlisted": sum(1 for j in jobs if j.status == "shortlisted"),
+        "not_yet": sum(1 for j in jobs if is_held(j, today)),
         # Was one number, `filed_for_2028`, labelled "penultimate/graduate-
         # only" but counting every unsurfaced row -- professional and
         # off-topic ones too, which are most of them.
@@ -380,6 +437,8 @@ def build(
         seen_before=shown_before,
         health=health_report(store, config, today=today, since=since),
         mark_to=mark_address(),
+        marked=marked_since(jobs, since),
+        unmatched_marks=marks.unmatched_since(store, since),
     )
 
 
@@ -391,7 +450,19 @@ def record_shown(store: Store, digest: Digest) -> int:
     """
     for job_id in digest.rendered_ids:
         store.record_alert(job_id, digest.generated, DIGEST_KIND)
+    for section in digest.sections:
+        if section.key == "back":
+            for job in section.jobs:
+                store.record_alert(job.id, digest.generated,
+                                   back_kind(digest.generated))
     return len(digest.rendered_ids)
+
+
+def _marked_line(digest: Digest) -> str:
+    """"1 applied · 3 not yet · 1 skip", in the order the links appear."""
+    order = [marks.label(a) for a in marks.LINK_ACTIONS]
+    words = sorted(digest.marked, key=lambda w: (order.index(w) if w in order else 99, w))
+    return " · ".join(f"{digest.marked[w]} {w}" for w in words)
 
 
 def _staleness(jobs: list[Job], config, *, today: date) -> int | None:
@@ -490,7 +561,7 @@ def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
         return ""
     links = " · ".join(
         f'<a href="{_esc(marks.mailto(mark_to, action, jobs))}" '
-        f'style="color:#0b57d0;text-decoration:none">{action}</a>'
+        f'style="color:#0b57d0;text-decoration:none">{marks.label(action)}</a>'
         for action in marks.LINK_ACTIONS
     )
     label = (f'<span style="color:#888">all {len(jobs)} roles: </span>'
@@ -555,8 +626,16 @@ def render_text(digest: Digest) -> str:
     if digest.mark_to:
         # The example uses a placeholder, not a real id: this text is what a
         # reply quotes back, and src/marks.py stops reading at the quote.
-        lines.append("reply to mark a listing: applied <id> / later <id> / skip <id>")
+        lines.append("reply to mark a listing: applied <id> / later <id> / "
+                     "not yet <id> / skip <id>")
+        lines.append("not yet = wrong year group, show it again next year. "
+                     "skip = never.")
     lines.append("")
+    if digest.unmatched_marks:
+        lines.append("!! A mark you sent matched no listing, so nothing was changed:")
+        lines += [f"   {m}" for m in digest.unmatched_marks]
+        lines.append("   Check the id against the listing and send it again.")
+        lines.append("")
 
     # First, before anything it might be an explanation for: a thin digest
     # built on stale data reads like a quiet week rather than like a broken
@@ -634,8 +713,10 @@ def render_text(digest: Digest) -> str:
     lines.append("-" * 68)
     lines.append(
         f"{s['new']} new · {s['surfaced']} worth looking at · {s['applied']} applied · "
-        f"{s['shortlisted']} shortlisted"
+        f"{s['shortlisted']} shortlisted · {s.get('not_yet', 0)} not yet"
     )
+    if digest.marked:
+        lines.append(f"marks received since the last digest: {_marked_line(digest)}")
     lines.append(
         f"{s['filed_year']} filed as penultimate/graduate-only for 2028 · "
         f"{s['filed_other']} filed as not a student or engineering role"
@@ -679,9 +760,21 @@ def render_html(digest: Digest) -> str:
     if digest.mark_to:
         body.append(
             '<div style="color:#666;font-size:13px;margin:-12px 0 18px">'
-            'Under each listing: <b>applied</b> · <b>later</b> · <b>skip</b>. '
-            'Tap one and send the email it opens; the listing stops showing up.'
+            'Under each listing: <b>applied</b> · <b>later</b> · '
+            '<b>not yet</b> · <b>skip</b>. '
+            'Tap one and send the email it opens; the listing stops showing up. '
+            '<b>not yet</b> is for the wrong year group: it comes back next '
+            'year. <b>skip</b> is for good.'
             '</div>'
+        )
+    if digest.unmatched_marks:
+        body.append(
+            '<div style="border:1px solid #b26a00;background:#fff8e6;color:#7a4a00;'
+            'padding:10px 12px;border-radius:4px;margin-bottom:18px">'
+            '<b>A mark you sent matched no listing</b>, so nothing was changed:'
+            '<br>' + "<br>".join(f"<code>{_esc(m)}</code>"
+                                 for m in digest.unmatched_marks)
+            + '<br>Check the id against the listing and send it again.</div>'
         )
 
     if digest.stale_days is not None:
@@ -803,7 +896,10 @@ def render_html(digest: Digest) -> str:
     body.append(
         f'<div style="color:#666;font-size:13px">'
         f"<b>{s['new']}</b> new · <b>{s['surfaced']}</b> worth looking at · "
-        f"<b>{s['applied']}</b> applied · <b>{s['shortlisted']}</b> shortlisted<br>"
+        f"<b>{s['applied']}</b> applied · <b>{s['shortlisted']}</b> shortlisted · "
+        f"<b>{s.get('not_yet', 0)}</b> not yet<br>"
+        + (f"marks received since the last digest: {_esc(_marked_line(digest))}<br>"
+           if digest.marked else "") +
         f"{s['filed_year']} filed as penultimate/graduate-only for 2028 · "
         f"{s['filed_other']} filed as not a student or engineering role<br>"
         f"{s['hidden']} left out as closed or not seen by any source in weeks<br>"
@@ -851,7 +947,7 @@ def urgent_candidates(
     out = [
         j for j in jobs
         if is_live(j, today, hide_after_days(config))
-        and _open_and_unacted(j)
+        and _open_and_unacted(j, today)
         and j.id not in already_sent
         and (days := _days_left(j, today)) is not None
         and 0 <= days <= window

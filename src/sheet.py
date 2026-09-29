@@ -496,7 +496,7 @@ class TopView:
 
     def rows(self, today: date | None = None) -> list[Job]:
         # The digest's own predicate, from the one place it is defined.
-        from src.surfacing import hide_after_days, is_live   # noqa: PLC0415
+        from src.surfacing import hide_after_days, is_held, is_live   # noqa: PLC0415
 
         today = today or self.today or date.today()
         hide_after = hide_after_days(self.config)
@@ -508,6 +508,7 @@ class TopView:
             j for j in self.store.all_jobs()
             if is_live(j, today, hide_after)
             and j.status not in ("rejected", "not_interested")
+            and not is_held(j, today)
         ]
         # Deadline first, then score -- the digest's order (PLAN.md s9), for
         # the same reason: a deadline outranks a better role closing next

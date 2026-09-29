@@ -1021,10 +1021,10 @@ terminal.
 ### From the email (added 2026-09-25)
 
 You read the emails and nothing else, so the emails carry the decision back.
-Under every listing in the digest, and in every urgent alert, there are three
+Under every listing in the digest, and in every urgent alert, there are four
 links:
 
-    applied · later · skip
+    applied · later · not yet · skip
 
 Each is a `mailto:` to the bot's own inbox with the subject already filled in
 (`applied 74175922`). Tap one, send the email it opens, done. `applied` also
@@ -1066,6 +1066,62 @@ wrote (`sheet_mirror` table) and the pull treats a cell equal to that record
 as our own echo, not your opinion. A cell that *differs* from what we wrote is
 still yours and still wins.
 
+### "Not yet" is not "skip" (added 2026-09-29)
+
+The first week of marks, read back from the inbox:
+
+| | |
+|---|---|
+| marks sent | 5 — all read, all matched a listing |
+| of which `skip` | 4 |
+| eligibility verdict on all 5 | `unknown`, from an incomplete description |
+
+He was skipping listings because they wanted a later year, not because he did
+not want them. The classifier cannot see a year requirement in a teaser, so
+silence is `unknown` and `unknown` is shown. And `skip` hides a listing **for
+good** — including next year's round of the same program, because the same
+employer and title match the stored row.
+
+`not yet` (`notyet <id>` in a subject, `not yet <id>` in a reply) means "wrong
+year group":
+
+- **Hidden for the calendar year it was sent in**, from the digest, the urgent
+  alerts and the `top` tab. His year group changes with the calendar year, so
+  that is how long the answer is good for. It is a year and not a day count
+  because a hold long enough to cover the rest of one recruiting season also
+  swallows the start of the next for anything marked late in the year.
+- **From 1 January it is offered again, if it is live** — in its own digest
+  section, "Open again: you said "not yet"", once per year. After that it
+  appears in "closing within 7 days" like anything unanswered. Answer `not
+  yet` again and it is held for that year too.
+- The hold ending is not news; the listing being advertised is. A row nothing
+  has seen since stays hidden by the ordinary expiry and aging rules.
+
+Three things had to change for that to work:
+
+- **`status_date`**, a fourth user column: the day he said the status (the
+  mark's sent date). Written only by `store.set_user_columns()`, excluded
+  from `COMPUTED_COLUMNS` like the other three, not projected to the sheet.
+  For an unchanged status it only moves forward, so re-reading a cached mark
+  cannot restart or shorten a hold. Existing stores gain the column on open.
+- **A later deadline now replaces the stored one on a merge**
+  (`dedupe._merge_onto_existing`). The row used to keep its first deadline
+  for ever, so a recurring program that matched its own row from last year
+  stayed expired and could never be shown twice. An earlier date never
+  overwrites, and an absent one never erases.
+- **"Has he seen it?" is per year for these.** He marks a listing *from* a
+  digest, so it is already in `alerts_sent` as shown. The "open again"
+  section records its own kind, `back-<year>`.
+
+`skip` still means never. The four skips already sent are his decision and
+were left as they are; sending `not yet <id>` for one converts it.
+
+**The digest now confirms marks.** A mark goes to a mailbox nothing replies
+from, and the run report that lists what was written is something he never
+reads. The footer carries `marks received since the last digest: 1 applied ·
+4 skip`, and a mark whose id matched no listing gets a box at the top saying
+so, with the mark as he wrote it.
+
 ### From the sheet or the terminal
 
 Either edit the `status` cell in the sheet from your phone, or, in the
@@ -1087,7 +1143,7 @@ in it, is "no opinion" rather than an instruction to revert an email mark or
 a `mark.py` edit.
 
 Statuses are `new` / `shortlisted` / `applied` / `interviewing` / `rejected` /
-`not_interested`. Anything else typed into the sheet is rejected and reported,
+`not_interested` / `not_yet`. Anything else typed into the sheet is rejected and reported,
 leaving both sides untouched.
 
 ## Tuning

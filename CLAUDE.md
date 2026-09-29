@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1120 tests, ~35s
+./venv/bin/python -m pytest -q                     # 1150 tests, ~35s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -88,7 +88,8 @@ Sheets 503 is not that.
 
 `PLAN.md` §7 made the Google Sheet the store; this build inverts that. The
 sheet is a **projection** of `data/jobs.db`, with one exception: `status`,
-`applied_date` and `notes` travel sheet → SQLite only.
+`applied_date` and `notes` travel sheet → SQLite only. (`status_date`, the
+fourth user column, is the day he said the status; it is not on the sheet.)
 
 That inversion is structural, not a matter of care. `store.COMPUTED_COLUMNS`
 excludes `USER_COLUMNS`, so no pipeline code path can write them.
@@ -109,7 +110,7 @@ reverted by the next sync. A cell that differs from the record is his.
 
 ### Marks travel by email
 
-Every digest row and urgent alert carries `applied · later · skip` mailto:
+Every digest row and urgent alert carries `applied · later · not yet · skip` mailto:
 links back to the bot's own inbox (subject pre-filled: `applied 74175922`),
 and a reply with the same words works. `src/ingest/marks.py` reads them on
 each ingest — INBOX, searched server-side for `FROM` the digest recipient and
@@ -118,6 +119,14 @@ sheet push. The grammar in `src/marks.py` reads only above the quoted reply
 and binds an action word to ids on its own line, so the quoted digest can
 never mark anything; the text digest prints `id <8 hex>` and an example with a
 `<id>` placeholder for the same reason. Keep it that way.
+
+`not yet` is "wrong year group", and is **not** `skip`: it hides a listing
+for the calendar year it was sent in (`surfacing.is_held`, computed at read
+time from `status_date`), then the digest offers it again once in an "open
+again" section if it is live. `skip` is for good. Most of what he declines is
+`not yet` — README ""Not yet" is not "skip"" has the measurement. The digest
+footer confirms marks received and reports any that matched nothing, because
+he never sees the run report.
 
 ### Four classifiers, three gates
 
