@@ -960,7 +960,10 @@ is the run history.
 **A failed run still mails you.** On a non-zero exit the runner calls
 `tools/report_failure.py` with `INTERNSHIP_LOG_FILE` pointing at that log, and
 the notice carries the last 25 lines from the file instead of the journal,
-with `tail -n 100 <log>` as the how-to-look line. Exit `124` in the notice
+with `tail -n 100 <log>` as the how-to-look line. The digest's own "stale
+data" and "source is down" boxes do the same: the runner exports
+`INTERNSHIP_LOG_DIR`, and with it set they print `tail -n 40
+data/logs/internship-ingest.log` instead of a `journalctl` command. Exit `124` in the notice
 means the run hit its timeout (20 min ingest, 45 min digest, the same as the
 units).
 

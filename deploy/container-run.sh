@@ -35,6 +35,11 @@ limit="${INTERNSHIP_RUN_TIMEOUT:-$limit}"
 mkdir -p "$log_dir"
 cd "$repo" || exit 1
 
+# Tells the job itself where its logs are. The digest's "stale data" and
+# "source is down" boxes print a how-to-look command, and without this they
+# print `journalctl --user`, which does not exist here (src/digest.py).
+export INTERNSHIP_LOG_DIR="$log_dir"
+
 # Stamp every line without a subshell per line (bash's %(...)T is a builtin).
 stamp() {
     local line

@@ -26,9 +26,11 @@ all. They stay in the sheet as the 2028 reconnaissance calendar (s2.3).
 from __future__ import annotations
 
 import html
+import os
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
+from src.config import PROJECT_ROOT
 from src.models import Job
 from src.health import Health
 from src.health import report as health_report
@@ -50,6 +52,32 @@ ACTED = frozenset({"applied", "interviewing", "rejected", "not_interested"})
 
 #: alerts_sent.kind for "a digest showed this listing".
 DIGEST_KIND = "digest"
+
+
+#: Set by deploy/container-run.sh for the job it runs: where its logs go.
+LOG_DIR_ENV = "INTERNSHIP_LOG_DIR"
+
+
+def how_to_look(lines: int) -> str:
+    """The command that shows what the last ingest did, for THIS host.
+
+    Under systemd that is the journal. In the container there is no
+    journalctl; the runner appends to data/logs/<unit>.log in the
+    bind-mounted checkout, so the command is a `tail` run from there. The
+    path is given relative to the checkout because he runs it on the NAS,
+    where the container's /app is somewhere else.
+    """
+    log_dir = os.environ.get(LOG_DIR_ENV)
+    if not log_dir:
+        return f"journalctl --user -u internship-ingest -n {lines}"
+    try:
+        shown = os.path.relpath(log_dir, PROJECT_ROOT)
+    except ValueError:
+        shown = log_dir
+    if shown.startswith(".."):
+        shown = log_dir
+    return (f"tail -n {lines} {shown}/internship-ingest.log"
+            f"   (from the checkout on the NAS)")
 
 
 def back_kind(today: date) -> str:
@@ -140,7 +168,7 @@ class Digest:
     changed_pages: list[ChangedPage] = field(default_factory=list)
     #: Days since any listing was last seen by an ingest, when that exceeds
     #: the configured cadence. None when the data is fresh. A failed ingest is
-    #: otherwise visible only in journalctl: the digest keeps arriving happily
+    #: otherwise visible only in the run log: the digest keeps arriving happily
     #: from a stale store, and "0 new" is the only tell.
     stale_days: int | None = None
     #: Ids that some earlier digest already showed. Only the closing section
@@ -643,14 +671,14 @@ def render_text(digest: Digest) -> str:
     if digest.stale_days is not None:
         lines.append(f"!! Nothing has been ingested for {digest.stale_days} days — "
                      f"this digest is built on stale data.")
-        lines.append("   journalctl --user -u internship-ingest -n 40")
+        lines.append(f"   {how_to_look(40)}")
         lines.append("")
 
     if digest.health and digest.health.alarms:
         lines.append("!! A SOURCE IS DOWN — listings are being missed:")
         for alarm in digest.health.alarms:
             lines.append(f"   - {alarm}")
-        lines.append("   journalctl --user -u internship-ingest -n 60")
+        lines.append(f"   {how_to_look(60)}")
         lines.append("")
 
     for section in digest.sections:
@@ -783,8 +811,8 @@ def render_html(digest: Digest) -> str:
             'padding:10px 12px;border-radius:4px;margin-bottom:18px">'
             f'Nothing has been ingested for {digest.stale_days} days — this digest '
             'is built on stale data.<br>'
-            '<span style="color:#666;font-size:13px">journalctl --user -u '
-            'internship-ingest -n 40</span></div>'
+            f'<span style="color:#666;font-size:13px">{_esc(how_to_look(40))}'
+            '</span></div>'
         )
 
     if digest.health and digest.health.alarms:
@@ -794,8 +822,8 @@ def render_html(digest: Digest) -> str:
             '<b>A source is down — listings are being missed.</b><ul '
             'style="margin:6px 0 6px;padding-left:18px">'
             + "".join(f"<li>{_esc(a)}</li>" for a in digest.health.alarms)
-            + '</ul><span style="color:#666;font-size:13px">journalctl --user -u '
-            'internship-ingest -n 60</span></div>'
+            + f'</ul><span style="color:#666;font-size:13px">{_esc(how_to_look(60))}'
+            '</span></div>'
         )
 
     for section in digest.sections:

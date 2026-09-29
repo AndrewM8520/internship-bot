@@ -582,8 +582,27 @@ class TestStaleData:
         assert digest.stale_days == 21
         text = render_text(digest)
         assert "21 days" in text and "stale data" in text
-        assert "journalctl" in text
+        assert "journalctl --user -u internship-ingest -n 40" in text
         assert "21 days" in render_html(digest)
+
+    def test_on_the_nas_it_points_at_the_log_file_not_the_journal(
+            self, store, monkeypatch):
+        """deploy/container-run.sh sets INTERNSHIP_LOG_DIR. There is no
+        journalctl in the container, and he reads the digest on a phone: the
+        command it prints has to be one that works where the bot runs."""
+        from src.config import PROJECT_ROOT
+        monkeypatch.setenv("INTERNSHIP_LOG_DIR", str(PROJECT_ROOT / "data" / "logs"))
+        add(store, last_seen=TODAY - timedelta(days=21))
+        digest = build(store, self._config(), today=TODAY, since=None)
+        for rendered in (render_text(digest), render_html(digest)):
+            assert "tail -n 40 data/logs/internship-ingest.log" in rendered
+            assert "journalctl" not in rendered
+
+    def test_a_log_dir_outside_the_checkout_is_printed_in_full(self, monkeypatch):
+        from src.digest import how_to_look
+        monkeypatch.setenv("INTERNSHIP_LOG_DIR", "/var/log/internship")
+        assert how_to_look(60).startswith(
+            "tail -n 60 /var/log/internship/internship-ingest.log")
 
     def test_the_threshold_is_configurable_and_can_be_switched_off(self, store):
         add(store, last_seen=TODAY - timedelta(days=6))
