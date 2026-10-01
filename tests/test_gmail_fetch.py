@@ -384,3 +384,77 @@ class TestLocalDates:
         state = store.get_mail_state("src/gradconnection")
         assert state["last_run"] == date.today().isoformat()
         store.close()
+
+
+class TestDroppedConnection:
+    """2026-09-30 on the NAS: Gmail dropped the socket on the first label
+    ("socket error: EOF occurred in violation of protocol"), every later
+    label reused the dead connection, and the whole source was reported down.
+    """
+
+    @pytest.fixture
+    def two_labels(self, monkeypatch, fake_parse):
+        monkeypatch.setattr(gmail, "known_sources",
+                            lambda: frozenset({"gradconnection", "prosple"}))
+        return Config({"gmail": {"labels": [
+            {"folder": "src/gradconnection", "source": "gradconnection"},
+            {"folder": "src/prosple", "source": "prosple"},
+        ]}})
+
+    class Dropped(FakeIMAP):
+        """Aborts on the first UID command, and is dead after that."""
+
+        def uid(self, command, *args):
+            raise gmail.imaplib.IMAP4.abort(
+                "socket error: EOF occurred in violation of protocol")
+
+    def test_a_dropped_connection_is_replaced_and_the_folder_retried(
+        self, two_labels, mail_dir
+    ):
+        dead, fresh = self.Dropped(), FakeIMAP(uids=(1, 2))
+        jobs, stats = gmail.fetch(two_labels, None, connection=dead,
+                                  connect=lambda: fresh)
+        assert stats.errors == []
+        assert len(jobs) == 4                     # 2 per label, both labels
+        assert stats.per_source["gradconnection"].messages_seen == 2
+        assert stats.per_source["prosple"].messages_seen == 2
+        assert dead.logged_out and fresh.logged_out
+
+    def test_reconnecting_once_per_drop_not_forever(self, two_labels, mail_dir):
+        made = []
+
+        def connect():
+            made.append(self.Dropped())
+            return made[-1]
+
+        jobs, stats = gmail.fetch(two_labels, None, connection=self.Dropped(),
+                                  connect=connect)
+        assert jobs == []
+        assert len(stats.errors) == 2             # each label reported, once
+        assert len(made) == 2                     # one retry per label
+
+    def test_a_failed_reconnect_costs_only_that_label(self, two_labels, mail_dir):
+        attempts = iter([OSError("network unreachable"), FakeIMAP(uids=(1,))])
+
+        def connect():
+            got = next(attempts)
+            if isinstance(got, Exception):
+                raise got
+            return got
+
+        jobs, stats = gmail.fetch(two_labels, None, connection=self.Dropped(),
+                                  connect=connect)
+        assert stats.per_source["gradconnection"].error == "network unreachable"
+        assert stats.per_source["prosple"].error == ""
+        assert len(jobs) == 1
+
+    def test_a_refused_command_is_not_retried(self, config, fake_parse, mail_dir):
+        class Refuses(FakeIMAP):
+            def uid(self, command, *args):
+                raise gmail.imaplib.IMAP4.error("BAD command")
+
+        def connect():
+            raise AssertionError("a refused command must not reconnect")
+
+        _, stats = gmail.fetch(config, None, connection=Refuses(), connect=connect)
+        assert "BAD command" in stats.per_source["gradconnection"].error

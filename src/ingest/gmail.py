@@ -145,6 +145,37 @@ def _connect(config: Config) -> imaplib.IMAP4_SSL:
     return conn
 
 
+def _logout(conn) -> None:
+    try:
+        conn.logout()
+    except (imaplib.IMAP4.error, OSError):
+        pass
+
+
+def with_reconnect(conn, reconnect, work):
+    """Run work(conn); if the connection drops, reconnect once and rerun it.
+
+    Gmail closes idle or long-lived sockets now and then ("socket error: EOF
+    occurred in violation of protocol"). Measured 2026-09-30 on the NAS: one
+    drop on the first label, and every later label reused the dead socket, so
+    all five failed and the whole Gmail source was reported down. A dropped
+    connection is `IMAP4.abort` (or a bare OSError); a plain `IMAP4.error` is
+    the server refusing a command, which a reconnect would not change.
+
+    `work` must be safe to rerun from the start -- the fetchers only commit a
+    watermark after a folder completes, so a half-read folder leaves nothing
+    behind. Returns (result, conn); conn is the new connection if one was made.
+    """
+    try:
+        return work(conn), conn
+    except (imaplib.IMAP4.abort, OSError):
+        if reconnect is None:
+            raise
+        _logout(conn)
+        conn = reconnect()
+        return work(conn), conn
+
+
 def _uidvalidity(conn, folder: str) -> int | None:
     try:
         status, data = conn.status(f'"{folder}"', "(UIDVALIDITY)")
@@ -237,11 +268,14 @@ def fetch(
     replay: bool = False,
     sources: set[str] | None = None,
     connection=None,
+    connect=None,
 ) -> tuple[list[Job], MailFetchStats]:
     """Fetch (or replay) alert mail and parse it into Jobs.
 
     `store` carries the per-folder UID watermark; pass None to re-read the
-    whole lookback window. `connection` injects a fake IMAP object in tests.
+    whole lookback window. `connection` injects a fake IMAP object in tests;
+    `connect` is what a dropped connection is replaced with (by default a
+    fresh login, or no retry at all when `connection` was injected).
     """
     # LOCAL date, not UTC. Every user-facing date in this system is local:
     # "closes in 3 days", the Saturday 09:00 digest, the `since` watermark
@@ -260,8 +294,10 @@ def fetch(
     if not labels:
         return [], stats
 
+    if connect is None and connection is None:
+        connect = lambda: _connect(config)              # noqa: E731
     try:
-        conn = connection or _connect(config)
+        conn = connection or connect()
     except (imaplib.IMAP4.error, OSError) as exc:
         stats.errors.append(f"IMAP connect/login failed: {exc}")
         return [], stats
@@ -276,27 +312,27 @@ def fetch(
         for entry in labels:
             source = entry["source"]
             folder = entry["folder"]
-            source_stats = SourceStats(folder=folder)
-            stats.per_source[source] = source_stats
+
+            def work(c, source=source, folder=folder):
+                # Fresh stats per attempt, so a retried folder is not counted twice.
+                source_stats = SourceStats(folder=folder)
+                stats.per_source[source] = source_stats
+                return _fetch_folder(
+                    c, store, run_id, source, folder, today,
+                    source_stats, lookback, max_messages,
+                    stats.pending_state,
+                )
 
             try:
-                jobs.extend(
-                    _fetch_folder(
-                        conn, store, run_id, source, folder, today,
-                        source_stats, lookback, max_messages,
-                        stats.pending_state,
-                    )
-                )
+                found, conn = with_reconnect(conn, connect, work)
+                jobs.extend(found)
             except (imaplib.IMAP4.error, OSError) as exc:
                 # One broken folder must not cost the other four.
-                source_stats.error = str(exc)
+                stats.per_source[source].error = str(exc)
                 stats.errors.append(f"{folder}: {exc}")
     finally:
-        if connection is None:
-            try:
-                conn.logout()
-            except (imaplib.IMAP4.error, OSError):
-                pass
+        if conn is not connection:
+            _logout(conn)
 
     return jobs, stats
 
