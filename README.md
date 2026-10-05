@@ -835,6 +835,22 @@ and **0 newly surface** — both are full-time ads with no student signal, so
 the role gate files them, which is the rule working. The MQ row surfaces
 because its section says casual. 7 of 114 MQ listings now surface.
 
+### Looking for that work elsewhere (2026-10-05)
+
+He set up casual/part-time saved searches on Seek and Indeed the same day
+(production operator, assembler, workshop assistant, lab technician; near
+Macquarie Park). **Waiting on the first alert from each**: a bare "Production
+Operator" title does not pass the role gate, so those alerts need the same
+treatment the newsletter's section got -- a search that is casual-only by
+construction can vouch for its listings -- and that is written against a real
+alert, not a guess at its shape. His existing Seek mail is "SEEK
+Recommendations", not a saved search.
+
+Adzuna got two Sydney-only `title_only` queries (`config.yaml` has the probe
+numbers): 44 distinct listings in a fortnight, 4 surfacing. Adzuna's
+`contract_time: part_time` was measured as a way to rescue the other 32 and
+rejected -- it is set on 21% of all results, senior roles included.
+
 ## Source health, in the digest
 
 He reads the emails and nothing else, so that is where a broken source has to

@@ -18,7 +18,8 @@ adzuna:
   timeout_seconds: 20
   # No `where` filter: the AU endpoint is already country-scoped and PLAN.md s12
   # says relocation is acceptable. Location preference is applied in scoring
-  # instead, which costs zero extra API calls.
+  # instead, which costs zero extra API calls. (The two casual-work queries
+  # at the bottom are the exception, and say why.)
   # Measured precision, 2026-08-12 (share of results with a student-level
   # title), which is why these look the way they do:
   #
@@ -88,6 +89,35 @@ adzuna:
       params: {what_or: "workshop laboratory engineering", what_and: "assistant",
                what_exclude: *exclude}
       max_pages: 2
+    # ADDED 2026-10-05, he asked for it: paid hands-on work that relates to
+    # the degree (README "Macquarie" -- the HUBER+SUHNER production operator
+    # he called "perfect"). The only two queries WITH a `where`: nobody
+    # relocates for a casual job, so the "no where filter" rule above does
+    # not apply to them.
+    #
+    # `title_only`, because the loose forms do not work here: `what_or` with
+    # quoted phrases returned carpenters and formworkers (159 results).
+    # Probed live that day, Sydney + 30 km, 14 days:
+    #   title_only "production operator"   19 results
+    #   title_only "assembler"             26   (stems to "Assembly Technician")
+    # 44 distinct, every one `relevant`; 4 surface (titles saying Casual /
+    # Trainee), 8 file as professional, 32 file as role-unclear -- a bare
+    # "Production Operator" does not say it is casual, and the role gate
+    # treats silence as absence. That is the honest yield: a few a week.
+    #
+    # Do NOT rescue the rest with Adzuna's `contract_time: part_time`. It is
+    # set on 867 of 4,138 cached results (21%), among them RPEQ engineers,
+    # licensed aircraft engineers and university lecturers; trusted as an
+    # entry signal it promoted 141 rows, ~95 of them relevant-and-senior.
+    # One page each: 18 -> 20 calls worst case, which is max_calls_per_run.
+    - name: production-operator-sydney
+      params: {title_only: "production operator", where: "Sydney", distance: 30,
+               what_exclude: *exclude}
+      max_pages: 1
+    - name: assembler-sydney
+      params: {title_only: "assembler", where: "Sydney", distance: 30,
+               what_exclude: *exclude}
+      max_pages: 1
 
 gmail:
   host: imap.gmail.com
