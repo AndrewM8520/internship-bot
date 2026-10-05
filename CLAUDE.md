@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1184 tests, ~38s
+./venv/bin/python -m pytest -q                     # 1205 tests, ~38s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -206,7 +206,12 @@ from his Outlook by a rule; the parser is written against the forwarded form.
 `rolelevel.py` trusts the phrase `casual/part-time listing` from there — the
 only way a casual job titled "Production Operators" can pass the role gate.
 Do not widen that phrase to prose (`part-time role`): measured, it promotes
-senior work.
+senior work. Its mirror, `full-time listing`, files an entry-worded title
+from the Full-time section ("Junior Project Engineer").
+
+`relevance.include_title` is matched against titles only: software / data /
+AI / IT words name the job in a title and are boilerplate in a description.
+Do not move those terms into `include`.
 
 **Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
 only component allowed to fetch a web page (`PLAN.md` §3), and the only source

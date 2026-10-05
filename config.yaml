@@ -231,6 +231,33 @@ relevance:
   include:
     - "production (?:operator|worker|technician)s?"
     - "\\bassembl"
+  # include_title: like `include`, but matched against the TITLE only.
+  #
+  # DECIDED 2026-10-05. The 2026-08-12 decision above says he wants software
+  # / IT / data internships -- but they only ever passed "on the word
+  # engineer", so "Machine Learning Engineer Intern" was shown and "Machine
+  # Learning & Data Science Internship" (Macquarie, 2 Oct edition) was filed.
+  # Reviewing that edition by hand found 4 such misses in 18 internships.
+  # Title-only because these words are boilerplate in descriptions, where a
+  # hit is a gate pass. `AI` and `IT` are case-sensitive: lower-cased they
+  # are a syllable and a pronoun.
+  #
+  # Measured on the store that day (3,561 rows): 42 become relevant, 28 newly
+  # surface -- CBA "Summer Intern Program: Technology & AI", Amazon "Applied
+  # Science Intern (Machine Learning)", IMC "Machine Learning Research
+  # Intern", TikTok "Business Data Analyst Intern", Origin / Powerlink /
+  # Munich Re data science, CSIRO "AI Internship". About 4 of the 28 are
+  # noise ("Junior Commercial Counsel (AI & Technology)", two freelance-
+  # platform ads); he has `skip` for those.
+  include_title:
+    - "machine learning"
+    - "\\bdata (?:science|scientist|analyst|analytics)\\b"
+    - "(?-i:\\bAI\\b)"
+    - "\\bsoftware\\b"
+    - "(?-i:\\bIT\\b)"
+    - "\\bcyber"
+    - "\\bprogramm(?:er|ing)\\b"
+    - "\\bdeveloper\\b"
 
 digest:
   # Weekly, Saturday 9:00 AM (PLAN.md s4) -- scheduling itself is Phase 8.

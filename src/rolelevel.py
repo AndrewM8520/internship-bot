@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 #: Bump when the rules below change meaning, so src/reclassify.py re-runs
 #: them over rows already in the store. Config edits are picked up without it.
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 STUDENT = "student"
 ENTRY = "entry"
@@ -145,6 +145,11 @@ _DESCRIPTION_DEFAULTS = {
 }
 
 
+#: The mirror of the `casual/part-time listing` rescue above: the board's
+#: own categorisation, in the one form a parser writes and prose never does.
+_FULL_TIME_LISTING = re.compile(r"\bfull[- ]time listing\b", re.IGNORECASE)
+
+
 @dataclass
 class RoleLevelResult:
     level: str = UNCLEAR
@@ -194,10 +199,24 @@ class RoleLevelClassifier:
         #                     senior role; checking entry first would read
         #                     "part-time" and call it entry level.
         #   entry last     -- so it only claims titles nothing stronger did.
+        full_time = _FULL_TIME_LISTING.search(description or "")
         for level in (STUDENT, APPRENTICE, PROFESSIONAL, ENTRY, GRADUATE):
             hit = self._first_match(level, title)
-            if hit:
-                return RoleLevelResult(level, f'title: "{hit}"')
+            if not hit:
+                continue
+            if level == ENTRY and full_time:
+                # DECIDED 2026-10-05: a job board's own "Full-time" section
+                # outranks a weak entry word. "Junior Project Engineer" from
+                # the Macquarie newsletter's Full-time list is a permanent
+                # job, and it was shown to a first-year in every edition. A
+                # STUDENT title ("Student Urban Planner", "Graduate Teacher
+                # Intern") was matched above and is untouched.
+                return RoleLevelResult(
+                    PROFESSIONAL,
+                    f'board section: "{full_time.group(0)}" (title: "{hit}")',
+                    from_title=False,
+                )
+            return RoleLevelResult(level, f'title: "{hit}"')
 
         # Only now fall back to the body, and only for the levels worth
         # rescuing: an ad titled "Mechanical Engineering - Summer 2027" whose

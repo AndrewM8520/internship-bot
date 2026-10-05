@@ -40,7 +40,7 @@ from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -131,6 +131,7 @@ class RelevanceResult:
 class RelevanceClassifier:
     def __init__(self, config=None):
         include_terms: list[str] = []
+        title_only: list[str] = []
         exclude_terms = list(_DEFAULT_EXCLUDE)
         veto_terms = list(_TITLE_VETO)
         watchlist: list[str] = []
@@ -149,6 +150,7 @@ class RelevanceClassifier:
             extra = config.get("relevance.include", None)
             if extra:
                 include_terms.extend(str(p) for p in extra)
+            title_only = [str(p) for p in config.get("relevance.include_title", None) or []]
             override = config.get("relevance.exclude", None)
             if override:
                 exclude_terms = [str(p) for p in override]
@@ -158,6 +160,14 @@ class RelevanceClassifier:
 
         include_terms.extend(_EXTRA_INCLUDE)
         self.include = [re.compile(p, re.IGNORECASE) for p in include_terms]
+        #: What passes a TITLE, which is `include` plus terms too common in
+        #: prose to trust anywhere else. "software", "data analyst" and "AI"
+        #: name the job when they are the title; in a description they are
+        #: every employer's boilerplate ("our data-driven team"), and a
+        #: description hit is a gate pass.
+        self.include_title = self.include + [
+            re.compile(p, re.IGNORECASE) for p in title_only
+        ]
         self.exclude = [re.compile(p, re.IGNORECASE) for p in exclude_terms]
         self.title_veto = [re.compile(p, re.IGNORECASE) for p in veto_terms]
         self.veto_override = [re.compile(p, re.IGNORECASE) for p in _VETO_OVERRIDE]
@@ -200,7 +210,7 @@ class RelevanceClassifier:
             # listing in the store. A discipline word in the title still wins,
             # as it does for everyone else.
             off = self._match(self.exclude, title)
-            if off and not self._match(self.include, title):
+            if off and not self._match(self.include_title, title):
                 return RelevanceResult(
                     OFF_TOPIC, f'title: "{off}" (watchlist employer, other field)'
                 )
@@ -208,7 +218,7 @@ class RelevanceClassifier:
 
         # Discipline in the TITLE beats an off-topic word elsewhere:
         # "Mechanical Engineering Intern, Medical Devices" is relevant.
-        hit = self._match(self.include, title)
+        hit = self._match(self.include_title, title)
         if hit:
             return RelevanceResult(RELEVANT, f'title: "{hit}"')
 

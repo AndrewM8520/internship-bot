@@ -257,3 +257,41 @@ class TestTheWatchlistHatchIsForSilentTitles:
     def test_a_discipline_word_in_the_title_still_wins(self):
         assert level("Mechanical Engineering Intern, Clinical Devices", "",
                      "cochlear") == "watchlist"
+
+
+class TestTechTitles:
+    """DECIDED 2026-10-05: he wants software / data / AI internships, and
+    they must not depend on the title happening to say "engineer"."""
+
+    @pytest.mark.parametrize("title", [
+        "Machine Learning & Data Science Internship",
+        "Data Analyst Internship",
+        "IT Intern",
+        "AI Internship",
+        "Summer Intern Program: Technology & AI - Advanced Analytics",
+        "Web Developer Internship",
+        "Software Intern",
+        "Cyber Security Cadet",
+        "Internships in IT, AI, Finance, Business, Paralegal, Innovation",
+    ])
+    def test_tech_titles_are_relevant(self, title):
+        assert level(title) == "relevant"
+
+    @pytest.mark.parametrize("description", [
+        "Join our data-driven team. We use AI and software to delight customers.",
+        "You will work with our IT team and a data analyst.",
+        "Software experience desirable. Programming not required.",
+    ])
+    def test_the_same_words_in_a_description_do_not_pass(self, description):
+        assert level("Operations Intern", description) == "unclear"
+
+    @pytest.mark.parametrize("title", [
+        "Make it happen: Operations Intern",      # the pronoun, not IT
+        "Retail Trainee",                         # "ai" inside a word
+        "Aide to the Principal",
+    ])
+    def test_ai_and_it_are_whole_upper_case_words(self, title):
+        assert level(title) != "relevant"
+
+    def test_a_vetoed_title_stays_vetoed(self):
+        assert level("IT Administration Assistant") == "off_topic"

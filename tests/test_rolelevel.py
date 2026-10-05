@@ -256,3 +256,30 @@ def test_coop_needs_a_left_boundary():
     assert level("Scoop Operator") != "student"
     assert level("Engineering Co-op") == "student"
     assert level("Mechanical Coop Student") == "student"
+
+
+class TestFullTimeSection:
+    """DECIDED 2026-10-05: a job board's own Full-time section outranks a
+    weak entry word in the title. See src/parsers/macquarie.py."""
+
+    FULL = "Full-time listing from MQ Student Employment"
+
+    def test_junior_in_the_full_time_section_is_not_student_work(self):
+        assert level("Junior Project Engineer", self.FULL) == "professional"
+        assert level("Media Relations Assistant", self.FULL) == "professional"
+
+    def test_the_same_title_elsewhere_is_unchanged(self):
+        assert level("Junior Project Engineer") == "entry"
+        assert level("Junior Project Engineer",
+                     "Casual and part-time listing from MQ Student Employment") == "entry"
+
+    def test_a_student_title_in_the_full_time_section_survives(self):
+        assert level("Student Urban Planner (Town Planning)", self.FULL) == "student"
+        assert level("Graduate Teacher Intern - Wyvern", self.FULL) == "student"
+
+    def test_graduate_and_silent_titles_are_as_before(self):
+        assert level("Graduate Accountant", self.FULL) == "graduate"
+        assert level("Physiotherapist", self.FULL) == "unclear"
+
+    def test_prose_about_full_time_work_is_not_the_section(self):
+        assert level("Junior Drafter", "This is a full-time role in our Sydney office.") == "entry"

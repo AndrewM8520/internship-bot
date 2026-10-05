@@ -835,6 +835,30 @@ and **0 newly surface** — both are full-time ads with no student signal, so
 the role gate files them, which is the rule working. The MQ row surfaces
 because its section says casual. 7 of 114 MQ listings now surface.
 
+### The 2 Oct edition, read by hand (2026-10-05)
+
+The first edition to arrive by the Outlook rule rather than a manual forward
+-- a different MIME shape, half the size -- parsed without a change: 80 job
+links, 80 listings, every one with employer, deadline and section. All 80
+verdicts were then checked by eye. The parser was right; two filter rules
+were not, and both are **decided**:
+
+- **Tech internships no longer need the word "engineer".** The 2026-08-12
+  decision keeps software / IT / data internships, but they only ever passed
+  on `\bengineer`: "Machine Learning & Data Science Internship", "IT
+  Intern" and "Data Analyst Internship" were filed. `relevance.include_title`
+  (title only -- these words are boilerplate in descriptions) fixes that.
+  Store-wide: 42 rows become relevant, **28 newly surface** (CBA, Amazon,
+  IMC, TikTok, Origin, Powerlink, Munich Re, CSIRO); about 4 are noise.
+- **The Full-time section is filed.** "Junior Project Engineer" (UEA) is a
+  permanent job and was shown in every edition on the word "junior".
+  `rolelevel.py` now lets the board's own "Full-time listing" outrank a weak
+  entry word; a student title in that section ("Student Urban Planner") is
+  untouched. 3 rows move, 1 leaves the digest.
+
+The casual section that week (17 listings: tutors, bookkeepers, paralegals,
+allied health) held nothing for him, and all 17 were filed correctly.
+
 ### Looking for that work elsewhere (2026-10-05)
 
 He set up casual/part-time saved searches on Seek and Indeed the same day
