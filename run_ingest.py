@@ -45,7 +45,7 @@ from src.reclassify import Classifiers, reclassify_if_stale
 from src.score import Scorer, apply_scores, rescore_store
 from src.store import Store
 
-MAIL_SOURCES = "gradconnection prosple seek indeed linkedin macquarie".split()
+MAIL_SOURCES = "gradconnection prosple seek indeed linkedin macquarie glassdoor".split()
 
 
 def parse_args(argv=None):
@@ -124,6 +124,35 @@ def _fire_urgent(config, store, args):
         print(f"\nskipping urgent alerts: {exc}\n", file=sys.stderr)
     except Exception as exc:
         print(f"\nurgent alert failed (the run itself is fine): {exc}\n",
+              file=sys.stderr)
+    return []
+
+
+def _fire_followups(config, store, args):
+    """Remind him to follow up on applications whose time has come.
+
+    After the marks (an `applied` sent this week starts its clock; an
+    `interviewing` or `rejected` stops it) and after the urgent alerts (a
+    deadline matters more than a nudge). Same swallow-and-report rule as the
+    urgent path: an SMTP failure must not cost the run.
+    """
+    if args.no_email:
+        return []
+    try:
+        from src import followup
+        from src.digest import mark_address
+        from src.notify import DryRunMailer, Mailer
+
+        mailer = DryRunMailer() if args.dry_run_email else Mailer(config)
+        sent = followup.send(store, store.all_jobs(), config, mailer,
+                             mark_to=mark_address())
+        if sent and not args.dry_run_email:
+            print(f"\n  sent a follow-up reminder covering {len(sent)} application(s)")
+        return sent
+    except MissingSecret as exc:
+        print(f"\nskipping follow-up reminders: {exc}\n", file=sys.stderr)
+    except Exception as exc:
+        print(f"\nfollow-up reminder failed (the run itself is fine): {exc}\n",
               file=sys.stderr)
     return []
 
@@ -346,6 +375,7 @@ def main(argv=None) -> int:
         # Before the sheet: a deadline four days out matters more than a
         # spreadsheet refresh, and the sheet is the more likely to fail.
         _fire_urgent(config, store, args)
+        _fire_followups(config, store, args)
         sheet_stats = _sync_sheet(config, store, args)
 
         # Everything a working source found is stored and alerted on by now,

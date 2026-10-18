@@ -61,7 +61,17 @@ _KNOWN_SECTIONS = (
 #: Headings that are chrome, not a section a listing belongs to.
 _IGNORED_HEADINGS = ("from:", "sent:", "to:", "subject:")
 
-_CLOSES = re.compile(r"^clos(?:es|ing)\b\s*(.*)$", re.IGNORECASE)
+#: "Closed 14 Nov" is an editor's typo for "Closes" (15 Oct edition); read
+#: as anything else it became the listing's LOCATION.
+#: Sections whose listings are not jobs. "Responsible volunteering" first
+#: appeared in the 15 Oct edition: unpaid placements, mostly abroad ("Human
+#: Rights Advocacy Internship -- Art in Tanzania, Africa"). He asked for paid
+#: work and real internships, and an "Internship" title would pass the role
+#: gate, so these are declined at the door -- source scoping, as offshore
+#: watchlist listings are, not deletion.
+_SKIPPED_SECTIONS = ("responsible volunteering",)
+
+_CLOSES = re.compile(r"^clos(?:es|ed|ing)\b\s*(.*)$", re.IGNORECASE)
 
 
 def _job_id(href: str) -> str:
@@ -182,6 +192,8 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
             position = cursor
         cursor = position + 1
         section = _section_at(headings, position)
+        if section.startswith(_SKIPPED_SECTIONS):
+            continue
 
         job_id = _job_id(href)
         if job_id in seen:

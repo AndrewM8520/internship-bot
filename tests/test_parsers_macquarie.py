@@ -143,3 +143,29 @@ class TestNotAnEdition:
             b"<p>Hi, see <a href='https://www.careerhub.mq.edu.au/students/events/detail/1'>event</a></p>"
         )
         assert macquarie.parse(email.message_from_bytes(raw), TODAY) == []
+
+
+@pytest.fixture(scope="module")
+def jobs3():
+    return _parse(FIXTURES / "00000005.eml")
+
+
+class TestFifteenthOctober:
+    """The 15 Oct edition: 100 job links, a new volunteering section, and an
+    editor's "Closed" for "Closes"."""
+
+    def test_volunteering_is_declined_at_the_door(self, jobs3):
+        assert len(jobs3) == 95                      # 100 links, 5 volunteering
+        assert not any("volunteer" in j.description.lower() for j in jobs3)
+        assert not any("Tanzania" in j.company for j in jobs3)
+
+    def test_closed_is_read_as_the_deadline_not_the_location(self, jobs3):
+        job = next(j for j in jobs3 if j.title == "Casual Science Teachers (Biology)")
+        assert job.location == ""
+        assert job.closing_date == date(2026, 11, 14)
+
+    def test_the_international_section_is_entry_level_work(self, jobs3):
+        from src.rolelevel import RoleLevelClassifier
+        job = next(j for j in jobs3 if j.title == "Electronics Tester and Assembler")
+        assert job.company == "FlameStop" and job.location == "Lane Cove"
+        assert RoleLevelClassifier().classify(job.title, job.description).level == "entry"

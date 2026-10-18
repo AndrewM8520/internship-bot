@@ -118,3 +118,71 @@ class TestCrossMessage:
         hatch_a = next(j for j in first if j.company_norm == "hatch")
         hatch_b = next(j for j in second if j.company_norm == "hatch")
         assert hatch_a.source_ids == hatch_b.source_ids
+
+
+class TestOctoberShapes:
+    """Real alerts from October 2026: Seek Recommendations, his casual search,
+    and a promotional mail from the alert sender."""
+
+    FIX = Path(__file__).parent / "fixtures" / "email" / "seek"
+
+    def _parse(self, name, casual=()):
+        old = seek._CASUAL_SEARCHES
+        seek._CASUAL_SEARCHES = tuple(casual)
+        try:
+            return seek.parse(email.message_from_bytes((self.FIX / name).read_bytes()),
+                              date(2026, 10, 18))
+        finally:
+            seek._CASUAL_SEARCHES = old
+
+    def test_employer_is_the_first_line_even_when_it_names_a_place(self):
+        jobs = self._parse("alert-engineering-internship-oct.eml")
+        job = next(j for j in jobs if j.title == "Intern, Critical Facilities")
+        assert job.company == "EQUINIX AUSTRALIA PTY LIMITED"
+        assert job.location == "Sydney NSW"
+
+    def test_an_employer_starting_with_new_is_not_the_new_badge(self):
+        jobs = self._parse("recommendations.eml")
+        job = next(j for j in jobs if j.title.startswith("Graduate Mechanical Engineer"))
+        assert job.company == "New Venture Recruitment"
+
+    def test_recommendations_are_twelve_listings_and_no_chrome(self):
+        jobs = self._parse("recommendations.eml")       # "+ 11 new jobs"
+        assert len(jobs) == 12
+        assert not any(j.title in ("View more jobs", "au.seek.com", "Edit frequency")
+                       for j in jobs)
+
+    def test_save_your_search_mail_is_not_an_alert(self):
+        assert self._parse("not-alerts/save-your-search.eml") == []
+
+    def test_a_casual_search_vouches_for_its_listings(self):
+        jobs = self._parse("alert-casual-production-operator.eml",
+                           casual=("production operator assembler electronics",))
+        assert jobs and all("Casual and part-time listing" in j.description for j in jobs)
+        # The search's own words must not become evidence for the listing.
+        assert not any("electronics" in j.description and "lectronic" not in j.title
+                       for j in jobs)
+        from src.relevance import RelevanceClassifier
+        cook = next(j for j in jobs if j.title == "Machine Operator")
+        assert RelevanceClassifier().classify(cook.title, cook.description).level != "relevant"
+        from src.rolelevel import RoleLevelClassifier
+        job = next(j for j in jobs if j.title == "Electrical Production Assembler")
+        assert RoleLevelClassifier().classify(job.title, job.description).level == "entry"
+
+    def test_any_other_search_does_not(self):
+        jobs = self._parse("alert-casual-production-operator.eml", casual=())
+        assert not any("Casual and part-time listing" in j.description for j in jobs)
+        jobs = self._parse("alert-engineering-internship-oct.eml",
+                           casual=("production operator assembler electronics",))
+        assert not any("Casual and part-time listing" in j.description for j in jobs)
+
+
+class TestGluedBadge:
+    @pytest.mark.parametrize("raw,clean", [
+        ("2026 Electrical Engineer InternNew", "2026 Electrical Engineer Intern"),
+        ("Engineer (ICT & AV systems) - Casual PositionNew", "Engineer (ICT & AV systems) - Casual Position"),
+        ("New Graduate Engineer", "New Graduate Engineer"),
+        ("Brand New Product Engineer", "Brand New Product Engineer"),
+    ])
+    def test_the_badge_is_cut_only_when_glued(self, raw, clean):
+        assert seek._title(raw) == clean

@@ -28,9 +28,9 @@ _MODULES: dict[str, str] = {
     "indeed": "src.parsers.indeed",
     # Forwarded from his uni mailbox by an Outlook rule (2026-09-25).
     "macquarie": "src.parsers.macquarie",
-    # glassdoor is deliberately absent: as at 2026-08-14 the label holds one
-    # marketing email and no alert. Registering a source early fetches mail
-    # nothing can read and fills the run report with phantom "0 listings" rows.
+    # Built 2026-10-18 once the saved search was re-scoped from "Audio
+    # Engineer Intern" to "Engineering Intern(ship)". See the module.
+    "glassdoor": "src.parsers.glassdoor",
 }
 
 

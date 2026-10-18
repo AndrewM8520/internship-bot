@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 #: Bump when the rules below change meaning, so src/reclassify.py re-runs
 #: them over rows already in the store. Config edits are picked up without it.
-RULES_VERSION = 4
+RULES_VERSION = 5
 
 STUDENT = "student"
 ENTRY = "entry"
@@ -141,6 +141,14 @@ _DESCRIPTION_DEFAULTS = {
         # lecturer and an RPEQ engineer on prose about part-time SENIOR
         # work, 3 noise rows of 4. This form never occurs in prose.
         r"\b(?:casual|part[- ]time) listing\b",
+        # DECIDED 2026-10-18: the newsletter's "Jobs open to international
+        # students" section is the student job board's part-time work, which
+        # is all an international student may legally do in term. It does
+        # not say "casual", so "Electronics Tester and Assembler" at
+        # FlameStop -- exactly the work he asked for -- was filed. Title
+        # signals still come first: "Graduate Trader", "Account executive"
+        # and "Associate, Fund Management" stay graduate / professional.
+        r"\bopen to international students listing\b",
     ],
 }
 
@@ -148,6 +156,7 @@ _DESCRIPTION_DEFAULTS = {
 #: The mirror of the `casual/part-time listing` rescue above: the board's
 #: own categorisation, in the one form a parser writes and prose never does.
 _FULL_TIME_LISTING = re.compile(r"\bfull[- ]time listing\b", re.IGNORECASE)
+_CASUAL_TITLE = re.compile(r"\b(?:casual|part[- ]?time)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -179,6 +188,13 @@ class RoleLevelClassifier:
                 return found.group(0)
         return None
 
+    def _casual_technician(self, title: str) -> bool:
+        """Casual / part-time, and `technician` is the only professional word."""
+        if not _CASUAL_TITLE.search(title):
+            return False
+        hits = {p.pattern for p in self.patterns.get(PROFESSIONAL, []) if p.search(title)}
+        return bool(hits) and hits <= {r"\btechnician\b"}
+
     def classify(self, title: str, description: str = "") -> RoleLevelResult:
         title = title or ""
 
@@ -204,6 +220,16 @@ class RoleLevelClassifier:
             hit = self._first_match(level, title)
             if not hit:
                 continue
+            if level == PROFESSIONAL and self._casual_technician(title):
+                # DECIDED 2026-10-18 (his "hands-on casual work counts"):
+                # "Casual Laboratory Technician", "Laboratory Technician,
+                # Part-Time", "Service Technician (Casual)" were filed as
+                # professional on the word technician -- 8 rows in the store.
+                # A technician is a job, not a seniority; the title saying
+                # casual is the stronger signal. Licensed trades (electrician,
+                # fitter, mechanic) and every seniority word still win.
+                arrangement = _CASUAL_TITLE.search(title).group(0)
+                return RoleLevelResult(ENTRY, f'title: "{arrangement}" (technician)')
             if level == ENTRY and full_time:
                 # DECIDED 2026-10-05: a job board's own "Full-time" section
                 # outranks a weak entry word. "Junior Project Engineer" from

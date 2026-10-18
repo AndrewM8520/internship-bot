@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1205 tests, ~38s
+./venv/bin/python -m pytest -q                     # 1346 tests, ~40s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -213,6 +213,18 @@ from the Full-time section ("Junior Project Engineer").
 AI / IT words name the job in a title and are boilerplate in a description.
 Do not move those terms into `include`.
 
+**Glassdoor** (`src/parsers/glassdoor.py`) — one anchor per card keyed by
+`jobListingId`; the URL is rebuilt from the id (the partner link carries
+per-recipient ids). Matches loosely; the gates do the work.
+
+**Seek casual searches** — `seek.casual_searches` names saved searches set to
+casual / part-time; their listings get the "casual and part-time listing"
+note. The search's *name* is never written into a description.
+
+`relevance.other_disciplines` files the civil family (his field is mechanical,
+electrical / electronic, software). Disciplines only, never industries: he
+wants mining and energy roles. See README "October review".
+
 **Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
 only component allowed to fetch a web page (`PLAN.md` §3), and the only source
 returning **full** descriptions. Extraction is a generic ladder — ATS JSON API
@@ -221,7 +233,23 @@ change detection. One adapter per ATS *family*; no employer gets its own parser.
 Employers are read through `src/watchlist.py`, which `score.py` and
 `relevance.py` also use so the list cannot drift.
 
+### Follow-up reminders
+
+`src/followup.py` fires from the ingest after the urgent alerts: one email
+listing every `applied` mark whose follow-up date has come (`alerts_sent`
+kind `followup`, recorded only on a real send). The date comes from the
+listing — never before applications close — and the numbers live in
+`config.yaml` `followup`. It suggests; it never sends anything to an employer.
+
 ## Invariants worth not breaking
+
+- **A description is classifier input.** Never write a parser's own context
+  into it — an alert's name, a saved search's keywords. "Job alert:
+  Engineering Internship" made every Glassdoor card a student role, and
+  "…assembler electronics" made every Seek casual listing relevant. The one
+  sanctioned exception is the board's own arrangement ("casual and part-time
+  listing", "open to international students listing"), written in the exact
+  form rolelevel trusts.
 
 - **The reader uses the emails only, never the sheet.** Improvements and
   health signals go in the digest or an alert. "Has he seen this?" comes from

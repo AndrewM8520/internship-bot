@@ -40,7 +40,7 @@ from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 4
+RULES_VERSION = 5
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -96,6 +96,14 @@ _TITLE_VETO = (
     r"business administrat", r"\breceptionist\b", r"\bpayroll\b",
     r"phlebotom", r"\bpathology\b", r"patient care", r"\bdental\b",
     r"\bteacher\b", r"\bassessor\b", r"specimen reception", r"data entry",
+    # DECIDED 2026-10-18: production/assembly work counts only when it is
+    # technical. His casual searches also caught furniture assembly, flat-pack
+    # installers and factory packing lines, each of which passed on
+    # `assembl` / `production operator`. Whole words: `packaging` (a machine
+    # technician's line) is not `packing`.
+    r"\bfurniture\b", r"\bcabinet\s*maker", r"\bikea\b", r"flat[- ]?pack",
+    r"\bhandyman\b", r"\bpack(?:ing|er|ers)\b", r"\bfood\b", r"\bbakery\b",
+    r"\bmeat\b", r"\bhygiene\b",
 )
 
 #: ...unless the title ALSO names hands-on work. "Workshop & Administration
@@ -122,6 +130,52 @@ _DEFAULT_EXCLUDE = (
 )
 
 
+#: DECIDED 2026-10-18, his words: "less civil roles as that isn't my focus...
+#: mechanical, electrical / electronic and software / computer science". So a
+#: title that names the CIVIL family of disciplines is filed, even though it
+#: says "engineer". Checked before the watchlist hatch, like the veto above:
+#: WSP's "Summer Internship - Civil - Geotechnical" is not silent about field.
+#:
+#: Disciplines, never industries. He clarified the same day: "I'd still like
+#: roles in mining or energy... that's more the industry than the role". So
+#: mining, energy, resources, chemical and petroleum are NOT here -- "Field
+#: Service Engineer - Mining" is his. `hydraulic` and `rail` are out too:
+#: both are mechanical as often as civil ("Hydraulic Trades Assistant" at a
+#: vehicle workshop).
+_OTHER_DISCIPLINES = (
+    r"\bcivil\b", r"\bstructural\b", r"\bgeotech\w*", r"\benvironmental\b",
+    r"\bsurvey(?:or|ors|ing)\b", r"\bwater resources\b", r"\btraffic\b",
+    r"\broads?\b", r"\bbridges?\b", r"\bpavements?\b", r"\bdrainage\b",
+    r"\bstormwater\b", r"\btown planning\b", r"\burban planner\b",
+    r"\bconstruction\b", r"\bfacade\b", r"\bflood\b", r"\bcoastal\b",
+)
+
+#: ...unless the title also names one of HIS. "Undergraduate Engineers (Civil
+#: & Electrical)" at BMD and WSP's "Summer Internship - Mechanical (Hydraulic
+#: Engineering)" stay. `programm(er|ing)`, never a stem: "Summer Vacation
+#: Programme - Civil Engineering" must not be read as software.
+_OWN_DISCIPLINES = (
+    r"\bmechanic\w*", r"\bmechatronic\w*", r"\belectric\w*", r"\belectronic\w*",
+    r"\bsoftware\b", r"\bcomputer\b", r"\brobotic\w*", r"\bautomation\b",
+    r"\bcontrols?\b", r"\bembedded\b", r"\bfirmware\b", r"\bhardware\b",
+    r"\bmanufactur\w*", r"\binstrument\w*", r"\baerospace\b", r"\baeronautic\w*",
+    r"\bavionics\b", r"\bbiomedical\b", r"\bprogramm(?:er|ing)\b", r"\bdata\b",
+    r"\bmachine learning\b", r"\bcyber\w*", r"(?-i:\bAI\b)", r"(?-i:\bIT\b)",
+    r"\bhvac\b", r"\bpower\b", r"\benergy\b", r"\bmining\b",
+)
+
+#: Employers whose engineering intake is civil unless the title says
+#: otherwise. Measured 2026-10-18: 14 council listings surfaced with a
+#: discipline-silent title -- "Student Engineer" (Randwick), "Cadet Engineer"
+#: (Knox), "Undergraduate/Graduate Engineer" (Toowoomba) -- and council
+#: engineering is roads, drainage and open space. Applies only to a title
+#: that says engineer and names no discipline at all; "Engineering Trades
+#: Assistant - Workshop" (Lake Macquarie) and "Laboratory Assistant"
+#: (Brisbane City Council) are untouched. config: relevance.civil_employers.
+_CIVIL_EMPLOYERS = (r"\bcouncil\b", r"\bshire\b")
+_ENGINEER_WORD = re.compile(r"\bengineers?\b", re.IGNORECASE)
+
+
 @dataclass
 class RelevanceResult:
     level: str = UNCLEAR
@@ -132,6 +186,8 @@ class RelevanceClassifier:
     def __init__(self, config=None):
         include_terms: list[str] = []
         title_only: list[str] = []
+        other = list(_OTHER_DISCIPLINES)
+        civil_employers = list(_CIVIL_EMPLOYERS)
         exclude_terms = list(_DEFAULT_EXCLUDE)
         veto_terms = list(_TITLE_VETO)
         watchlist: list[str] = []
@@ -157,6 +213,12 @@ class RelevanceClassifier:
             veto = config.get("relevance.title_veto", None)
             if veto is not None:
                 veto_terms = [str(p) for p in veto]
+            disciplines = config.get("relevance.other_disciplines", None)
+            if disciplines is not None:
+                other = [str(p) for p in disciplines]
+            employers = config.get("relevance.civil_employers", None)
+            if employers is not None:
+                civil_employers = [str(p) for p in employers]
 
         include_terms.extend(_EXTRA_INCLUDE)
         self.include = [re.compile(p, re.IGNORECASE) for p in include_terms]
@@ -171,6 +233,9 @@ class RelevanceClassifier:
         self.exclude = [re.compile(p, re.IGNORECASE) for p in exclude_terms]
         self.title_veto = [re.compile(p, re.IGNORECASE) for p in veto_terms]
         self.veto_override = [re.compile(p, re.IGNORECASE) for p in _VETO_OVERRIDE]
+        self.other = [re.compile(p, re.IGNORECASE) for p in other]
+        self.own = [re.compile(p, re.IGNORECASE) for p in _OWN_DISCIPLINES]
+        self.civil_employers = [re.compile(p, re.IGNORECASE) for p in civil_employers]
         self.watchlist = watchlist
 
     def _match(self, patterns, text: str) -> str | None:
@@ -195,6 +260,20 @@ class RelevanceClassifier:
         vetoed = self._match(self.title_veto, title)
         if vetoed and not self._match(self.veto_override, title):
             return RelevanceResult(OFF_TOPIC, f'title names another job: "{vetoed}"')
+
+        if not self._match(self.own, title):
+            other = self._match(self.other, title)
+            if other:
+                return RelevanceResult(
+                    OFF_TOPIC, f'title names another discipline: "{other}"'
+                )
+            employer = self._match(self.civil_employers, company_norm or "")
+            if employer and _ENGINEER_WORD.search(title):
+                return RelevanceResult(
+                    OFF_TOPIC,
+                    f'{employer} engineering role, no discipline in the title: '
+                    f'civil unless it says otherwise',
+                )
 
         # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
         # list is the answer to "who does the work I want". Matched through

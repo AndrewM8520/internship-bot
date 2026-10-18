@@ -360,3 +360,36 @@ def test_a_source_that_is_down_fails_the_unit(cached_run, monkeypatch, capsys):
         assert [(r["source"], r["ok"]) for r in rows] == [("adzuna", 0)]
     finally:
         store.close()
+
+
+def test_an_application_two_weeks_old_gets_a_follow_up_reminder(cached_run, capsys):
+    """src/followup.py through the real entrypoint: a mark from two weeks ago
+    produces one reminder on the next ingest, and a dry run does not record it."""
+    db = str(cached_run / "jobs.db")
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist", "--no-sheet", "--no-email"])
+
+    from src import followup
+    from src.config import load_config
+    store = Store(db)
+    # A standard listing: programs (including watchlist employers, which is
+    # why the config is passed) run on a 21-day clock, casual on 7.
+    config = load_config()
+    target = next(j for j in store.all_jobs() if followup.kind_of(j, config) == "standard")
+    applied = (date.today() - timedelta(days=15)).isoformat()
+    store.conn.execute(
+        "UPDATE jobs SET status='applied', applied_date=?, status_date=?, closing_date=NULL "
+        "WHERE id=?", (applied, applied, target.id))
+    store.conn.commit()
+    store.close()
+    capsys.readouterr()
+
+    run_ingest.main(["--replay", "--db", db, "--no-watchlist", "--no-sheet",
+                     "--dry-run-email"])
+    captured = capsys.readouterr()
+    assert "follow-up reminder failed" not in captured.err
+    assert "[follow up]" in captured.out
+    assert target.title in captured.out
+
+    store = Store(db)
+    assert target.id not in store.already_alerted("followup")    # dry run
+    store.close()

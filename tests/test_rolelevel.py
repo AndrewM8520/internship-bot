@@ -283,3 +283,39 @@ class TestFullTimeSection:
 
     def test_prose_about_full_time_work_is_not_the_section(self):
         assert level("Junior Drafter", "This is a full-time role in our Sydney office.") == "entry"
+
+
+class TestCasualTechnician:
+    """DECIDED 2026-10-18: a casual / part-time technician is student work;
+    a casual licensed trade or anything senior is not."""
+
+    @pytest.mark.parametrize("title", [
+        "Casual Laboratory Technician", "Laboratory Technician, Part-Time",
+        "Service Technician (Casual)", "Casual LED Digital Sign Technician",
+    ])
+    def test_casual_technician_is_entry(self, title):
+        assert level(title) == "entry"
+
+    @pytest.mark.parametrize("title,want", [
+        ("Technician", "professional"),
+        ("Senior Technician (Casual)", "professional"),
+        ("Casual Electrician", "professional"),
+        ("Maintenance Fitter - Part Time", "professional"),
+        ("Technician Manager (Casual)", "professional"),
+    ])
+    def test_the_rest_is_unchanged(self, title, want):
+        assert level(title) == want
+
+
+class TestInternationalSection:
+    INTL = "Jobs open to international students listing from MQ Student Employment"
+
+    def test_silent_title_in_the_section_is_entry(self):
+        assert level("Electronics Tester and Assembler", self.INTL) == "entry"
+
+    def test_title_signals_still_win(self):
+        assert level("Graduate Trader 2027", self.INTL) == "graduate"
+        assert level("Account executive (Engineering services)", self.INTL) == "professional"
+
+    def test_prose_about_international_students_is_not_the_section(self):
+        assert level("Assembler", "This role is open to international students.") == "unclear"

@@ -24,6 +24,9 @@ OPTIONAL = {
     "digest.smtp_host", "digest.smtp_port",     # src/notify.py defaults
     "relevance.exclude",                        # replaces the module default
     "relevance.title_veto",
+    "relevance.other_disciplines",              # replace the module defaults
+    "relevance.civil_employers",
+    "profile.name",                             # draft sign-off; placeholder when unset
     "role_level.patterns",                      # extends the module default
     "role_level.description_patterns",
 }

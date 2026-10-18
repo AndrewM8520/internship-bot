@@ -7,6 +7,8 @@ profile:
   graduation_year: 2029
   penultimate_year: 2028
   citizenship: australian          # weight 0 -- informational only (PLAN.md s12)
+  # Signs the draft in follow-up reminders (src/followup.py).
+  name: Andrew Moore
 
 adzuna:
   country: au
@@ -147,12 +149,12 @@ gmail:
     # messages it accepts exactly the 4 with listings.
     - {folder: "src/prosple",        source: prosple}
     - {folder: "src/indeed",         source: indeed}
-    # Still no parser, so this is listed but not fetched (see
-    # src/parsers/__init__.py). Measured 2026-08-20: the label holds 6 real
-    # alerts, 17 distinct jobs, 0 of them already in the store -- and 0 of 17
-    # would reach the digest, because the saved search is "Audio Engineer
-    # Intern" and Glassdoor matches on "Engineer". The fix is re-scoping the
-    # alert on Glassdoor, then re-measuring; see README "Waiting on the user".
+    # Parsed since 2026-10-18. The 2026-08-20 measurement (0 of 17 would
+    # reach the digest) was against a saved search for "Audio Engineer
+    # Intern"; he re-scoped it to "Engineering Intern" and "Engineering
+    # Internship" (Sydney). Measured on 84 real messages: 701 listings, 90
+    # distinct, 6 surfacing -- Glassdoor still matches loosely, and most of
+    # each alert is senior IT/AV work the gates file. See src/parsers/glassdoor.py.
     - {folder: "src/glassdoor",      source: glassdoor}
     # Macquarie's "MQ Student Employment | Jobs of the Week" arrives at his
     # UNI address, which the bot cannot read. An Outlook rule (set up
@@ -163,6 +165,46 @@ gmail:
     # sections (casual/part-time, full-time, international, graduate
     # programs, internships). The section travels as the description.
     - {folder: "src/macquarie",      source: macquarie}
+
+# src/followup.py -- "you applied two weeks ago, time to follow up". Asked for
+# 2026-10-18: a reminder at the right time, not too early, using the closing
+# date when the listing gives one. One email per ingest run with everything
+# due, each with a draft message; sent by the 07:30 ingest, recorded once.
+followup:
+  enabled: true
+  # The common advice is one to two weeks; ten business days is when a first
+  # screen has usually happened, so a follow-up then is a question, not a
+  # nudge.
+  days_after_applying: 14
+  # Casual and part-time roles hire in days. A week is already late-ish.
+  casual_days: 7
+  # Graduate / vacation / cadetship / "internship program" listings, and
+  # anything from the watchlist, Prosple or SEEK Grad: fixed timelines run
+  # through an applicant portal, and an early email to a careers inbox reads
+  # as not having read the timeline.
+  program_days: 21
+  # With a closing date, nobody screens before it. Wait this long past the
+  # close (and never less than the waits above).
+  days_after_close: 7
+  program_days_after_close: 14
+  # Drop a reminder that would land more than this late -- the first run
+  # after this shipped, or a month-long outage, would otherwise fire every
+  # old `applied` mark at once.
+  late_limit_days: 21
+  max_per_email: 10
+
+seek:
+  # Saved searches he set to Casual / Part-time / Vacation work only, by the
+  # name Seek prints in the alert's subject ("1 new job for <name> in ...").
+  # Their listings are written as "casual and part-time listing", the one
+  # description form src/rolelevel.py trusts, so a bare "Electrical
+  # Production Assembler" can pass the role gate (DECIDED 2026-10-18). His
+  # caveat: an employer sometimes files full-time work as casual -- "for the
+  # most part it's believable". Indeed's equivalent search is NOT listed:
+  # Indeed alerts cannot filter on job type, and its results included a $120k
+  # Navy role and "Temp to Perm" plant work.
+  casual_searches:
+    - production operator assembler electronics
 
 # src/marks.py + src/ingest/marks.py -- marking a listing from the digest
 # email. Every listing in the digest carries applied / later / skip links
@@ -251,7 +293,7 @@ relevance:
   # platform ads); he has `skip` for those.
   include_title:
     - "machine learning"
-    - "\\bdata (?:science|scientist|analyst|analytics)\\b"
+    - "\\bdata (?:science|scientist|analyst|analytics|analysis)\\b"
     - "(?-i:\\bAI\\b)"
     - "\\bsoftware\\b"
     - "(?-i:\\bIT\\b)"
@@ -571,6 +613,8 @@ scoring:
     # source whose casual/part-time section is student work by construction
     # (PLAN.md s5 ranked it first). Every listing states a deadline.
     macquarie: 1.00
+    # Same pool as Indeed (both Recruit Holdings) and the same loose matching.
+    glassdoor: 0.40
 
   closing_urgency:
     urgent_days: 5             # also the urgent-alert window (src/digest.py)

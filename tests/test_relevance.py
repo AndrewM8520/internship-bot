@@ -295,3 +295,75 @@ class TestTechTitles:
 
     def test_a_vetoed_title_stays_vetoed(self):
         assert level("IT Administration Assistant") == "off_topic"
+
+
+class TestHisDisciplines:
+    """DECIDED 2026-10-18: mechanical, electrical / electronic and software;
+    the civil family is filed. Industries are never disciplines."""
+
+    @pytest.mark.parametrize("title", [
+        "Summer Internship - Civil", "Intern Civil Design Engineer",
+        "Vacation Student | Structural Engineering - Buildings",
+        "Summer Internship - Geotechnical Engineering",
+        "Summer Internships - Environmental Engineering",
+        "Student/Graduate Engineer (Road Access)", "Traffic Engineering Internship",
+        "Summer Vacation Programme - Civil Engineering",     # not "programming"
+    ])
+    def test_civil_family_is_filed(self, title):
+        assert level(title) == "off_topic"
+
+    @pytest.mark.parametrize("title", [
+        "Undergraduate Engineers (Civil & Electrical)",
+        "Summer Internship - Mechanical (Hydraulic Engineering)",
+        "Civil Systems Software Developer",
+    ])
+    def test_a_title_naming_his_discipline_too_stays(self, title):
+        assert level(title) == "relevant"
+
+    @pytest.mark.parametrize("title", [
+        "Field Service Engineer - Mining", "Vacation Student : Mining Engineer",
+        "Energy Systems Intern", "Summer Vacation Program - Process Engineer",
+        "Hydraulic Trades Assistant", "2026/27 Student Engineer - Rail",
+    ])
+    def test_industries_and_two_way_words_are_not_filed_as_another_discipline(self, title):
+        # "I'd still like roles in mining or energy... that's more the
+        # industry than the role." Hydraulic and rail go both ways. A title
+        # silent about field stays `unclear`, as before -- this rule must
+        # simply not be what files it.
+        result = CLASSIFIER.classify(title)
+        assert "another discipline" not in result.evidence
+        assert result.level != "off_topic"
+
+    def test_council_engineer_with_no_discipline_is_civil(self):
+        assert level("Cadet Engineer", company="knox city council") == "off_topic"
+        assert level("Student Engineers x 2", company="randwick city council") == "off_topic"
+
+    def test_council_rule_needs_an_engineer_and_no_discipline(self):
+        assert level("Engineering Trades Assistant - Workshop",
+                     company="lake macquarie city council") == "relevant"
+        assert level("Electrical Cadet Engineer", company="penrith city council") == "relevant"
+        assert level("Cadet Engineer", company="arup") == "watchlist"
+
+
+class TestTechnicalFactoryWorkOnly:
+    @pytest.mark.parametrize("title", [
+        "Cabinet Maker / Assembler", "IKEA Handyman/Assembler",
+        "Furniture Assemblers – Multiple NSW Locations",
+        "Production Operators / Packing Operators (Pharmaceutical Factory)",
+        "Food Production Operator",
+    ])
+    def test_non_technical_production_is_filed(self, title):
+        assert level(title) == "off_topic"
+
+    @pytest.mark.parametrize("title", [
+        "Electrical Production Assembler", "Production Operators",
+        "Production Workers/Assemblers - Electronics",
+    ])
+    def test_technical_production_stays(self, title):
+        assert level(title) == "relevant"
+
+    def test_packaging_is_not_packing(self):
+        assert level("Packaging Machine Technician") != "off_topic"
+
+    def test_data_analysis_counts(self):
+        assert level("Geophysical and Geotechnical Data Analysis Intern") == "relevant"

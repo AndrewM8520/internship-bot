@@ -194,7 +194,9 @@ _PERSONAL_PATHS = (b"/unsubscribe", b"/track-link", b"/dashboard", b"/profile",
                    b"/update", b"/alerts", b"/subscription")
 
 #: Query values worth keeping: the ones links.native_id() reads.
-_KEEP_QUERY_KEYS = (b"jk", b"jobid", b"job_id", b"currentjobid", b"vacancyid")
+_KEEP_QUERY_KEYS = (b"jk", b"jobid", b"job_id", b"currentjobid", b"vacancyid",
+                    # Glassdoor's listing id; the parser rebuilds the URL from it.
+                    b"joblistingid")
 
 
 def _redact_query(query: bytes) -> bytes:
@@ -207,8 +209,16 @@ def _redact_query(query: bytes) -> bytes:
     kept = []
     for pair in query.split(b"&"):
         key, _sep, value = pair.partition(b"=")
-        key = key.lower()
-        if key in _KEEP_QUERY_KEYS:
+        # Bodies are HTML, so the separator is often `&amp;` and the split
+        # leaves "amp;" on the next key. Unstripped, Glassdoor's
+        # `&amp;jobListingId=` never matched the keep list and every id in
+        # the fixture was blanked -- 0 listings parsed (2026-10-18). The
+        # written key keeps its prefix and its case: the fixture has to look
+        # like the mail.
+        name = key.lower()
+        if name.startswith(b"amp;"):
+            name = name[4:]
+        if name in _KEEP_QUERY_KEYS:
             kept.append(pair)
         elif value and _is_destination(value):
             # A wrapper that carries its destination in the QUERY, not the
@@ -221,7 +231,7 @@ def _redact_query(query: bytes) -> bytes:
             # before it is put back.
             inner = unquote(value.decode("ascii", "ignore")).encode()
             kept.append(key + b"=" + quote(_redact_url(inner), safe="").encode())
-        elif key:
+        elif name:
             kept.append(key + b"=" + PLACEHOLDER_TOKEN.encode())
     return b"&".join(kept)
 
@@ -276,7 +286,7 @@ def redact_tracking_tokens(raw: bytes) -> bytes:
     return _URL_RE.sub(lambda m: _redact_url(m.group(0)), raw)
 
 
-def _redact_parts(msg) -> None:
+def _redact_parts(msg, inbox: str = "") -> None:
     """Redact each text part's DECODED payload, in place.
 
     Doing this on the raw bytes does not work, and failing to notice that is
@@ -306,6 +316,16 @@ def _redact_parts(msg) -> None:
             continue
         text = payload.decode(part.get_content_charset() or "utf-8", errors="replace")
         cleaned = redact_tracking_tokens(text.encode("utf-8")).decode("utf-8", "replace")
+        if inbox:
+            # In the DECODED text, where the address is whole. On the wire a
+            # quoted-printable soft break can split it ("bot-inbox=\r\n
+            # 01@gmail.com"), so the byte-level pass in redact() matched only
+            # the tail and left "bot-inbox" + placeholder in a Glassdoor
+            # footer (2026-10-18).
+            cleaned = cleaned.replace(inbox, PLACEHOLDER_ADDRESS)
+            local = inbox.split("@")[0]
+            if len(local) > 4:
+                cleaned = cleaned.replace(local, "alerts")
         del part["Content-Transfer-Encoding"]
         part.set_payload(cleaned, charset=charset)
 
@@ -322,7 +342,7 @@ def redact(raw: bytes, inbox: str = "") -> bytes:
         del msg[header]
     msg["To"] = PLACEHOLDER_ADDRESS
 
-    _redact_parts(msg)
+    _redact_parts(msg, inbox)
     out = msg.as_bytes()
 
     if inbox:

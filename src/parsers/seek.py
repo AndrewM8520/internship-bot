@@ -48,6 +48,10 @@ SOURCE = "seek"
 #: Profile".
 _ALERT_SENDERS = ("jobmail@s.seek.com.au", "@s.seek.com.au")
 _ALERT_SUBJECT = re.compile(r"\bnew\s+jobs?\s+for\b|\bjob\s+alert\b", re.IGNORECASE)
+#: Mail from the alert sender that is not an alert. "Save your search for
+#: matching jobs delivered to your inbox" (2026-10-06) parsed to "View latest
+#: jobs" at "Was this email useful?" and a search SUGGESTION stored as a job.
+_NOT_AN_ALERT = re.compile(r"^save\s+your\s+search\b", re.IGNORECASE)
 
 #: Anchor text that is chrome rather than a job title.
 _CHROME = re.compile(
@@ -65,9 +69,52 @@ _NON_ANNUAL = re.compile(r"\b(?:per\s+(?:hour|day|week|fortnight|month)|hourly|"
                          re.IGNORECASE)
 _NOISE = re.compile(
     r"^(?:matches\s+your\s+preference|jobs\s+you\s+may\s+have\s+missed|"
-    r"take\s+your\s+next|your\s+destination|featured|new)\b",
+    r"take\s+your\s+next|your\s+destination)\b"
+    # The badges are whole lines. As prefixes they ate the employer "New
+    # Venture Recruitment" (2026-10-18), and with it the listing.
+    r"|^(?:featured|new)$",
     re.IGNORECASE,
 )
+
+
+#: "1 new job for production operator assembler electronics in Sydney..."
+_SEARCH_NAME = re.compile(r"\bnew\s+jobs?\s+for\s+(.+?)\s+in\s", re.IGNORECASE)
+
+#: Saved searches he set to Casual / Part-time / Vacation work only, by the
+#: name Seek prints in the subject. Set in config.yaml (seek.casual_searches);
+#: the parser reads it through _casual_searches() so tests can inject one.
+_CASUAL_SEARCHES: tuple[str, ...] | None = None
+
+
+def _casual_searches() -> tuple[str, ...]:
+    if _CASUAL_SEARCHES is not None:
+        return _CASUAL_SEARCHES
+    from src.config import load_config
+    try:
+        names = load_config().get("seek.casual_searches", []) or []
+    except OSError:
+        names = []
+    return tuple(str(n).strip().lower() for n in names)
+
+
+def _casual_search(subject: str) -> str:
+    """The arrangement line for a casual-only saved search, or "".
+
+    Seek's alerts do not state a work type per listing, but the SEARCH has
+    one: he set "production operator assembler electronics" to casual /
+    part-time / vacation (2026-10-18). Written in the one form
+    src/rolelevel.py trusts from a description -- "casual and part-time
+    listing" -- exactly as the Macquarie parser does for its section, so a
+    bare "Electrical Production Assembler" can pass the role gate. His own
+    caveat stands: an employer sometimes files full-time work as casual.
+    """
+    found = _SEARCH_NAME.search(subject or "")
+    if not found or found.group(1).strip().lower() not in _casual_searches():
+        return ""
+    # NOT the search's name: the description is classifier input, and
+    # "...assembler electronics" made relevance read `electronic` into every
+    # listing -- "Machine Operator" at Dari's Kitchen surfaced (2026-10-18).
+    return "Casual and part-time listing from a SEEK saved search"
 
 
 def _keep(href: str, text: str) -> bool:
@@ -88,8 +135,13 @@ def _fields(lines: list[str], title: str,
     """(company, location, posted) from the lines under a title.
 
     Order in both Seek block shapes is company, then optionally
-    `Posted on <date>`, then location. Location is identified by resolving it
-    rather than by position, because the two shapes differ.
+    `Posted on <date>`, then location. The company is the FIRST line, by
+    position. It used to be found by elimination -- whatever did not resolve
+    as a place -- which read "GWA Consultants Australia", "EQUINIX AUSTRALIA
+    PTY LTD" and "People2people - Parramatta" as locations and stored
+    "Sydney NSW" as the employer (14 of 264 listings, 2026-10-18). Only the
+    location is found by resolving it, because it is the field whose position
+    moves between the two shapes.
     """
     company = ""
     location = ""
@@ -105,19 +157,35 @@ def _fields(lines: list[str], title: str,
             continue
         if _SALARY_LINE.search(line):
             continue
-        if not location and normalise_location(line)[2] != "unknown":
-            location = line
-            continue
         if not company:
             company = line
+            continue
+        if not location and normalise_location(line)[2] != "unknown":
+            location = line
 
     return company, location, posted
+
+
+#: Seek renders a "New" badge flush against the title, and the HTML-to-text
+#: pass joins them: "2026 Electrical Engineer InternNew". Glued to a lower-
+#: case letter it is the badge; "New" as a word in a real title keeps its
+#: space. The badge hid `intern` from the role gate and filed Anduril's
+#: internship (2026-10-18).
+_GLUED_BADGE = re.compile(r"(?<=[a-z)])New$")
+
+
+def _title(text: str) -> str:
+    return _GLUED_BADGE.sub("", text).strip()
 
 
 def parse(msg: Message, today: date | None = None) -> list[Job]:
     today = today or date.today()
     if not is_job_alert(msg, senders=_ALERT_SENDERS, subject=_ALERT_SUBJECT):
         return []
+    subject = mime.decode_header_value(msg.get("Subject"))
+    if _NOT_AN_ALERT.search(subject):
+        return []
+    arrangement = _casual_search(subject)
 
     html, _plain = mime.bodies(msg)
     if not html:
@@ -131,10 +199,14 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     for href, title, block in mime.anchor_blocks(body, _keep):
         lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
         company, location, posted = _fields(lines, title, today)
-        if not company:
+        title = _title(title)
+        if not company or not location:
             # Every genuine Seek listing names its employer on the line under
-            # the title. No company means this anchor was chrome the pattern
-            # list has not learned about yet.
+            # the title and a place below that. Missing either means this
+            # anchor was chrome the pattern list has not learned about yet --
+            # the footer's "au.seek.com" link, whose next line is Seek's own
+            # street address. (Before the employer was taken by position,
+            # this guard was the location check in disguise.)
             continue
 
         key = (company.lower(), title.lower())
@@ -148,7 +220,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
             company=company,
             location=location,
             url=href,
-            snippet="\n".join(lines[:6]),
+            snippet="\n".join(lines[:6] + ([arrangement] if arrangement else [])),
             posted_date=posted or sent,
             salary_min=salary_min,
             salary_max=salary_max,

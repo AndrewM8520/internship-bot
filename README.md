@@ -863,17 +863,145 @@ allied health) held nothing for him, and all 17 were filed correctly.
 
 He set up casual/part-time saved searches on Seek and Indeed the same day
 (production operator, assembler, workshop assistant, lab technician; near
-Macquarie Park). **Waiting on the first alert from each**: a bare "Production
-Operator" title does not pass the role gate, so those alerts need the same
-treatment the newsletter's section got -- a search that is casual-only by
-construction can vouch for its listings -- and that is written against a real
-alert, not a guess at its shape. His existing Seek mail is "SEEK
-Recommendations", not a saved search.
+Macquarie Park). The first alerts arrived 5-6 Oct; see "October review"
+below for what they held and what was built against them.
 
 Adzuna got two Sydney-only `title_only` queries (`config.yaml` has the probe
 numbers): 44 distinct listings in a fortnight, 4 surfacing. Adzuna's
 `contract_time: part_time` was measured as a way to rescue the other 32 and
 rejected -- it is set on 21% of all results, senior roles included.
+
+## October review: Seek, Indeed, Glassdoor, Macquarie (2026-10-18)
+
+He asked for every mail source to be checked against what had actually
+arrived since the casual searches went live. Measured on everything in the
+four labels since 1 Sep: Seek 89 messages, Indeed 57, Glassdoor 84,
+Macquarie 5. Each parser was run over all of it and every verdict read.
+
+### Seek: four parser faults
+
+- **Employer and location swapped** when the employer's name contains a
+  place. The employer was found by elimination (whatever did not resolve as
+  a location), so "GWA Consultants **Australia**", "EQUINIX **AUSTRALIA**",
+  "People2people - **Parramatta**" became locations and "Sydney NSW" became
+  the employer: 14 of 264 listings. The employer is now the first line, by
+  position; only the location is found by resolving it.
+- **The "New" badge is glued to the title** ("2026 Electrical Engineer
+  Intern**New**"), which hid `intern` from the role gate and filed Anduril's
+  internship. Cut when it is flush against a lower-case letter.
+- **The badges were matched as prefixes**, so the employer "**New** Venture
+  Recruitment" was thrown away as a badge, and the listing with it.
+- **A "Save your search" promo** from the alert sender parsed to "View
+  latest jobs" at "Was this email useful?". Gated on its subject. Fixing the
+  employer lookup also removed what had been hiding a fourth fault: every
+  Recommendations email ("+ 11 new jobs") parsed to 16 listings, 4 of them
+  footer links. Now exactly 12, in all 47.
+
+**SEEK Recommendations are worth having**: 238 distinct listings, 17
+surfacing, including council cadetships and Resmed's student roles. They are
+Seek's guesses from his activity, not a saved search.
+
+**His casual search vouches for its listings** (DECIDED 2026-10-18). He set
+"production operator assembler electronics" to Casual / Part-time /
+Vacation. Seek prints no work type per listing, so the parser writes the
+search's arrangement into the description, in the one form rolelevel trusts
+-- "casual and part-time listing" -- and `seek.casual_searches` names which
+searches qualify. Electrical Production Assembler (Mascot), Production
+Workers/Assemblers - Electronics (Alexandria) and Assembly Operator (Mascot)
+now surface. His caveat, kept here: an employer sometimes files full-time
+work as casual. **The search's NAME is not written**: it contains
+"electronics", which relevance then read into every listing ("Machine
+Operator" at Dari's Kitchen surfaced).
+
+### Indeed: no parser change, one filter decision
+
+Both templates parse. His casual search cannot be trusted the way Seek's
+is: Indeed alerts carry no job-type filter, and the results included a
+$120k Navy role and "Temp to Perm" plant work. It also caught furniture
+assembly, flat-pack installers and pharmaceutical packing, which passed on
+`assembl` / `production operator`. **DECIDED: technical production only**
+-- furniture, cabinet making, IKEA/flat-pack, handyman, packing, food,
+bakery, meat and hygiene titles are vetoed. "Packaging" is not "packing".
+
+### Glassdoor: parsed at last
+
+The 2026-08-20 verdict ("do not build") was against an "Audio Engineer
+Intern" search. He re-scoped it to "Engineering Intern" and "Engineering
+Internship". `src/parsers/glassdoor.py`: 84 messages, 701 listings, 90
+distinct, 0 empty messages, **7 surfacing** (Anduril, Resmed, Zimmer Biomet
+Data & AI intern, Munich Re data science...). Glassdoor still matches
+loosely, so most of each alert is senior IT/AV work the gates file, and it
+overlaps heavily with Indeed (same parent company). The URL is rebuilt from
+`jobListingId` as `glassdoor.com.au/job-listing/j?jl=<id>`; Glassdoor
+answers 403 to scripts, so that form is **unverified** -- if a link from the
+digest fails, that is the first thing to look at. Only "Employer Est."
+salaries are stored; "Glassdoor Est." is a prediction.
+
+Two redaction faults turned up building its fixtures, both fixed: the
+inbox address split by a quoted-printable soft break survived as
+"bot-inbox" + placeholder (it is now also replaced in the decoded text),
+and `&amp;jobListingId=` never matched the keep-list because the split left
+"amp;" on the key, so every id was blanked and the fixture parsed to 0.
+
+### Macquarie: three editions, two small parser changes
+
+8 and 15 Oct: 84 of 84 and 100 of 100 job links parsed. An editor's
+"**Closed** 14 Nov" (for "Closes") was read as the location; fixed. A new
+"Responsible volunteering" section (unpaid, mostly abroad -- "Human Rights
+Advocacy Internship, Art in Tanzania") is declined at the door.
+
+**The international-students section is student work** (DECIDED). It is the
+student job board's part-time work and does not say "casual", so
+"**Electronics Tester and Assembler**" at FlameStop (Lane Cove) -- exactly
+what he is looking for -- was filed. rolelevel now trusts "open to
+international students listing" as an entry signal; title signals still win
+("Graduate Trader", "Account executive").
+
+### Two filter changes from his answers
+
+- **Casual technicians are student work.** "Casual Laboratory Technician",
+  "Laboratory Technician, Part-Time", "Service Technician (Casual)" were
+  `professional` on the word technician (8 rows). A casual title now
+  outranks `technician` alone -- not a licensed trade (electrician, fitter,
+  mechanic), and not any seniority word.
+- **Fewer civil roles** (DECIDED, his words: "mechanical, electrical /
+  electronic and software / computer science"). A title naming the civil
+  family -- civil, structural, geotechnical, environmental, surveying, roads,
+  traffic, water resources, construction -- is filed unless it also names
+  one of his. Measured: **79 of 616 surfaced rows leave the digest**, every
+  one read. **Disciplines, never industries**: he clarified "I'd still like
+  roles in mining or energy... that's more the industry than the role", so
+  mining, energy, chemical and petroleum are not on the list, and neither
+  are `hydraulic` or `rail` (both are mechanical as often as not). A
+  discipline-silent "Student Engineer" / "Cadet Engineer" at a council or
+  shire is treated as civil (9 rows); that one is an inference, and
+  `relevance.civil_employers: []` turns it off.
+
+## Following up on an application (added 2026-10-18)
+
+When he marks a listing `applied`, `src/followup.py` reminds him to follow
+up at the right time, as its own email from the morning ingest (one email
+for everything due, sent once per application). He asked that it not be
+"too early" and that it use the closing date when there is one, so the date
+comes from the listing:
+
+| The listing | Reminder |
+|---|---|
+| states a closing date | 7 days after the close (14 for a program), never sooner than the rows below |
+| casual / part-time | 7 days after applying |
+| a structured program (graduate, vacation, cadetship, "internship program", watchlist employer, Prosple, SEEK Grad) | 21 days after applying, and the advice is to check the portal first |
+| anything else | 14 days (ten business days) after applying |
+
+Nobody screens before applications close, so a follow-up then reads as not
+having read the ad. Each entry carries a short draft he can copy, the
+listing's contact address when it printed a real one (41 of 3,561 do; the
+"WorkplaceAdjustment@" accessibility inboxes on Aurecon's pages are
+deliberately skipped), and interviewing / rejected mark links. Without an
+address the advice is to reply to the application's confirmation email. The
+draft signs off "[your name]" unless `profile.name` is set. A reminder that
+would land more than 21 days late is dropped, so the first run after this
+shipped does not fire every old mark at once. Timings live in
+`config.yaml` (`followup`).
 
 ## Source health, in the digest
 
@@ -1283,22 +1411,12 @@ figures are dated where they appear; this paragraph and the sections marked
       is not a matter of looking harder — see "The employer watchlist".
 - [x] ~~Indeed and Prosple parsers~~ — **done 2026-08-14.** Both had real mail
       waiting. See "Prosple and Indeed" below.
-- [ ] **Glassdoor: fix the saved search, then re-measure.** As at 2026-08-20
-      the label holds 10 messages — 4 marketing from `info@glassdoor.com` and
-      **6 real job alerts** from `noreply@glassdoor.com`, daily since
-      2026-08-14. So the "no alert to parse" condition is over. It still
-      should not be built, for a different reason: **the alert's saved search
-      is "Audio Engineer Intern"** (the alerts state it in their own footer).
-      Glassdoor matches that loosely on "Engineer" and ignores "Intern", so
-      the feed is generic Sydney IT/AV work. Measured over all 6 alerts:
-      65 listing links → **17 distinct jobs**, of which **16 are senior,
-      principal or desktop-support roles** and exactly one is student-level
-      (Stantec "2027 Graduate Electrical Engineer"), which is a *graduate*
-      program and so files as `graduates_only` for a first-year anyway.
-      **0 of 17 would reach the digest.** Parsing this feed would buy filed
-      noise and another template to maintain. Fix the search on Glassdoor
-      first — something like "Engineering Intern" — let a week accumulate,
-      then re-run the measurement before writing anything.
+- [x] ~~**Glassdoor: fix the saved search, then re-measure.**~~ — **done
+      2026-10-18.** He re-scoped it to "Engineering Intern(ship)"; the parser
+      is built. See "October review". Still loose (senior IT/AV dominates),
+      but 7 student roles surface that nothing else carried.
+- [ ] **Tap one Glassdoor link from the digest.** The rebuilt URL form could
+      not be checked from a script (403).
 
 ### Candidate sources, ranked — do not add these in this order by accident
 
@@ -1391,6 +1509,17 @@ credential in `.env`.
   headers, so the only evidence will be a run that starts failing.
 
 ### Decisions already made — do not silently reverse
+
+- **His field is mechanical, electrical / electronic and software; the
+  civil family is filed — but industries are never disciplines**
+  (2026-10-18). Mining, energy, resources, chemical, petroleum, hydraulic
+  and rail must not be added to `relevance.other_disciplines`. See "October
+  review".
+- **Production / assembly work counts only when technical** (2026-10-18):
+  furniture, flat-pack, packing and food titles are vetoed.
+- **A casual-only saved search vouches for its listings** (Seek's,
+  2026-10-18), but its name is never written into the description. Indeed's
+  search is not casual-only and is not trusted that way.
 
 - **Software / IT / data internships stay in** (2026-08-12). They pass the
   relevance gate on the word "engineer" — TikTok ML, Apple Information
