@@ -31,6 +31,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from src.textmatch import first_match
+
 #: Bump when the rules below change meaning, so src/reclassify.py re-runs
 #: them over rows already in the store. Config edits are picked up without it.
 RULES_VERSION = 5
@@ -181,13 +183,6 @@ class RoleLevelClassifier:
             for level, patterns in _DESCRIPTION_DEFAULTS.items()
         }
 
-    def _first_match(self, level: str, text: str, patterns=None):
-        for pattern in (patterns or self.patterns).get(level, []):
-            found = pattern.search(text)
-            if found:
-                return found.group(0)
-        return None
-
     def _casual_technician(self, title: str) -> bool:
         """Casual / part-time, and `technician` is the only professional word."""
         if not _CASUAL_TITLE.search(title):
@@ -217,7 +212,7 @@ class RoleLevelClassifier:
         #   entry last     -- so it only claims titles nothing stronger did.
         full_time = _FULL_TIME_LISTING.search(description or "")
         for level in (STUDENT, APPRENTICE, PROFESSIONAL, ENTRY, GRADUATE):
-            hit = self._first_match(level, title)
+            hit = first_match(self.patterns.get(level, []), title)
             if not hit:
                 continue
             if level == PROFESSIONAL and self._casual_technician(title):
@@ -250,7 +245,7 @@ class RoleLevelClassifier:
         # -- see _DESCRIPTION_DEFAULTS -- because prose says "casual dress
         # code" and means nothing about the role.
         for level in _DESCRIPTION_TRUSTED:
-            hit = self._first_match(level, description or "", self.description_patterns)
+            hit = first_match(self.description_patterns.get(level, []), description)
             if hit:
                 return RoleLevelResult(level, f'description: "{hit}"', from_title=False)
 

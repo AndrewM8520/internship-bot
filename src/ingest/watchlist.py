@@ -30,11 +30,11 @@ network, and without any employer noticing.
 from __future__ import annotations
 
 import json
-import re
 import time
 import urllib.robotparser
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from hashlib import sha256
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -42,9 +42,11 @@ from urllib.parse import urljoin, urlparse
 import requests
 
 from src.config import WATCHLIST_DIR, Config
-from src.ingest import run_date
+from src.ingest import new_run_id, newest_run, run_date
 from src.models import Job
+from src.normalise import names_another_country as _names_another_country
 from src.parsers import jobposting
+from src.rolelevel import SURFACED_LEVELS, RoleLevelClassifier
 from src.watchlist import Employer, employers as all_employers, fetchable
 
 SOURCE = "watchlist"
@@ -174,10 +176,7 @@ def _run_dir(run_id: str) -> Path:
 
 
 def newest_cached_run() -> str | None:
-    if not WATCHLIST_DIR.exists():
-        return None
-    runs = sorted(p.name for p in WATCHLIST_DIR.iterdir() if p.is_dir())
-    return runs[-1] if runs else None
+    return newest_run(WATCHLIST_DIR)
 
 
 def _cache(out_dir: Path | None, slug: str, suffix: str, body: str) -> None:
@@ -222,6 +221,8 @@ class _Checker:
         )
         self.robots = RobotsCache(session, self.timeout)
         self.honour_robots = bool(config.get("watchlist_check.honour_robots", True))
+        self.role_levels = RoleLevelClassifier(config)
+        self._known: set[str] | None = None
 
     # -- transport -----------------------------------------------------------
 
@@ -291,13 +292,13 @@ class _Checker:
             found, found_refs = jobposting.parse_listing_payload(
                 plan, payload, employer.name, today, employer.slug
             )
-            local = self._australian_pages(employer, plan, label, body, payload,
-                                           stats, today)
-            for job in local[0]:
-                confirmed.add(job.source_ids)
+            local, local_refs = self._australian_pages(
+                employer, plan, label, body, payload, stats, today
+            )
+            confirmed.update(job.source_ids for job in local)
             stats.confirmed_local = confirmed
-            found = local[0] + found
-            found_refs = {**found_refs, **local[1]}
+            found = local + found
+            found_refs = {**found_refs, **local_refs}
             # The searches overlap heavily -- "intern" and "student" return
             # much the same roles -- so merge on source_ids rather than
             # letting dedupe sort it out later at the cost of the detail
@@ -441,21 +442,25 @@ class _Checker:
         called, and a private copy would drift from it the first time
         config.yaml's role-level patterns were tuned.
         """
-        from src.rolelevel import SURFACED_LEVELS, RoleLevelClassifier
-
-        classifier = RoleLevelClassifier(self.config)
         return {
             j.source_ids for j in jobs
-            if classifier.classify(j.title).level in SURFACED_LEVELS
+            if self.role_levels.classify(j.title).level in SURFACED_LEVELS
         }
 
     def _known_source_ids(self) -> set[str]:
-        if self.store is None:
-            return set()
-        try:
-            return {j.source_ids for j in self.store.all_jobs()}
-        except Exception:
-            return set()
+        """Every source id already stored, read once per pass.
+
+        Split per id: a stored row that has merged with another source holds
+        "adzuna:123,watchlist:abb:R1", and compared as that whole string no
+        merged listing was ever "known" -- so the detail budget went to rows
+        already described ahead of ones never seen.
+        """
+        if self._known is None:
+            self._known = set()
+            if self.store is not None:
+                for job in self.store.all_jobs():
+                    self._known |= job.source_id_set
+        return self._known
 
     def _page(self, employer: Employer, stats: EmployerStats) -> str | None:
         if self.replay_dir is not None:
@@ -539,11 +544,11 @@ class _Checker:
 
         stats.listings = len(jobs)
         stats.described = sum(1 for j in jobs if j.description_is_complete)
-        self._record(employer, stats, html, jobs)
+        self._record(employer, stats, html, jobs, today)
         return jobs, stats
 
     def _record(self, employer: Employer, stats: EmployerStats,
-                html: str | None, jobs: list[Job]) -> None:
+                html: str | None, jobs: list[Job], today: date) -> None:
         """Compare against the stored hash and write the new one.
 
         An `api` employer whose API answered never fetches the page, so there
@@ -559,6 +564,11 @@ class _Checker:
         which one it is and a switch between them reads as a new baseline
         rather than as a change -- an employer whose API breaks and falls back
         to the page must not also report "something changed at Cochlear".
+
+        Stamped with `today` as fetch() resolved it, which on a replay is the
+        cached run's date: `last_changed` is what the digest's "careers pages
+        that changed" section reads, and a replay must not make an old change
+        look like this week's.
         """
         if self.store is None:
             return
@@ -577,7 +587,7 @@ class _Checker:
             employer.slug,
             url=employer.careers_url,
             content_hash=digest,
-            checked=date.today(),
+            checked=today,
             changed=stats.changed,
             http_status=stats.http_status,
             error=False,
@@ -597,16 +607,9 @@ def _listings_hash(jobs: list[Job]) -> str:
     the ordering of an ATS response all move on their own, and a hash that
     moves on its own is a "go look" the reader learns to ignore.
     """
-    from hashlib import sha256
-
     parts = sorted(f"{j.source_ids}|{j.title_norm or j.title}" for j in jobs)
     body = "\n".join(parts).encode("utf-8")
     return _API_HASH + sha256(body).hexdigest()
-
-
-# Moved to src/normalise.py so every source can use it; the name is kept
-# here because tests and callers import it from this module.
-from src.normalise import names_another_country as _names_another_country  # noqa: E402
 
 
 def _safe(value: str) -> str:
@@ -658,7 +661,7 @@ def fetch(
         replay_dir = _run_dir(run_id)
         today = run_date(run_id, today)   # when it was seen, not when replayed
     else:
-        stats.run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        stats.run_id = new_run_id()
         out_dir = _run_dir(stats.run_id)
 
     sess = session or requests.Session()

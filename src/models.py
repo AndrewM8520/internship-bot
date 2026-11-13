@@ -5,8 +5,9 @@ Two invariants encoded here, both from PLAN.md s7:
 1. `id` is a SURROGATE key assigned on first sight. It is never derived from
    content. A content hash would change every time normalisation improves,
    forking rows and orphaning the hand-typed columns below.
-2. `status`, `applied_date` and `notes` are USER-OWNED. Nothing in the pipeline
-   may ever write them; see store.COMPUTED_COLUMNS.
+2. `status`, `applied_date`, `notes` and `status_date` are USER-OWNED.
+   Nothing in the pipeline may ever write them; see store.USER_COLUMNS and
+   store.COMPUTED_COLUMNS.
 """
 
 from __future__ import annotations

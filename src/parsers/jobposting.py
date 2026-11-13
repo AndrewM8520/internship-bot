@@ -31,10 +31,11 @@ import html as html_module
 import json
 import re
 from dataclasses import dataclass, field
-from zoneinfo import ZoneInfo
 from datetime import date, datetime
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from src.models import Job
 from src.normalise import (
@@ -43,9 +44,9 @@ from src.normalise import (
     normalise_location,
     normalise_title,
 )
+from src.parsers.links import clean as clean_url
 
 _SYDNEY = ZoneInfo("Australia/Sydney")
-from src.parsers.links import clean as clean_url
 
 # -- ATS identification -------------------------------------------------------
 
@@ -145,8 +146,6 @@ def stable_text(html: str) -> str:
 
 
 def content_hash(html: str) -> str:
-    from hashlib import sha256
-
     return sha256(stable_text(html).encode("utf-8")).hexdigest()
 
 
@@ -492,8 +491,10 @@ def _parse_lever(payload, employer, plan, today, slug):
             url=str(row.get("hostedUrl") or ""),
             description=_text(row.get("descriptionPlain") or row.get("description")),
             description_is_complete=True,
+            # Epoch millis. Read in Sydney time like every other date here,
+            # not in whatever zone the host happens to be set to.
             posted=(
-                datetime.fromtimestamp(posted / 1000).date()
+                datetime.fromtimestamp(posted / 1000, _SYDNEY).date()
                 if isinstance(posted, (int, float)) else _parse_date(posted)
             ),
             closing=None,

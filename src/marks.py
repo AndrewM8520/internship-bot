@@ -3,9 +3,9 @@
 He reads the emails and nothing else (README "Marking a job"): the sheet and
 tools/mark.py both exist, and neither is where he is when he decides "applied
 to that one" -- he is on his phone, looking at the digest. So the digest
-carries the decision back: every listing gets three mailto: links (applied ·
-later · skip) whose subject is already filled in, and a reply with the same
-words in the body works too. src/ingest/marks.py reads those messages back
+carries the decision back: every listing gets four mailto: links (applied ·
+later · not yet · skip) whose subject is already filled in, and a reply with
+the same words in the body works too. src/ingest/marks.py reads those messages back
 out of the bot's own inbox; this module is the grammar and the write.
 
 The grammar is deliberately narrow, because the thing most likely to be

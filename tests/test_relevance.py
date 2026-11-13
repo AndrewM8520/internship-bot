@@ -168,7 +168,7 @@ class TestPlacementBrokers:
 
     @pytest.mark.parametrize("company", [
         "premium graduate placements", "study and work", "readygrad",
-        "career panacea", "gradability",
+        "career panacea", "gradability", "ace talent recruitment",
     ])
     def test_a_broker_is_filed_however_good_the_title(self, company):
         assert level("Mechanical Engineering Intern", "", company) == "broker"

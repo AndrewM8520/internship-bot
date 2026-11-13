@@ -73,6 +73,27 @@ def days_unseen(job: Job, today: date) -> int | None:
     return (today - seen).days
 
 
+def listed_on(job: Job) -> date | None:
+    """The day this listing went up, as nearly as the data can say.
+
+    The EARLIER of the posted date and the day it was first seen. A posted
+    date older than first sight is the truth (Seek's "Posted on 3 Aug" in a
+    "jobs you may have missed" block, Adzuna's `created`). One NEWER than
+    first sight is not: for an alert email the posted date is the day the
+    alert was sent, and it moves forward every time the same listing is
+    alerted on again -- read alone, a month-old listing would look new every
+    week. A position that has been opened again (`round_started`) is as new
+    as that round.
+
+    Computed when asked, like everything else here that depends on the date.
+    """
+    known = [d for d in (job.posted_date, job.first_seen) if d is not None]
+    listed = min(known) if known else None
+    if job.round_started is not None and (listed is None or job.round_started > listed):
+        listed = job.round_started
+    return listed
+
+
 def hide_after_days(config) -> int:
     return int(config.get("digest.hide_after_days_unseen", DEFAULT_HIDE_AFTER_DAYS))
 

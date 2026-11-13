@@ -34,7 +34,7 @@ from email.message import Message
 from pathlib import Path
 
 from src.config import MAIL_DIR, Config
-from src.ingest import run_date
+from src.ingest import new_run_id, newest_run, run_date
 from src.models import Job
 from src.parsers import known_sources, parse_message
 
@@ -121,10 +121,7 @@ def _run_dir(run_id: str) -> Path:
 
 
 def newest_cached_run() -> str | None:
-    if not MAIL_DIR.exists():
-        return None
-    runs = sorted(p.name for p in MAIL_DIR.iterdir() if p.is_dir())
-    return runs[-1] if runs else None
+    return newest_run(MAIL_DIR)
 
 
 def app_password() -> str:
@@ -302,7 +299,7 @@ def fetch(
         stats.errors.append(f"IMAP connect/login failed: {exc}")
         return [], stats
 
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = new_run_id()
     stats.run_id = run_id
     lookback = int(config.get("gmail.lookback_days", 14))
     max_messages = int(config.get("gmail.max_messages_per_label", 200))

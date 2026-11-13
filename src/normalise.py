@@ -15,7 +15,14 @@ import re
 
 #: 2 (2026-08-14): a location naming three or more states is `national`
 #: rather than whichever state happened to be listed first.
-NORM_VERSION = 3
+#: 3 (2026-09-19): the listing may overrule its own location field
+#: (location_override): a state stated at the top of the ad, or an employer
+#: named for another country.
+#: 4 (2026-11-13): a location that NAMES another state is in that state, even
+#: when a suburb in it shares a name with one in NSW; and a company's regional
+#: tail ("ANZ", "Asia Pacific", "Industries") no longer splits one employer
+#: into two.
+NORM_VERSION = 4
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
 _WS = re.compile(r"\s+")
@@ -27,6 +34,11 @@ _COMPANY_SUFFIXES = {
     "pty", "ltd", "ltd.", "limited", "inc", "inc.", "incorporated", "llc",
     "plc", "corp", "corporation", "co", "group", "holdings", "australia",
     "australian", "aus", "au", "nz", "international", "global", "services",
+    # 2026-11-13. One job, three rows, three digest slots: "Equans", "EQUANS
+    # ANZ" and "Equans France" posted the same internship, and "Anduril"
+    # / "Anduril Industries", "Cummins Inc." / "Cummins Asia Pacific" did the
+    # same. The region or the legal style is not part of who the employer is.
+    "anz", "apac", "asia", "pacific", "industries",
 }
 
 # Collapsed to a single token so that "Engineering Internship" and
@@ -126,6 +138,18 @@ _LOCATION_WORDS = (
 )
 
 
+def _longest_first(names) -> list[str]:
+    """Longest name first, so "north sydney" is tried before "sydney" -- and
+    alphabetical among equals, so the answer does not depend on set order.
+
+    The vocabularies above are sets, and Python randomises string hashing per
+    process: sorted by length alone, "Botany, Sydney NSW" came back as the
+    city `botany` on one run and `sydney` on the next. Same bucket either
+    way, but a stored column should not change with the interpreter's seed.
+    """
+    return sorted(names, key=lambda name: (-len(name), name))
+
+
 def _basic_clean(text: str) -> str:
     text = (text or "").lower().strip()
     text = _PUNCT.sub(" ", text)
@@ -155,7 +179,7 @@ def normalise_title(title: str) -> str:
         return ""
 
     # Strip multi-word location phrases before tokenising.
-    for phrase in sorted(_LOCATION_WORDS, key=len, reverse=True):
+    for phrase in _longest_first(_LOCATION_WORDS):
         if " " in phrase and phrase in text:
             text = text.replace(phrase, " ")
 
@@ -221,30 +245,37 @@ def normalise_location(location: str | None) -> tuple[str, str, str]:
     if len(_states_mentioned(contains)) >= 3:
         return "", "", "national"
 
-    for city in sorted(_SYDNEY_METRO, key=len, reverse=True):
-        if contains(city):
-            return city, "nsw", "sydney_metro"
+    # A state the text NAMES outranks a suburb it merely shares a name with.
+    # Adzuna's area array for a Tasmanian job reads "Australia, Tasmania,
+    # Central Coast, Ulverstone", and the NSW Central Coast won: a casual job
+    # in Ulverstone reached the digest as commutable, with no relocation
+    # penalty (2026-11-07). Liverpool, Ryde, Newcastle and Richmond all exist
+    # elsewhere too. Only when NSW is not named as well -- "Sydney NSW or
+    # Melbourne VIC" still starts in Sydney.
+    named = {_STATE_NAMES[name] for name in _STATE_NAMES if contains(name)}
+    elsewhere = bool(named) and "nsw" not in named
 
-    for city in sorted(_NSW_REGIONAL, key=len, reverse=True):
-        if contains(city):
-            return city, "nsw", "nsw_regional"
+    if not elsewhere:
+        for city in _longest_first(_SYDNEY_METRO):
+            if contains(city):
+                return city, "nsw", "sydney_metro"
+
+        for city in _longest_first(_NSW_REGIONAL):
+            if contains(city):
+                return city, "nsw", "nsw_regional"
 
     for city in sorted(_OTHER_STATE_CITIES, key=len, reverse=True):
         if contains(city):
             return city, _OTHER_STATE_CITIES[city], "other_state"
-
-    for term in _NATIONAL_TERMS:
-        if contains(term) and text.strip() in _NATIONAL_TERMS:
-            return "", "", "national"
 
     for name in sorted(_STATE_NAMES, key=len, reverse=True):
         if contains(name):
             state = _STATE_NAMES[name]
             return "", state, "nsw_regional" if state == "nsw" else "other_state"
 
-    for term in _NATIONAL_TERMS:
-        if contains(term):
-            return "", "", "national"
+    # After the states, so "Western Australia" is WA and not "Australia".
+    if any(contains(term) for term in _NATIONAL_TERMS):
+        return "", "", "national"
 
     return "", "", "unknown"
 

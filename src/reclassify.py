@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from src import eligibility, relevance, relocation, rolelevel
 
@@ -106,12 +106,12 @@ class ReclassifyResult:
     rows: int = 0
     changed: int = 0
     #: (column, old, new) -> count, for the three gates and relocation.
-    transitions: Counter = None
+    transitions: Counter = field(default_factory=Counter)
     surfaced_before: int = 0
     surfaced_after: int = 0
     #: (title, company, "gained"|"lost") for every row whose surfaced state
     #: flipped -- the list a rule change has to be judged on.
-    flips: list = None
+    flips: list = field(default_factory=list)
 
 
 _VERDICT_COLUMNS = ("eligibility_verdict", "role_level", "relevance",
@@ -121,7 +121,7 @@ _VERDICT_COLUMNS = ("eligibility_verdict", "role_level", "relevance",
 def reclassify_store(store, classifiers: Classifiers) -> ReclassifyResult:
     from src.surfacing import is_surfaced
 
-    result = ReclassifyResult(transitions=Counter(), flips=[])
+    result = ReclassifyResult()
     updates = []
     for job in store.all_jobs():
         result.rows += 1

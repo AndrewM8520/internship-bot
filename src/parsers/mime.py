@@ -113,6 +113,15 @@ def strip_html(fragment: str) -> str:
     return _BLANKLINES.sub("\n\n", text).strip()
 
 
+def text_lines(fragment: str) -> list[str]:
+    """strip_html(), as its non-blank lines.
+
+    What every card-shaped parser reads its fields off: one block of HTML per
+    listing, one field per line.
+    """
+    return [ln.strip() for ln in strip_html(fragment).split("\n") if ln.strip()]
+
+
 def link_text(inner: str, *, closed: bool = True) -> str:
     """Anchor text.
 

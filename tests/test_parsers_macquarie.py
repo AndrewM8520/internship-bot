@@ -16,6 +16,10 @@ from src.parsers.links import native_id
 
 FIXTURES = Path(__file__).parent / "fixtures" / "email" / "macquarie"
 EDITIONS = sorted(FIXTURES.glob("*.eml"))
+#: What each real edition holds once volunteering is declined. The newsletter
+#: shrank through October: 91 listings in September, 24 by 5 November.
+LISTINGS = {"00000566.eml": 91, "00000567.eml": 92, "00000005.eml": 95,
+            "00000007.eml": 38, "00000008.eml": 24}
 TODAY = date(2026, 9, 25)
 
 
@@ -30,8 +34,8 @@ def jobs():
 
 class TestInvariants:
     @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
-    def test_produces_many_listings(self, path):
-        assert len(_parse(path)) >= 80
+    def test_every_job_link_becomes_a_listing(self, path):
+        assert len(_parse(path)) == LISTINGS[path.name]
 
     @pytest.mark.parametrize("path", EDITIONS, ids=lambda p: p.name)
     def test_every_listing_has_employer_url_and_deadline(self, path):
@@ -169,3 +173,63 @@ class TestFifteenthOctober:
         job = next(j for j in jobs3 if j.title == "Electronics Tester and Assembler")
         assert job.company == "FlameStop" and job.location == "Lane Cove"
         assert RoleLevelClassifier().classify(job.title, job.description).level == "entry"
+
+
+class TestNovemberLayout:
+    """22 Oct - 5 Nov 2026: new headings, a merged "Early career" section, a
+    plain "Volunteer" one, and an asterisk in place of the international
+    students section. 00000007 is 29 Oct, 00000008 is 5 Nov."""
+
+    @pytest.fixture
+    def october(self):
+        return _parse(FIXTURES / "00000007.eml")
+
+    @pytest.fixture
+    def november(self):
+        return _parse(FIXTURES / "00000008.eml")
+
+    def test_the_volunteer_section_is_declined_at_the_door(self, november):
+        titles = [j.title for j in november]
+        assert not any("Lifeline" in t or "Younger Adults" in t for t in titles)
+        assert "Volunteer" not in {j.description.split(" listing")[0] for j in november}
+
+    def test_close_is_read_as_the_deadline(self, october):
+        """"Close 26 Nov*" for "Closes": the listing was stored with no
+        deadline, on the one source that states one every time."""
+        rater = next(j for j in october if j.title.startswith("Quality Assurance Rater"))
+        assert rater.closing_date == date(2026, 11, 26)
+        assert rater.location == "Australia"
+        assert all(j.closing_date for j in october)
+
+    def test_the_international_asterisk_is_not_part_of_the_date(self, november):
+        physio = next(j for j in november if j.title.startswith("Physiotherapist"))
+        assert physio.closing_date == date(2026, 11, 25)
+        assert physio.location == "Menai"
+
+    def test_the_asterisk_does_not_claim_the_trusted_section_phrase(self, november):
+        """It also sits on Full-time listings, so it is not the board saying
+        "part-time student work" the way the old section was."""
+        assert not any("international students" in j.description.lower()
+                       for j in november)
+
+    def test_early_career_is_a_section_of_its_own(self, november):
+        grad = next(j for j in november if j.title == "Graduate Geotechnical Engineer")
+        assert grad.description == "Early career listing from MQ Student Employment"
+
+    def test_sections(self, november):
+        from collections import Counter
+        assert Counter(j.description.split(" listing")[0] for j in november) == {
+            "Casual and part-time": 10, "Full-time": 9, "Early career": 5}
+
+    def test_an_unknown_heading_is_never_written_into_the_description(self):
+        """The description is classifier input. A spotlight heading such as
+        "Internship in Jakarta" above a job link made that link a student
+        role by its section name alone."""
+        html = ('<h3>Internship in Jakarta</h3><ul><li>'
+                '<a href="https://www.careerhub.mq.edu.au/students/jobs/1">Site Manager</a>'
+                ' | Acme | Sydney | Closes 23 Oct</li></ul>')
+        assert macquarie._headings(html) == [(0, "")]
+
+    def test_a_date_must_follow_close(self):
+        assert macquarie._fields("Analyst | Close the Loop | Sydney | Closes 3 Dec") == (
+            "Analyst", "Close the Loop", "Sydney", "3 Dec")

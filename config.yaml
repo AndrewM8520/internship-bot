@@ -169,7 +169,8 @@ gmail:
 # src/followup.py -- "you applied two weeks ago, time to follow up". Asked for
 # 2026-10-18: a reminder at the right time, not too early, using the closing
 # date when the listing gives one. One email per ingest run with everything
-# due, each with a draft message; sent by the 07:30 ingest, recorded once.
+# due, each with a draft message; sent by the 07:30 ingest, recorded once per
+# application (applying again to a reopened position is a new one).
 followup:
   enabled: true
   # The common advice is one to two weeks; ten business days is when a first
@@ -244,6 +245,10 @@ brokers:
     - gradability
     - readygrad
     - career panacea
+    # 2026-11-13, his call: "it is a broker and I'm pretty sure they charge
+    # candidates". A generic internship in every discipline and city -- 8
+    # surfaced in the mail since late September, one of which he skipped.
+    - ace talent recruitment
 
 # src/relevance.py -- the "is this engineering?" gate.
 relevance:
@@ -308,6 +313,21 @@ digest:
   # something you stop opening.
   send_when_empty: false
   urgent_enabled: true
+  # The "new listings" email each ingest sends (src/digest.py:build_fresh).
+  # DECIDED 2026-11-13, his words: "recency is very important for
+  # applications with such high competition". The weekly digest made a
+  # listing found on Monday wait until Saturday; 8 of his 10 applications had
+  # been to listings he first saw as new.
+  fresh:
+    enabled: true
+    # Only listings that went up within this many days. Keeps the first run
+    # from emptying the backlog, and a rule change from announcing old rows.
+    max_age_days: 7
+    # Entries per email, best first. The rest wait for Saturday.
+    cap: 10
+    # Python weekday numbers (Mon = 0). Not on Saturday: that morning's
+    # ingest is 90 minutes ahead of the digest, which shows the same rows.
+    skip_weekdays: [5]
   # Warn in the digest when no ingest has seen anything for this many days.
   # Ingest runs Mon/Wed/Fri/Sat, so 5 days of silence means it is not running
   # -- an expired app password, an exhausted quota, a broken checkout. None of
@@ -533,11 +553,20 @@ scoring:
   # dropped from both numerator and denominator -- never scored as zero.
   weights:
     eligibility: 0.45
-    closing_urgency: 0.20
+    # Was 0.20, the heaviest bonus. DECIDED 2026-11-13, his words: "getting
+    # the notification about ones that are about to end doesn't work too
+    # great as by then the positions are usually filled so it's better to
+    # apply when they just come out". His marks agree: of 20 urgent alerts in
+    # six weeks he applied to 2. A deadline this week is still worth saying,
+    # so it keeps half its points. (A CLOSED listing now sinks by 10 rather
+    # than 20; it is left out of the emails and the `top` tab either way.)
+    closing_urgency: 0.10
+    # How recently the listing went up -- see scoring.recency below. Now the
+    # heaviest bonus, with relocation.
+    recency: 0.15
     keyword_fit: 0.15
     location: 0.10
-    # Affordability, not preference -- see scoring.relocation below. Second
-    # only to closing_urgency among the bonus factors, because a role he
+    # Affordability, not preference -- see scoring.relocation below. A role he
     # cannot pay to reach is worth as little as one whose deadline has passed.
     relocation: 0.15
     watchlist: 0.06
@@ -644,6 +673,25 @@ scoring:
       28: -0.50                # -6
       35: -0.75                # -9
       45: -1.00                # -12, and hidden from the emails from here on
+
+  # DECIDED 2026-11-13: new listings first. A BONUS factor, positive or
+  # nothing, dated from the EARLIER of the posted date and first sight
+  # (src/surfacing.py:listed_on) -- an alert email's "posted" date is the day
+  # the alert was sent and moves every week, so it is never trusted to make
+  # a listing younger than the day it was first seen.
+  #
+  # Three weeks and it says nothing; from there `freshness` above takes over
+  # for the undated ones. Measured on a copy of the store with the mail up to
+  # 2026-11-13: the tie of 30-odd Sydney listings at 40.8 now orders by date,
+  # and a listing found this week leads one closing this week (55.8 v 50.8
+  # for otherwise identical rows).
+  recency:
+    # listed at most N days ago -> value (x weights.recency x 100 = points)
+    steps:
+      3: 1.00                  # +15
+      7: 0.70                  # +10.5
+      14: 0.40                 # +6
+      21: 0.15                 # +2
 
 # src/relocation.py -- "will they pay to get him there?"
 # Patterns here are ADDED to the defaults in the module, not a replacement.

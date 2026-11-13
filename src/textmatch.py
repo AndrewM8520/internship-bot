@@ -35,3 +35,17 @@ def word_pattern(term: str) -> str:
 def word_present(term: str, text: str) -> bool:
     """Whether `term` appears in `text` as a whole word, case-insensitively."""
     return re.search(word_pattern(term), text or "", re.IGNORECASE) is not None
+
+
+def first_match(patterns, text: str) -> str | None:
+    """The text matched by the first of `patterns` to hit, or None.
+
+    Order is the caller's: every classifier lists its patterns most-specific
+    first, and the match itself is kept as the evidence shown beside the
+    verdict.
+    """
+    for pattern in patterns:
+        found = pattern.search(text or "")
+        if found:
+            return found.group(0)
+    return None

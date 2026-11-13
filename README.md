@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1051 tests
+./venv/bin/python -m pytest -q                     # 1420 tests, ~40s
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -349,9 +349,10 @@ added to `keywords`. Retune it against that list, not against a number.
 
 ## The digest
 
-Weekly, Saturday 9:00 AM. Sections in `PLAN.md` §9
-order, which is deliberately **not** score order — a deadline outranks a
-better role closing next month.
+Weekly, Saturday 9:00 AM. **New listings first, since 2026-11-13** — see
+"New first" below. Until then the sections ran in `PLAN.md` §9 order,
+deadlines at the top, on the reasoning that a deadline outranks a better role
+closing next month. Six weeks of his marks said otherwise.
 
 Two departures from §9, both forced by real data:
 
@@ -981,7 +982,9 @@ international students listing" as an entry signal; title signals still win
 
 When he marks a listing `applied`, `src/followup.py` reminds him to follow
 up at the right time, as its own email from the morning ingest (one email
-for everything due, sent once per application). He asked that it not be
+for everything due, sent once per application -- applying again when the
+position reopens is a second application, with its own reminder). He asked
+that it not be
 "too early" and that it use the closing date when there is one, so the date
 comes from the listing:
 
@@ -1372,8 +1375,8 @@ Numbering follows `PLAN.md` §11.
 - [x] **3** Google Sheet — projection + user-column write-back
 - [x] **4** Gmail ingest — SEEK Grad / GradConnection
 - [x] **5** Remaining email parsers — Seek, LinkedIn, **Prosple and Indeed
-      (2026-08-14)**. Glassdoor now sends alerts but they are not worth
-      parsing — the saved search behind them is wrong, see below.
+      (2026-08-14)**, the forwarded **Macquarie** newsletter (2026-09-25) and
+      **Glassdoor** (2026-10-18, once its saved search was re-scoped).
 - [x] **6** Dedup (built into Phase 1)
 - [x] **7** Digest + urgent alert — sent for real 2026-08-12
 - [x] **8** systemd timers — installed and verified; lingering enabled 2026-08-13
@@ -1387,25 +1390,148 @@ added after the sheet filled with senior engineers. See "Three gates".
 
 ## Handoff — where to pick up
 
+**Where it runs:** the NAS container is the live host ("Running on the
+NAS"); a checkout anywhere else holds an older copy of `data/jobs.db`.
+
 **Live state (2026-09-19):** 3,043 rows after merges, **545 surfaced, 487
 live** (surfaced, deadline not passed, seen recently), 1,050 tests green.
 Measured on a copy of the live store with `--replay --replay-mail
 --replay-watchlist`; a second run over the result changes nothing. Timers
 Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled. The README's older
-figures are dated where they appear; this paragraph and the sections marked
-2026-09-19 are the current ones.
+figures are dated where they appear, and so is this paragraph: the sections
+dated after it (Macquarie, the October review, follow-ups, the 2026-11-13
+maintenance pass below) are newer.
+
+### New first (2026-11-13)
+
+His words: *"getting the notification about ones that are about to end
+doesn't work too great as by then the positions are usually filled so it's
+better to apply when they just come out."* Checked against the bot's own
+sent mail and the 61 marks he had sent since 26 September:
+
+| | |
+|---|---|
+| urgent alerts sent (a deadline inside 5 days) | 20 |
+| of those, applied to | **2** (HUBER+SUHNER, STEMLOOK) |
+| skipped, "not yet" or "later" | 16 (2 not answered yet) |
+| applications in total | 10, eight of them first shown in a digest's "new" sections |
+| marks that matched no listing, or failed to parse | 0 |
+| listings shown again after he had answered them | 0 |
+
+So the ranking and the digest now lead with what is new:
+
+- **`recency`, a BONUS scoring factor** worth up to 15 points: listed within
+  3 days +15, a week +10.5, a fortnight +6, three weeks +2, then nothing.
+  Dated by `surfacing.listed_on` — the **earlier** of the posted date and
+  the day the listing was first seen, because an alert email's "posted" date
+  is the day the alert was sent and moves forward every time the listing is
+  re-alerted. A reopened position is as new as its round.
+- **`closing_urgency` is halved**, 0.20 → 0.10. A deadline this week still
+  earns 10 points; it no longer outranks a listing found this week.
+- **The digest's sections run new → open again → closing → backlog →
+  shortlisted**, the subject reads "41 new · 1 closing soon", and each row
+  says "listed 2d ago" while that is under three weeks.
+
+The urgent alert itself is unchanged. Both applications it did produce were
+real, and it is one switch (`digest.urgent_enabled`) if he wants it gone.
+
+**And each ingest now emails what it found** (his answer the same day:
+"recency is very important for applications with such high competition").
+The weekly digest made a listing found on Monday wait until Saturday.
+`digest.build_fresh` sends one email per ingest — Mon/Wed/Fri, not Saturday,
+when the digest itself goes out 90 minutes later — with the listings that
+went up in the last 7 days and that no email has shown: live, unanswered,
+best first, capped at 10 entries, same mark links. What it shows is recorded
+as shown, so Saturday's digest carries on from there instead of repeating
+it. Nothing new means no email. `digest.fresh` in `config.yaml` holds the
+numbers and the off switch.
+
+**The same pass, from the mail that had arrived since 26 September**
+(455 messages, read-only, into a copy of the store):
+
+- **Macquarie re-laid-out its newsletter** over three editions. A plain
+  "Volunteer" section was being stored as jobs; "Close 26 Nov" (for
+  "Closes") cost four listings their deadline; and an unrecognised heading's
+  text was being written into the description, which is classifier input.
+  All three fixed, against two new real fixtures (29 Oct, 5 Nov). The
+  "Jobs open to International Students" section is gone, replaced by an
+  asterisk after the date — which also sits on Full-time listings, so it is
+  **not** read as the trusted "open to international students listing".
+  The newsletter itself has shrunk from 91 listings to 24.
+- **A named state now outranks a suburb that shares a name** (`NORM_VERSION`
+  4). Adzuna's "Australia, Tasmania, Central Coast, Ulverstone" resolved to
+  the NSW Central Coast, and a casual job in Ulverstone was in the 7 Nov
+  digest as commutable.
+- **Regional tails no longer split an employer**: "EQUANS ANZ" / "Equans",
+  "Anduril Industries" / "Anduril", "Cummins Asia Pacific" / "Cummins Inc."
+  were separate rows taking separate digest slots. 57 rows renamed, 20
+  pairs merged on the copy, every one read.
+- **Four narrow relevance rules** (`RULES_VERSION` 6): `lawyers`,
+  `facilitator` / `mental health` (a workshop you run is not one you work
+  in), and the civil family's `soil`, `CMT` and `building design` titles.
+  Store-wide on the copy: 35 rows change, **3 of 676 leave the surfaced
+  set**, all read.
+
+Not changed, though he skipped them: on-field listings that arrived as
+urgent alerts (BT Imaging's electrical internship, Resmed's Student
+Mechanical Engineer). Those say the alert was late, not that the filter was
+wrong. **Ace Talent Recruitment** posts a generic internship in every
+discipline and city (8 surfaced), the shape of the pay-to-intern brokers. It
+could not be confirmed from outside; he confirmed it ("it is a broker and
+I'm pretty sure they charge candidates"), so it is on `brokers.names`.
+
+### Maintenance pass (2026-11-13)
+
+A read of the whole codebase rather than a feature. No rule, lexicon or
+weight changed -- `RULES_VERSION` and `NORM_VERSION` are where they were --
+but six things behaved wrongly and now do not:
+
+- **A merge of two stored rows lost what he had said and seen.**
+  `Store.merge` carried a status across without its `status_date`, so a
+  merged `not yet` was held for ever and a merged `applied` could not be
+  told from an answer to a later round. It left the dropped row's
+  `alerts_sent` records behind, so a listing a digest had already shown came
+  back as never seen. And it kept the older row's `last_seen`, description
+  and deadline, so the survivor looked as stale as its older half. It now
+  folds the two rows exactly as a fresh sighting is folded
+  (`dedupe.absorb`).
+- **A second application never got a follow-up.** The reminder was recorded
+  once per listing; `applied` answers a round. It is per round now
+  (`followup.kind_for`), the way the urgent alert already was.
+- **Which stored row a listing matched depended on Python's hash seed.**
+  When an incoming listing's ids pointed at two different stored rows,
+  `dedupe.reconcile` took whichever id a set yielded first. Replaying one
+  cache under different seeds stored different rows. The oldest row wins
+  now. The same randomness set `location_city` for "Botany, Sydney NSW"
+  (botany one run, sydney the next); the bucket was never affected.
+- **A watchlist replay stamped today's date** into `watchlist_state`, which
+  the digest's "careers pages that changed" reads -- the one place the
+  replay-date rule had not reached.
+- **The detail budget treated merged rows as never seen.** Stored
+  `source_ids` are comma-joined once a row has merged across sources, and
+  they were compared whole, so those rows competed with new listings for
+  the per-employer detail fetches.
+- **The `top` tab hid a `rejected` listing for good**, where the emails
+  offer it again when the position reopens. It asks
+  `surfacing.is_answered` now, like everything else.
+
+Smaller: Glassdoor's "30d+" cards were dated to the day the alert was sent;
+Lever's posted date depended on the host's time zone; the sheet summary's
+list of valid statuses predated `not_yet`.
+
+Known and left alone: when an incoming listing bridges two stored rows (one
+case in 3,881), it lands on the older and the two rows stay separate,
+sharing an id. Merging them there is the real fix and wants its own
+measurement against a copy of the store.
 
 ### Waiting on the user
 
 - [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
       no longer need a login session.
-- [ ] **Macquarie: the Gmail side.** The Outlook forwarding rule is set up
-      (2026-09-25) and the parser is done — see "Macquarie" below. What is
-      still missing is in the **bot's** Gmail: a label `src/macquarie` and a
-      filter `from:(students.mq.edu.au) subject:("Jobs of the Week")` →
-      apply that label, ticked "also apply to matching conversations" so the
-      two forwards already in the inbox are picked up. Until then the label
-      cannot be selected and the source reports as down.
+- [x] ~~**Macquarie: the Gmail side.**~~ — **done.** The `src/macquarie`
+      label and its filter (`from:(students.mq.edu.au) subject:("Jobs of the
+      Week")`) exist, and the Outlook rule forwards each edition; the 2 Oct
+      edition was the first to arrive that way. See "Macquarie".
 - [ ] Careers URLs for the 9 unwired watchlist employers, if any become
       reachable. All nine are currently blocked for a stated reason, so this
       is not a matter of looking harder — see "The employer watchlist".
@@ -1424,15 +1550,15 @@ More aggregators do not fix either real gap: they carry no year-level signal
 (0 `open` verdicts in 704 rows), and they miss the programs that fill before
 they are posted. Ranked by actual value to a first-year:
 
-1. **Macquarie careers portal** (`PLAN.md` §5). The best untapped source in
-   the whole plan — uni-exclusive listings never reach an aggregator, and are
-   open to all year levels far more often than external programs. Manual check
-   plus a light scrape; there is no alert email to parse.
+1. ~~**Macquarie careers portal** (`PLAN.md` §5).~~ **Done 2026-09-25**, by
+   the route that needs no login: the weekly newsletter, forwarded from his
+   Outlook. See "Macquarie". The portal itself is still not scraped.
 2. **Employer watchlist** (Phase 9, §6). The roles he actually wants.
 3. **Engineers Australia jobs board** (§5). Check for an RSS feed *first* —
    if one exists this is cheap and stable, unlike an email parser.
-4. **Glassdoor** — *he asked about this on 2026-08-13; the answer was "test it
-   before building it".* Same parent company as Indeed (Recruit Holdings) and
+4. ~~**Glassdoor**~~ — **built 2026-10-18** ("October review"); what follows
+   is the record of why it waited. *He asked about this on 2026-08-13; the
+   answer was "test it before building it".* Same parent company as Indeed (Recruit Holdings) and
    its listings draw largely on Indeed's pool, so expect heavy duplication
    with a source he already has. Its self-serve API is long closed, so it
    would be another email parser to maintain.
@@ -1509,6 +1635,17 @@ credential in `.env`.
   headers, so the only evidence will be a run that starts failing.
 
 ### Decisions already made — do not silently reverse
+
+- **New listings rank and read before closing ones** (2026-11-13, his
+  request, on his marks). Do not restore deadline-first ordering or the 0.20
+  `closing_urgency` weight without asking him. See "New first".
+- **Each ingest emails its new listings** (2026-11-13), and what that email
+  shows counts as shown. Do not fold it back into the weekly digest.
+- **`recency` is dated from the earlier of posted date and first sight.**
+  An alert's posted date is its send date; trusting it makes every
+  re-alerted listing new again.
+- **Macquarie's international-students asterisk is not the old section**
+  and must not be written as "open to international students listing".
 
 - **His field is mechanical, electrical / electronic and software; the
   civil family is filed — but industries are never disciplines**
@@ -1617,9 +1754,12 @@ credential in `.env`.
 ### Conventions worth not breaking
 
 - Nothing is ever deleted. Failing a gate files a row, it does not remove it.
-- `status` / `applied_date` / `notes` are the user's. The pipeline cannot
-  write them; `store.set_user_columns()` is the only sanctioned path and only
-  the sheet pull calls it.
+  (`Store.merge` removes the duplicate half of two rows that are one job,
+  after folding everything on it into the survivor.)
+- `status` / `applied_date` / `notes` / `status_date` are the user's. The
+  pipeline cannot write them; `store.set_user_columns()` is the only
+  sanctioned path, and its three callers each carry something he said: the
+  sheet pull, a mark sent from an email, `tools/mark.py`.
 - Every parser is written against **real captured mail**, never a
   reconstruction — an earlier synthetic fixture produced a parser that found
   zero jobs in the real thing.

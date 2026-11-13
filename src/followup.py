@@ -27,9 +27,10 @@ addresses that careers pages carry (Aurecon's "WorkplaceAdjustment@" on nine
 listings) are the wrong door, and writing to them would be worse than not
 writing at all.
 
-Like the urgent alert it fires from the ingest, once per listing
-(alerts_sent kind 'followup', recorded only on a real send), and carries
-interviewing / rejected links so the answer can be marked from the email.
+Like the urgent alert it fires from the ingest, once per application
+(alerts_sent kind 'followup', per round -- see kind_for -- and recorded only
+on a real send), and carries interviewing / rejected links so the answer can
+be marked from the email.
 """
 
 from __future__ import annotations
@@ -71,9 +72,10 @@ _WRONG_DOOR = re.compile(
 _BOARDS = ("seek.com", "indeed.com", "glassdoor.com", "prosple.com", "linkedin.com",
            "gradconnection.com", "adzuna.com", "careerhub")
 
+#: The bare words cover the boards' own "casual and part-time listing" line
+#: too (src/rolelevel.py); the international-students one needs naming.
 _CASUAL = re.compile(
-    r"\b(?:casual|part[- ]?time)\b|\b(?:casual|part[- ]time) listing\b|"
-    r"\bopen to international students listing\b",
+    r"\b(?:casual|part[- ]?time)\b|\bopen to international students listing\b",
     re.IGNORECASE,
 )
 _PROGRAM = re.compile(
@@ -82,6 +84,24 @@ _PROGRAM = re.compile(
     re.IGNORECASE,
 )
 _PROGRAM_SOURCES = ("prosple", "gradconnection")
+
+
+def kind_for(job: Job) -> str:
+    """alerts_sent.kind for "he has been reminded about THIS application".
+
+    Per round once there is more than one, exactly as digest.urgent_kind is:
+    `applied` answers a round, so applying again when the position reopens is
+    a second application with its own follow-up date. Keyed on the listing
+    alone, the first round's reminder silenced every later one.
+    """
+    if job.round_started is None:
+        return KIND
+    return f"{KIND}-{job.round_started.isoformat()}"
+
+
+def already_reminded(store, jobs: list[Job]) -> set[str]:
+    sent = store.alerted_pairs(KIND)
+    return {j.id for j in jobs if (j.id, kind_for(j)) in sent}
 
 
 def settings(config) -> dict:
@@ -295,12 +315,13 @@ def send(store, jobs: list[Job], config, mailer, *, today: date | None = None,
     s = settings(config)
     if not s["enabled"]:
         return []
-    dues = candidates(jobs, config, today=today, already=store.already_alerted(KIND))
+    dues = candidates(jobs, config, today=today,
+                      already=already_reminded(store, jobs))
     dues = dues[: int(s["max_per_email"])]
     if not dues:
         return []
     mailer.send(message(dues, today, mark_to=mark_to, config=config))
     if not getattr(mailer, "dry_run", False):
         for due in dues:
-            store.record_alert(due.job.id, today, KIND)
+            store.record_alert(due.job.id, today, kind_for(due.job))
     return dues

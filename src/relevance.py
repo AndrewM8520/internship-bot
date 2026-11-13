@@ -35,12 +35,12 @@ from dataclasses import dataclass
 
 from src.brokers import matches as broker_match
 from src.brokers import names as broker_names
-from src.textmatch import word_pattern
+from src.textmatch import first_match, word_pattern
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 5
+RULES_VERSION = 6
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -104,11 +104,16 @@ _TITLE_VETO = (
     r"\bfurniture\b", r"\bcabinet\s*maker", r"\bikea\b", r"flat[- ]?pack",
     r"\bhandyman\b", r"\bpack(?:ing|er|ers)\b", r"\bfood\b", r"\bbakery\b",
     r"\bmeat\b", r"\bhygiene\b",
+    # 2026-11-13. A workshop you RUN is not one you work in: "Mental Health
+    # Workshop Facilitator" (Macquarie, casual section) passed on `workshop`
+    # and was the second-best listing of the six weeks it arrived in.
+    r"\bfacilitators?\b", r"\bmental health\b",
 )
 
 #: ...unless the title ALSO names hands-on work. "Workshop & Administration
 #: Assistant" at a driveshaft shop is the informal market, with paperwork.
-_VETO_OVERRIDE = (r"\bworkshop\b",)
+#: Not the workshop a facilitator runs.
+_VETO_OVERRIDE = (r"\bworkshop\b(?!\s+facilitator)",)
 
 #: Explicitly NOT his field. Matched against the title first, because a
 #: description can mention "our engineering team" on a hospitality ad.
@@ -120,7 +125,10 @@ _DEFAULT_EXCLUDE = (
     r"\bteacher\b", r"teaching", r"\btutor\b", r"childcare", r"\bnanny\b",
     r"\baccount(?:ant|ing)\b", r"\baudit", r"\btax\b", r"\bbanking\b",
     r"\bfinance\b", r"\bfinancial\b", r"\binvestment\b", r"\bactuar",
-    r"\blaw\b", r"\blegal\b", r"paralegal", r"\bsolicitor\b",
+    # `lawyers?`: "Junior Wills & Estate Lawyers" was shown to him, and
+    # skipped, in October -- `\blaw\b` does not match it, and the snippet
+    # said "engineer".
+    r"\blaw\b", r"\blawyers?\b", r"\blegal\b", r"paralegal", r"\bsolicitor\b",
     # NOT a bare \bhr\b: it matches "8 hr shifts" and killed a real
     # traineeship when descriptions were still being scanned for rejections.
     r"\bmarketing\b", r"human resources", r"recruit",
@@ -148,6 +156,12 @@ _OTHER_DISCIPLINES = (
     r"\broads?\b", r"\bbridges?\b", r"\bpavements?\b", r"\bdrainage\b",
     r"\bstormwater\b", r"\btown planning\b", r"\burban planner\b",
     r"\bconstruction\b", r"\bfacade\b", r"\bflood\b", r"\bcoastal\b",
+    # 2026-11-13: the civil family's lab and drawing-office jobs, which name
+    # no discipline and passed on "engineer" in the snippet. "Trainee Soil
+    # Technicians" (Douglas Partners), "Trainee CMT Technician" (Hunter
+    # Geotechnical -- construction materials testing) and "Building Designer
+    # / Drafter" were all in the 7 Nov digest.
+    r"\bsoils?\b", r"\bcmt\b", r"\bbuilding design\w*",
 )
 
 #: ...unless the title also names one of HIS. "Undergraduate Engineers (Civil
@@ -238,13 +252,6 @@ class RelevanceClassifier:
         self.civil_employers = [re.compile(p, re.IGNORECASE) for p in civil_employers]
         self.watchlist = watchlist
 
-    def _match(self, patterns, text: str) -> str | None:
-        for pattern in patterns:
-            found = pattern.search(text)
-            if found:
-                return found.group(0)
-        return None
-
     def classify(self, title: str, description: str = "",
                  company_norm: str = "") -> RelevanceResult:
         title = title or ""
@@ -257,17 +264,17 @@ class RelevanceClassifier:
                 BROKER, f"pay-to-intern broker: {broker} (config brokers.names)"
             )
 
-        vetoed = self._match(self.title_veto, title)
-        if vetoed and not self._match(self.veto_override, title):
+        vetoed = first_match(self.title_veto, title)
+        if vetoed and not first_match(self.veto_override, title):
             return RelevanceResult(OFF_TOPIC, f'title names another job: "{vetoed}"')
 
-        if not self._match(self.own, title):
-            other = self._match(self.other, title)
+        if not first_match(self.own, title):
+            other = first_match(self.other, title)
             if other:
                 return RelevanceResult(
                     OFF_TOPIC, f'title names another discipline: "{other}"'
                 )
-            employer = self._match(self.civil_employers, company_norm or "")
+            employer = first_match(self.civil_employers, company_norm or "")
             if employer and _ENGINEER_WORD.search(title):
                 return RelevanceResult(
                     OFF_TOPIC,
@@ -288,8 +295,8 @@ class RelevanceClassifier:
             # not silent, and on 2026-09-19 the latter was the best-scoring
             # listing in the store. A discipline word in the title still wins,
             # as it does for everyone else.
-            off = self._match(self.exclude, title)
-            if off and not self._match(self.include_title, title):
+            off = first_match(self.exclude, title)
+            if off and not first_match(self.include_title, title):
                 return RelevanceResult(
                     OFF_TOPIC, f'title: "{off}" (watchlist employer, other field)'
                 )
@@ -297,15 +304,15 @@ class RelevanceClassifier:
 
         # Discipline in the TITLE beats an off-topic word elsewhere:
         # "Mechanical Engineering Intern, Medical Devices" is relevant.
-        hit = self._match(self.include_title, title)
+        hit = first_match(self.include_title, title)
         if hit:
             return RelevanceResult(RELEVANT, f'title: "{hit}"')
 
-        off = self._match(self.exclude, title)
+        off = first_match(self.exclude, title)
         if off:
             return RelevanceResult(OFF_TOPIC, f'title: "{off}"')
 
-        hit = self._match(self.include, description or "")
+        hit = first_match(self.include, description or "")
         if hit:
             return RelevanceResult(RELEVANT, f'description: "{hit}"')
 

@@ -99,8 +99,13 @@ def is_same_job(a: Job, b: Job, threshold: float) -> bool:
     return locations_compatible(a.location_bucket, b.location_bucket)
 
 
-def _absorb(target: Job, other: Job) -> None:
-    """Fold `other` into `target`, keeping the earliest identity and URL."""
+def absorb(target: Job, other: Job) -> None:
+    """Fold `other` into `target`, keeping the earliest identity and URL.
+
+    The one definition of what two records of the same job add up to. Used
+    within a run, against the store, and by Store.merge() when two STORED rows
+    turn out to be one job.
+    """
     target.source_ids = ",".join(sorted(target.source_id_set | other.source_id_set))
     target.all_sources = ",".join(sorted(target.all_source_set | other.all_source_set))
     if other.first_seen and (not target.first_seen or other.first_seen < target.first_seen):
@@ -161,7 +166,7 @@ def collapse_intra_run(jobs: list[Job], threshold: float) -> tuple[list[Job], De
     for job in jobs:
         hit = next((by_source_id[s] for s in job.source_id_set if s in by_source_id), None)
         if hit is not None:
-            _absorb(hit, job)
+            absorb(hit, job)
             stats.intra_run_exact += 1
             continue
         kept.append(job)
@@ -176,13 +181,36 @@ def collapse_intra_run(jobs: list[Job], threshold: float) -> tuple[list[Job], De
         bucket = by_company.setdefault(job.company_norm, [])
         hit = next((c for c in bucket if is_same_job(c, job, threshold)), None)
         if hit is not None and job.company_norm:
-            _absorb(hit, job)
+            absorb(hit, job)
             stats.intra_run_fuzzy += 1
             continue
         bucket.append(job)
         survivors.append(job)
 
     return survivors, stats
+
+
+def _oldest_first(job: Job):
+    """Sort key: the row seen first, then its id. Wherever two stored rows
+    compete, the older identity wins -- it is the one his marks, and the ids
+    printed in emails already sent, are attached to."""
+    return (job.first_seen or date.max, job.id)
+
+
+def _exact_match(job: Job, source_index: dict[str, Job]) -> Job | None:
+    """The stored row that shares a native source id with `job`.
+
+    A listing that has already merged across sources carries several ids, and
+    they can point at DIFFERENT stored rows: one row holding its Adzuna ids,
+    another its LinkedIn and Seek ones. Taking whichever id a set happened to
+    yield first made the answer depend on Python's per-process hash seed, so
+    two runs over the same data stored different rows (measured 2026-11-13:
+    one listing, replayed under different seeds). The oldest row wins, as it
+    does in find_duplicate_pairs.
+    """
+    hits = {id(row): row for sid in job.source_id_set
+            if (row := source_index.get(sid)) is not None}
+    return min(hits.values(), key=_oldest_first) if hits else None
 
 
 def find_duplicate_pairs(
@@ -195,12 +223,9 @@ def find_duplicate_pairs(
     (keep, drop) pairs with the older row kept, so identity -- and the user's
     hand-typed columns attached to it -- flows to the survivor.
     """
-    def sort_key(job: Job):
-        return (job.first_seen or date.max, job.id)
-
     by_company: dict[str, list[Job]] = {}
     pairs: list[tuple[Job, Job]] = []
-    for job in sorted(jobs, key=sort_key):
+    for job in sorted(jobs, key=_oldest_first):
         if not job.company_norm:
             continue
         bucket = by_company.setdefault(job.company_norm, [])
@@ -284,7 +309,7 @@ def reconcile(
 
     for job in survivors:
         # Stage 1 -- exact, by native source id.
-        match = next((source_index[s] for s in job.source_id_set if s in source_index), None)
+        match = _exact_match(job, source_index)
         matched_exactly = match is not None
 
         # Stage 2 -- fuzzy, cross-source.
@@ -341,7 +366,7 @@ def _merge_onto_existing(existing: Job, fresh: Job,
     if fresh.location_bucket != "unknown":
         existing.location_bucket = fresh.location_bucket
     existing.norm_version = fresh.norm_version
-    # Salary goes through the same stated-beats-estimated rule as _absorb();
+    # Salary goes through the same stated-beats-estimated rule as absorb();
     # a stored figure quoted from an alert email must survive an Adzuna
     # re-fetch that only has a prediction.
     _absorb_salary(existing, fresh)
@@ -366,5 +391,5 @@ def _merge_onto_existing(existing: Job, fresh: Job,
             and fresh.closing_date > existing.closing_date):
         existing.closing_date = fresh.closing_date
 
-    _absorb(existing, fresh)
+    absorb(existing, fresh)
     return existing

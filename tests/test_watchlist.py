@@ -285,6 +285,26 @@ class TestLever:
     def test_epoch_millis_become_a_date(self, jobs):
         assert all(isinstance(j.posted_date, date) for j in jobs)
 
+    def test_epoch_millis_are_read_in_sydney_time(self, monkeypatch):
+        """Like every other date here -- not in whatever zone the host is
+        set to. 14:30 UTC on 30 Sep is already 1 Oct in Sydney."""
+        import time
+        from datetime import datetime, timezone
+
+        monkeypatch.setenv("TZ", "UTC")
+        time.tzset()
+        try:
+            row = dict(load("lever-list")[0])
+            row["createdAt"] = int(
+                datetime(2026, 9, 30, 14, 30, tzinfo=timezone.utc).timestamp() * 1000)
+            plan = jp.api_plan("https://jobs.lever.co/leverdemo")
+            jobs, _refs = jp.parse_listing_payload(plan, [row], "leverdemo", TODAY,
+                                                   "leverdemo")
+        finally:
+            monkeypatch.undo()
+            time.tzset()
+        assert jobs[0].posted_date == date(2026, 10, 1)
+
 
 class TestSmartRecruiters:
     @pytest.fixture
@@ -948,6 +968,23 @@ class TestApiEmployersRecordSuccess:
         assert state["consecutive_errors"] == 0
         assert state["content_hash"].startswith("api:")
 
+    def test_a_replay_stamps_the_cached_runs_date(self, store, tmp_path, monkeypatch):
+        """`last_checked` and `last_changed` are what the digest's "careers
+        pages that changed" reads. A replay stamped them with today, so an
+        old cache replayed against the store made an old change this week's."""
+        from src.ingest import watchlist as wl
+
+        cache = tmp_path / "watchlist"
+        monkeypatch.setattr(wl, "WATCHLIST_DIR", cache)
+        wl.fetch(self._config(), None, session=self._session())      # fills the cache
+        (run,) = cache.iterdir()
+        run.rename(cache / "20260901T000000Z")                       # 10:00 on 1 Sep, Sydney
+
+        _jobs, stats = wl.fetch(self._config(), store, replay=True)
+
+        assert stats.replayed_from == "20260901T000000Z"
+        assert store.get_watchlist_state("stripe")["last_checked"] == "2026-09-01"
+
     def test_the_page_is_still_not_fetched(self, store, tmp_path, monkeypatch):
         """Recording state must not cost a request the mode exists to avoid."""
         from src.ingest import watchlist as wl
@@ -1202,3 +1239,21 @@ def test_an_ats_outage_page_is_an_error_not_a_page_change(tmp_path, monkeypatch)
         assert state["consecutive_errors"] == 1
     finally:
         store.close()
+
+
+def test_a_merged_row_still_counts_as_already_known(tmp_path):
+    """The detail budget goes to listings never seen before ones already
+    described. A stored row that has merged with another source holds both
+    ids in one comma-joined string, and compared whole it was never known."""
+    from src.ingest import watchlist as wl
+    from src.models import Job
+
+    store = Store(tmp_path / "jobs.db")
+    try:
+        store.insert(Job(title="Intern", source_ids="adzuna:1,watchlist:abb:R1"))
+        store.conn.commit()
+        checker = wl._Checker(_config(), store, FakeSession({}), None, None)
+        known = checker._known_source_ids()
+    finally:
+        store.close()
+    assert "watchlist:abb:R1" in known and "adzuna:1" in known

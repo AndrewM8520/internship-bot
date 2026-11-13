@@ -21,22 +21,21 @@ import json
 import re
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import requests
 
 from src.config import RAW_DIR, Config
-from src.ingest import run_date
+from src.ingest import new_run_id, newest_run, run_date
 from src.models import Job
 from src.parsers.links import clean as clean_url
 from src.normalise import (
     NORM_VERSION,
     normalise_company,
-    normalise_location,
-    resolve_location,
     normalise_title,
+    resolve_location,
 )
 
 SOURCE = "adzuna"
@@ -62,10 +61,6 @@ def _safe_error(exc: BaseException) -> str:
     """
     scrubbed = _CREDENTIAL_PARAM.sub(r"\1=<redacted>", str(exc))
     return f"{type(exc).__name__}: {scrubbed}"
-
-
-class QuotaExceeded(RuntimeError):
-    """The per-run call budget was exhausted."""
 
 
 @dataclass
@@ -189,10 +184,7 @@ def _run_dir(run_id: str) -> Path:
 
 
 def newest_cached_run() -> str | None:
-    if not RAW_DIR.exists():
-        return None
-    runs = sorted(p.name for p in RAW_DIR.iterdir() if p.is_dir())
-    return runs[-1] if runs else None
+    return newest_run(RAW_DIR)
 
 
 def fetch(
@@ -229,10 +221,9 @@ def fetch(
     app_id = Config.secret("ADZUNA_APP_ID")
     app_key = Config.secret("ADZUNA_APP_KEY")
 
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = new_run_id()
     out_dir = _run_dir(run_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    stats.replayed_from = None
 
     sess = session or requests.Session()
     jobs: list[Job] = []

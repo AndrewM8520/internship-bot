@@ -19,14 +19,14 @@ from __future__ import annotations
 import email
 import imaplib
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date
 from email.message import Message
 from email.utils import parseaddr
 from pathlib import Path
 
 from src import marks as grammar
 from src.config import MARKS_DIR, Config
-from src.ingest import gmail, run_date
+from src.ingest import gmail, new_run_id, newest_run, run_date
 from src.parsers.mime import bodies, decode_header_value, sent_date, strip_html
 
 #: Cache sub-folder name and mail_state key are both this, so a marks
@@ -107,10 +107,7 @@ def _run_dir(run_id: str) -> Path:
 
 
 def newest_cached_run() -> str | None:
-    if not MARKS_DIR.exists():
-        return None
-    runs = sorted(p.name for p in MARKS_DIR.iterdir() if p.is_dir())
-    return runs[-1] if runs else None
+    return newest_run(MARKS_DIR)
 
 
 def fetch(config: Config, store, *, replay: bool = False, connection=None,
@@ -143,7 +140,7 @@ def fetch(config: Config, store, *, replay: bool = False, connection=None,
         stats.error = f"IMAP connect/login failed: {exc}"
         return stats
 
-    run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_id = new_run_id()
     lookback = int(config.get("gmail.lookback_days", 14))
     max_messages = int(config.get("gmail.max_messages_per_label", 200))
     try:

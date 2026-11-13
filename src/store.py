@@ -175,7 +175,8 @@ CREATE TABLE IF NOT EXISTS watchlist_state (
 """
 
 
-def _to_date(value) -> date | None:
+def to_date(value) -> date | None:
+    """A stored ISO date (or a date) -> date. None for anything else."""
     if not value:
         return None
     if isinstance(value, date):
@@ -191,7 +192,7 @@ def row_to_job(row: sqlite3.Row) -> Job:
     for column in ALL_COLUMNS:
         value = row[column]
         if column in _DATE_COLUMNS:
-            value = _to_date(value)
+            value = to_date(value)
         elif column in _BOOL_COLUMNS:
             value = bool(value)
         kwargs[column] = value
@@ -383,13 +384,18 @@ class Store:
         return inserted, updated
 
     def delete(self, job_id: str) -> None:
+        """Remove a row. Only merge() may call this, for the duplicate half of
+        a pair it has just folded into the survivor: nothing else in the
+        project deletes a listing."""
         self.conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 
     def set_user_columns(
         self, job_id: str, *, status=None, applied_date=None, notes=None,
         when: date | None = None,
     ) -> bool:
-        """The ONLY write path into USER_COLUMNS. Returns True if anything changed.
+        """The ONLY way anything new is written into USER_COLUMNS. Returns
+        True if anything changed. (merge() moves what he already said from a
+        duplicate row onto its survivor; it originates nothing.)
 
         Three callers, all carrying something the USER said: src/sheet.py
         pulling back what he typed into the sheet, src/marks.py applying an
@@ -475,7 +481,7 @@ class Store:
         row = self.conn.execute(
             "SELECT last_run FROM digest_state WHERE name = ?", (name,)
         ).fetchone()
-        return _to_date(row["last_run"]) if row else None
+        return to_date(row["last_run"]) if row else None
 
     def set_last_digest(self, when: date, name: str = "weekly") -> None:
         self.conn.execute(
@@ -494,11 +500,11 @@ class Store:
     def alerted_pairs(self, prefix: str) -> set[tuple[str, str]]:
         """(job_id, kind) for every kind starting with `prefix`. For kinds
         that carry a round or a year in their name ("back-2027")."""
-        cur = self.conn.execute("SELECT job_id, kind FROM alerts_sent")
-        return {
-            (row["job_id"], row["kind"]) for row in cur.fetchall()
-            if row["kind"].startswith(prefix)
-        }
+        cur = self.conn.execute(
+            "SELECT job_id, kind FROM alerts_sent WHERE substr(kind, 1, ?) = ?",
+            (len(prefix), prefix),
+        )
+        return {(row["job_id"], row["kind"]) for row in cur.fetchall()}
 
     def record_alert(self, job_id: str, when: date, kind: str = "urgent") -> None:
         self.conn.execute(
@@ -685,7 +691,7 @@ class Store:
         Same philosophy as migrate_norms(): when the cleaning rules improve,
         rows already in the store are brought up to the new rules in place
         rather than being left at whatever was correct the day they were
-        written. Dedup never re-visits a stored url -- _absorb() only fills an
+        written. Dedup never re-visits a stored url -- absorb() only fills an
         EMPTY one -- so without this a tracking parameter, or a credential
         like Adzuna's `utm_source=<app id>`, stays in the sheet forever.
 
@@ -736,37 +742,24 @@ class Store:
             self.conn.commit()
         return changed
 
-    def backfill_relevance(self, classifier) -> int:
-        """Classify rows that predate the relevance classifier. Idempotent."""
-        from src.relevance import classify_job
+    def _backfill(self, level_column: str, evidence_column: str, classify) -> int:
+        """Classify rows one classifier has never seen. Returns rows written.
 
+        "Never seen" is empty evidence: every classifier states a reason for
+        every verdict, so a blank can only be the ALTER TABLE default on a row
+        stored before that classifier existed. That makes this idempotent and
+        safe to call every run. Rows classified under OLDER RULES are a
+        different problem, and src/reclassify.py's.
+        """
         rows = self.conn.execute(
-            "SELECT * FROM jobs WHERE relevance_evidence = ''"
+            f"SELECT * FROM jobs WHERE {evidence_column} = ''"
         ).fetchall()
         for row in rows:
             job = row_to_job(row)
-            result = classify_job(job, classifier)
+            result = classify(job)
             self.conn.execute(
-                "UPDATE jobs SET relevance = ?, relevance_evidence = ? WHERE id = ?",
-                (result.level, result.evidence, job.id),
-            )
-        if rows:
-            self.conn.commit()
-        return len(rows)
-
-    def backfill_relocation(self, classifier) -> int:
-        """Classify rows that predate the relocation classifier. Idempotent."""
-        from src.relocation import classify_job
-
-        rows = self.conn.execute(
-            "SELECT * FROM jobs WHERE relocation_evidence = ''"
-        ).fetchall()
-        for row in rows:
-            job = row_to_job(row)
-            result = classify_job(job, classifier)
-            self.conn.execute(
-                "UPDATE jobs SET relocation_support = ?, relocation_evidence = ? "
-                "WHERE id = ?",
+                f"UPDATE jobs SET {level_column} = ?, {evidence_column} = ? "
+                f"WHERE id = ?",
                 (result.level, result.evidence, job.id),
             )
         if rows:
@@ -774,46 +767,70 @@ class Store:
         return len(rows)
 
     def backfill_role_levels(self, classifier) -> int:
-        """Classify rows that predate the role-level classifier.
-
-        Only rows never classified are touched (empty evidence), so this is
-        idempotent and safe to call every run. Without it the 435 rows stored
-        before this feature existed would sit at the ALTER TABLE default of
-        `unclear` forever, and the digest gate would hide all of them.
-        """
+        """Without this the 435 rows stored before the role-level gate existed
+        would sit at `unclear` forever, and the digest gate would hide all of
+        them."""
         from src.rolelevel import classify_job
 
-        rows = self.conn.execute(
-            "SELECT * FROM jobs WHERE role_level_evidence = ''"
-        ).fetchall()
-        for row in rows:
-            job = row_to_job(row)
-            result = classify_job(job, classifier)
-            self.conn.execute(
-                "UPDATE jobs SET role_level = ?, role_level_evidence = ? WHERE id = ?",
-                (result.level, result.evidence, job.id),
-            )
-        if rows:
-            self.conn.commit()
-        return len(rows)
+        return self._backfill(
+            "role_level", "role_level_evidence",
+            lambda job: classify_job(job, classifier),
+        )
+
+    def backfill_relevance(self, classifier) -> int:
+        from src.relevance import classify_job
+
+        return self._backfill(
+            "relevance", "relevance_evidence",
+            lambda job: classify_job(job, classifier),
+        )
+
+    def backfill_relocation(self, classifier) -> int:
+        from src.relocation import classify_job
+
+        return self._backfill(
+            "relocation_support", "relocation_evidence",
+            lambda job: classify_job(job, classifier),
+        )
 
     def merge(self, keep: Job, drop: Job) -> None:
-        """Fold `drop` into `keep`, preserving the older identity.
+        """Fold the stored row `drop` into the stored row `keep`, then remove
+        `drop`. For two rows better normalisation has shown to be one job.
 
-        User-owned data on `drop` is carried over only where `keep` has none,
-        so a merge can never silently discard something the user typed.
+        The listing's own fields fold exactly as they do when a fresh sighting
+        lands on a stored row (dedupe.absorb): every source id, the earliest
+        first_seen, the LATEST last_seen, the fuller description, a url or a
+        deadline where `keep` had none. Taking them from `keep` alone made the
+        survivor look as stale as its older half, and aging is keyed on
+        last_seen.
+
+        What he said about `drop` is carried over only where `keep` has
+        nothing, so a merge can never discard something the user typed -- and
+        a status travels WITH the day he said it. Without `status_date` a
+        rescued `not yet` was held for ever (surfacing.is_held reads a missing
+        date as "this year"), and a rescued `applied` could not be told from
+        an answer to a later round.
+
+        What he has been SHOWN follows the survivor too. `alerts_sent` is
+        keyed on the job id, so a listing already in a digest, or already
+        alerted on, would otherwise come back as never seen.
         """
-        keep.source_ids = ",".join(sorted(keep.source_id_set | drop.source_id_set))
-        keep.all_sources = ",".join(sorted(keep.all_source_set | drop.all_source_set))
-        if drop.first_seen and (not keep.first_seen or drop.first_seen < keep.first_seen):
-            keep.first_seen = drop.first_seen
+        from src.dedupe import absorb
+
+        absorb(keep, drop)
 
         rescued: dict[str, object] = {}
         if keep.status in ("", "new") and drop.status not in ("", "new"):
+            keep.status, keep.status_date = drop.status, drop.status_date
             rescued["status"] = drop.status
+            rescued["status_date"] = (
+                drop.status_date.isoformat() if drop.status_date else None
+            )
         if not keep.applied_date and drop.applied_date:
+            keep.applied_date = drop.applied_date
             rescued["applied_date"] = drop.applied_date.isoformat()
         if not keep.notes and drop.notes:
+            keep.notes = drop.notes
             rescued["notes"] = drop.notes
 
         self.update_computed(keep)
@@ -828,5 +845,12 @@ class Store:
                 f"UPDATE jobs SET {assignments} WHERE id = ?",
                 list(rescued.values()) + [keep.id],
             )
+        # OR IGNORE: where both halves were shown, the survivor's record
+        # stands and the duplicate's is dropped with it below.
+        self.conn.execute(
+            "UPDATE OR IGNORE alerts_sent SET job_id = ? WHERE job_id = ?",
+            (keep.id, drop.id),
+        )
+        self.conn.execute("DELETE FROM alerts_sent WHERE job_id = ?", (drop.id,))
         self.delete(drop.id)
         self.conn.commit()

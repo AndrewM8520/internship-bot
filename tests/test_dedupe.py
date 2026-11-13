@@ -395,3 +395,26 @@ class TestSalaryProvenance:
         stated.salary_min = stated.salary_max = None
         merged, _ = collapse_intra_run([estimated, stated], 0.85)
         assert merged[0].salary_min == 58000
+
+
+def test_ids_that_point_at_two_stored_rows_land_on_the_older_one():
+    """A listing that has merged across sources carries several ids, and
+    they can match DIFFERENT stored rows. Which one won used to depend on the
+    order a set yielded its ids in -- that is, on Python's per-process hash
+    seed -- so two runs over the same data stored different rows."""
+    for attempt in range(20):
+        older = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1",
+                   first_seen=date(2026, 7, 1))
+        newer = mk("Engineering Intern (Sydney)", "Arup Group", "Sydney", "seek:2",
+                   first_seen=date(2026, 8, 1))
+        # Enough ids on the newer row that set order would favour each side
+        # some of the time.
+        newer.source_ids = ",".join(["seek:2"] + [f"linkedin:{attempt}{n}" for n in range(6)])
+        fresh = mk("Engineering Intern", "Arup", "Sydney", "adzuna:1",
+                   first_seen=date(2026, 9, 1))
+        fresh.source_ids = f"adzuna:1,{newer.source_ids}"
+
+        result = reconcile([fresh], [newer, older], threshold=THRESHOLD)
+
+        assert [j.id for j in result.to_update] == [older.id]
+        assert result.to_insert == []

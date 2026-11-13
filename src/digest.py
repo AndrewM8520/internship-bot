@@ -1,10 +1,12 @@
 """The Saturday digest and the urgent alert (PLAN.md s9).
 
-Section order is the plan's, and it is deliberately not score order: a role
-closing on Tuesday outranks a better role closing in a month, because a great
-listing you missed the deadline on is worth exactly zero.
+Section order was the plan's -- deadlines first -- until 2026-11-13. It is
+now NEW FIRST, at his request and on his own marks: a listing about to close
+is usually filled, and what he applies to is what he was shown as new. The
+closing section is still there, below the new ones, because a deadline this
+week is still worth one line.
 
-Two departures from PLAN.md s9, both forced by what the first live run
+Two more departures from PLAN.md s9, both forced by what the first live run
 actually showed:
 
 * s9 has "new and eligible" then "new but unclear". On real data those are
@@ -35,10 +37,11 @@ from src.models import Job
 from src.health import Health
 from src.health import report as health_report
 from src.notify import Message
-from src.store import Store
+from src.store import Store, to_date
 from src import marks
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
     hide_after_days,
+    listed_on,
     is_answered,
     is_back,
     is_expired,
@@ -47,9 +50,6 @@ from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
     is_stale,
     is_surfaced,
 )
-
-#: Statuses that mean "I have already acted on this".
-ACTED = frozenset({"applied", "interviewing", "rejected", "not_interested"})
 
 #: alerts_sent.kind for "a digest showed this listing".
 DIGEST_KIND = "digest"
@@ -121,6 +121,7 @@ def back_note(job: Job) -> str:
     word = {"applied": "you applied", "rejected": "marked rejected",
             "interviewing": "marked interviewing"}.get(job.status, job.status)
     return f"{word} {said:%d %b %Y}" if said else word
+
 
 #: Verdicts that file a listing for a later year rather than reject it.
 FILED_VERDICTS = frozenset({"penultimate_only", "final_year", "graduates_only"})
@@ -217,6 +218,9 @@ class Digest:
     marked: dict[str, int] = field(default_factory=dict)
     #: Marks he sent that matched no listing, as he wrote them.
     unmatched_marks: list[str] = field(default_factory=list)
+    #: The between-digests "new listings" email (build_fresh): the same rows
+    #: and mark links, without the weekly footer.
+    brief: bool = False
 
     @property
     def rendered_ids(self) -> list[str]:
@@ -432,15 +436,9 @@ def build(
         and not (is_expired(j, today) and -_days_left(j, today) > keep_closed)
     ])
 
+    # New first (DECIDED 2026-11-13). The closing section used to lead; see
+    # the module docstring for why it no longer does.
     sections = [
-        _section("closing", f"Closing within {closing_days} days",
-                 "Deadline first. Everything else can wait a week; these cannot.",
-                 closing_soon, caps["closing"], group_min),
-        _section("back", "Open again",
-                 "You answered these once: not for your year group yet, or "
-                 "you applied to an earlier round. They are being advertised "
-                 "again. Tap applied when you have applied to THIS round.",
-                 back, caps["back"], group_min),
         _section("open", "New and open to your year level",
                  "The classifier found explicit language saying all students may apply.",
                  new_open, caps["open"], group_min),
@@ -449,8 +447,18 @@ def build(
                  new_soft, caps["soft"], group_min),
         _section("unknown", "New, year level not stated",
                  "The listing text never said. Most postings are like this — it is "
-                 "not evidence that you are eligible, or that you are not.",
+                 "not evidence that you are eligible, or that you are not. "
+                 "Newest and best first.",
                  new_unknown, caps["unknown"], group_min),
+        _section("back", "Open again",
+                 "You answered these once: not for your year group yet, or "
+                 "you applied to an earlier round. They are being advertised "
+                 "again. Tap applied when you have applied to THIS round.",
+                 back, caps["back"], group_min),
+        _section("closing", f"Closing within {closing_days} days",
+                 "Last call. If one of these is still worth it, it cannot wait "
+                 "a week.",
+                 closing_soon, caps["closing"], group_min),
         _section("earlier", "Still open from earlier weeks, not shown before",
                  "Found before this week but never made it into a digest. Best first.",
                  earlier, caps["earlier"], group_min),
@@ -484,7 +492,7 @@ def build(
 
     urgent = len(closing_soon)
     subject = (
-        f"{urgent} closing soon · {stats['new']} new"
+        f"{stats['new']} new · {urgent} closing soon"
         if urgent else f"{stats['new']} new listings"
     )
 
@@ -574,7 +582,7 @@ def changed_pages(store, config, *, today: date, since: date | None) -> list[Cha
 
     out = []
     for row in rows:
-        changed_on = _to_date(row.get("last_changed"))
+        changed_on = to_date(row.get("last_changed"))
         if changed_on is None or changed_on <= cutoff:
             continue
         # A page we could extract listings from has already contributed them to
@@ -593,15 +601,6 @@ def changed_pages(store, config, *, today: date, since: date | None) -> list[Cha
     return out[:limit]
 
 
-def _to_date(value) -> date | None:
-    if isinstance(value, date):
-        return value
-    try:
-        return date.fromisoformat(str(value))
-    except (TypeError, ValueError):
-        return None
-
-
 def _sheet_url() -> str:
     from src.config import Config
     sheet_id = Config.secret("SHEET_ID", required=False)
@@ -615,7 +614,8 @@ def mark_address() -> str:
 
 
 def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
-    """applied · later · skip, each a mailto: with the mark pre-filled.
+    """applied · later · not yet · skip, each a mailto: with the mark
+    pre-filled.
 
     Several jobs make ONE link per action covering all of them, labelled so:
     an employer's twelve disciplines are one decision, and one tap.
@@ -630,10 +630,6 @@ def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
     label = (f'<span style="color:#888">all {len(jobs)} roles: </span>'
              if len(jobs) > 1 else "")
     return f'<div style="font-size:12px;margin-top:3px">{label}{links}</div>'
-
-
-def _mark_ids_text(jobs: list[Job]) -> str:
-    return " ".join(marks.short_id(j) for j in jobs)
 
 
 # -- rendering ---------------------------------------------------------------
@@ -668,6 +664,22 @@ def _deadline_note(job: Job, today: date) -> str:
     return f"closes in {days}d ({job.closing_date:%a %d %b})"
 
 
+def _age_note(job: Job, today: date) -> str:
+    """"listed 2d ago", while that is recent enough to act on.
+
+    The reason he was given for each row never said how long it had been up,
+    which is the thing he now sorts on. Silent past three weeks: an old date
+    on every backlog row is noise.
+    """
+    listed = listed_on(job)
+    if listed is None:
+        return ""
+    age = (today - listed).days
+    if age < 0 or age > 21:
+        return ""
+    return "listed today" if age == 0 else f"listed {age}d ago"
+
+
 def _seen_tag(section: Section, entry: Entry, digest: Digest) -> str:
     """NEW / seen before, on the closing section only.
 
@@ -687,7 +699,8 @@ def _seen_tag(section: Section, entry: Entry, digest: Digest) -> str:
 
 
 def render_text(digest: Digest) -> str:
-    lines = [f"internship digest — {digest.generated:%a %d %b %Y}"]
+    title = "new listings" if digest.brief else "internship digest"
+    lines = [f"{title} — {digest.generated:%a %d %b %Y}"]
     if digest.since:
         lines.append(f"new since {digest.since:%d %b}")
     if digest.mark_to:
@@ -738,6 +751,7 @@ def render_text(digest: Digest) -> str:
                 job.location or "location unknown",
                 _relocation_note(job),
                 VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict),
+                _age_note(job, digest.generated),
                 note,
             ) if x)
             lines.append(f"         {detail}")
@@ -775,6 +789,10 @@ def render_text(digest: Digest) -> str:
     if digest.is_empty:
         lines.append("Nothing new to show this week.")
         lines.append("")
+
+    if digest.brief:
+        lines.append("The rest, and anything closing, is in Saturday's digest.")
+        return "\n".join(lines)
 
     s = digest.stats
     lines.append("-" * 68)
@@ -818,7 +836,8 @@ def render_html(digest: Digest) -> str:
     body = [
         '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
         'sans-serif;font-size:15px;line-height:1.45;color:#1a1a1a;max-width:680px">',
-        f'<h2 style="margin:0 0 2px;font-size:18px">Internship digest</h2>',
+        f'<h2 style="margin:0 0 2px;font-size:18px">'
+        f'{"New listings" if digest.brief else "Internship digest"}</h2>',
         f'<div style="color:#666;font-size:13px;margin-bottom:18px">'
         f'{digest.generated:%A %d %B %Y}'
         + (f' · new since {digest.since:%d %b}' if digest.since else '')
@@ -920,6 +939,8 @@ def render_html(digest: Digest) -> str:
                    if _relocation_note(job) else '')
                 + f'<div style="color:#666;font-size:13px">'
                 + f'{_esc(VERDICT_LABEL.get(job.eligibility_verdict, ""))}'
+                + (f' · <span style="color:#0a7d33">{_esc(age)}</span>'
+                   if (age := _age_note(job, digest.generated)) else '')
                 + (f' · {note_html}' if note else '')
                 + '</div>'
                 + (f'<div style="color:#888;font-size:12px">'
@@ -957,6 +978,12 @@ def render_html(digest: Digest) -> str:
 
     if digest.is_empty:
         body.append('<p>Nothing new to show this week.</p>')
+
+    if digest.brief:
+        body.append('<div style="color:#888;font-size:12px;margin-top:16px">'
+                    "The rest, and anything closing, is in Saturday's digest."
+                    '</div></div>')
+        return "\n".join(body)
 
     s = digest.stats
     body.append('<hr style="border:0;border-top:1px solid #ddd;margin:24px 0 12px">')
@@ -996,6 +1023,99 @@ def as_message(digest: Digest) -> Message:
         html=render_html(digest),
         text=render_text(digest),
     )
+
+
+# -- new listings, between digests -------------------------------------------
+
+#: Python's weekday(): Saturday, when the weekly digest itself goes out.
+_SATURDAY = 5
+
+
+def fresh_settings(config) -> dict:
+    return {
+        "enabled": bool(config.get("digest.fresh.enabled", True)),
+        "max_age_days": int(config.get("digest.fresh.max_age_days", 7)),
+        "cap": int(config.get("digest.fresh.cap", 10)),
+        "skip_weekdays": [int(d) for d in
+                          (config.get("digest.fresh.skip_weekdays", [_SATURDAY]) or [])],
+    }
+
+
+def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
+    """The listings that went up this week and that no email has shown yet.
+
+    DECIDED 2026-11-13, his words: "recency is very important for
+    applications with such high competition". The ranking already put new
+    listings first, but only on Saturday: one found by Monday's ingest waited
+    five days to be shown, and of the 10 applications he had made, 8 were to
+    listings he first saw as new. So each ingest now sends what it found.
+
+    Same population rules as the digest's "new" sections -- live, unanswered,
+    never shown -- narrowed to listings actually listed within
+    `max_age_days` (surfacing.listed_on), so the first run does not empty
+    the backlog into his inbox and a rule change that surfaces old rows does
+    not announce them as new. Best first, and score already favours the
+    newest.
+
+    What this shows is recorded exactly as a digest's rows are
+    (record_shown), so Saturday's digest carries on from here instead of
+    repeating it.
+    """
+    today = today or date.today()
+    settings = fresh_settings(config)
+    hide_after = hide_after_days(config)
+    shown_before = frozenset(store.already_alerted(DIGEST_KIND))
+
+    def is_fresh(job: Job) -> bool:
+        listed = listed_on(job)
+        return listed is not None and 0 <= (today - listed).days <= settings["max_age_days"]
+
+    fresh = _rank([
+        j for j in store.all_jobs()
+        if is_live(j, today, hide_after)
+        and j.id not in shown_before
+        and _open_and_unacted(j, today)
+        and not is_back(j, today)             # the digest's "open again" explains those
+        and is_fresh(j)
+    ])
+    section = _section(
+        "fresh", "New since the last email",
+        "Listed in the last few days and not shown to you before. Newest "
+        "and best first.",
+        fresh, settings["cap"], int(config.get("digest.group_min", 3)),
+    )
+    shown = len(section.entries)
+    more = f" (+{section.hidden} more on Saturday)" if section.hidden else ""
+    return Digest(
+        sections=[section],
+        subject=f"[internships] {shown} new listing{'s' if shown != 1 else ''}{more}",
+        stats={},
+        generated=today,
+        since=None,
+        mark_to=mark_address(),
+        brief=True,
+    )
+
+
+def send_fresh(store: Store, config, mailer, *, today: date | None = None) -> Digest | None:
+    """Send the new-listings email if there is anything to put in it.
+
+    Not on the digest's own day (`skip_weekdays`): Saturday's 07:30 ingest is
+    ninety minutes ahead of the digest, which shows the same rows with
+    everything else around them. Recorded only on a real send, like every
+    other email here.
+    """
+    today = today or date.today()
+    settings = fresh_settings(config)
+    if not settings["enabled"] or today.weekday() in settings["skip_weekdays"]:
+        return None
+    digest = build_fresh(store, config, today=today)
+    if not digest.rendered_ids:
+        return None
+    mailer.send(as_message(digest))
+    if not getattr(mailer, "dry_run", False):
+        record_shown(store, digest)
+    return digest
 
 
 # -- urgent alert ------------------------------------------------------------

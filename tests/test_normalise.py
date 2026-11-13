@@ -190,3 +190,54 @@ def test_a_country_in_the_company_name_does_not_outvote_a_real_location():
                             title="Barminco HD Fitters USA")[2] == "other_state"
     assert resolve_location("", company="GHD New Zealand",
                             title="Summer Internship Program")[2] == "offshore"
+
+
+def test_equal_length_names_are_tried_in_a_fixed_order():
+    """The vocabularies are sets and Python randomises string hashing per
+    process, so ordering by length alone made the city of "Botany, Sydney
+    NSW" depend on the interpreter's seed."""
+    from src.normalise import _longest_first
+
+    assert _longest_first({"sydney", "botany", "north sydney", "ryde"}) == [
+        "north sydney", "botany", "sydney", "ryde"]
+    assert normalise_location("Botany, Sydney NSW") == ("botany", "nsw", "sydney_metro")
+    assert normalise_location("Mascot, Sydney NSW (Hybrid)")[0] == "mascot"
+
+
+@pytest.mark.parametrize("text,bucket", [
+    ("Australia", "national"),
+    ("Remote", "national"),
+    ("Work from home", "national"),
+    ("Western Australia", "other_state"),      # a state, not the country
+    ("Remote, NSW", "nsw_regional"),           # the state it names wins
+])
+def test_national_terms_only_answer_when_no_state_does(text, bucket):
+    assert normalise_location(text)[2] == bucket
+
+
+@pytest.mark.parametrize("text,expected", [
+    # Adzuna's area array for a job in Ulverstone, Tasmania. The NSW Central
+    # Coast used to win, and a Tasmanian casual job reached the digest as
+    # commutable.
+    ("Australia, Tasmania, Central Coast, Ulverstone", ("", "tas", "other_state")),
+    ("Australia, Western Australia, Perth Region, Liverpool", ("perth", "wa", "other_state")),
+    ("Australia, Queensland, Brisbane Region, Ryde", ("brisbane", "qld", "other_state")),
+    ("Newcastle, VIC", ("", "vic", "other_state")),
+    # NSW named, or no state named: unchanged.
+    ("Australia, New South Wales, Central Coast, Gosford", ("central coast", "nsw", "nsw_regional")),
+    ("Central Coast NSW", ("central coast", "nsw", "nsw_regional")),
+    ("Liverpool", ("liverpool", "nsw", "sydney_metro")),
+    ("Sydney NSW or Melbourne VIC", ("sydney", "nsw", "sydney_metro")),
+])
+def test_a_named_state_outranks_a_suburb_that_shares_a_name(text, expected):
+    assert normalise_location(text) == expected
+
+
+@pytest.mark.parametrize("a,b", [
+    ("EQUANS ANZ", "Equans"),
+    ("Anduril Industries", "Anduril"),
+    ("Cummins Asia Pacific", "Cummins Inc."),
+    ("Motion APAC", "Motion Asia Pacific"),
+])
+def test_a_regional_tail_does_not_split_one_employer(a, b):
+    assert normalise_company(a) == normalise_company(b)

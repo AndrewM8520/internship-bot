@@ -8,8 +8,8 @@ They are a weighted average, renormalised over whichever ones are applicable,
 so a core factor with no data is dropped from both numerator and denominator
 rather than scored as zero.
 
-BONUS factors (closing urgency, relocation, freshness, watchlist, salary) are
-additive on top. Absent data contributes exactly nothing.
+BONUS factors (recency, closing urgency, relocation, freshness, watchlist,
+salary) are additive on top. Absent data contributes exactly nothing.
 
 The split matters because pure renormalisation misbehaves on bonus-shaped
 data: adding an applicable factor whose value is below the running average
@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
-from src.surfacing import days_unseen
+from src.surfacing import days_unseen, listed_on
 from src.textmatch import word_present as _word_present
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
@@ -54,6 +54,10 @@ FACTOR_KINDS = {
     "relocation": BONUS,
     # Aging, for listings that state no deadline. Negative or nothing.
     "freshness": BONUS,
+    # How recently it went up. Positive or nothing. Not the mirror of
+    # freshness: that asks whether anyone still SEES the listing, this asks
+    # how long it has been open.
+    "recency": BONUS,
 }
 
 
@@ -115,6 +119,11 @@ class Scorer:
         self.freshness_steps = sorted(
             (int(days), float(value))
             for days, value in (fresh.get("steps", {}) or {}).items()
+        )
+
+        self.recency_steps = sorted(
+            (int(days), float(value))
+            for days, value in (config.get("scoring.recency.steps", {}) or {}).items()
         )
 
         reloc = config.get("scoring.relocation", {}) or {}
@@ -279,6 +288,35 @@ class Scorer:
             return Factor("freshness", 0.0, weight, False, "seen recently")
         return Factor("freshness", value, weight, True, f"not seen for {unseen}d")
 
+    def _recency(self, job: Job) -> Factor:
+        """Newly listed roles first (DECIDED 2026-11-13, his words: "it's
+        better to apply when they just come out").
+
+        Six weeks of his marks, read against what the emails had shown him:
+        of 20 urgent alerts -- each a deadline inside five days -- he applied
+        to 2 and skipped or deferred 16, and by then, as he put it, "the
+        positions are usually filled". What he applied to, he had mostly
+        been shown as NEW. So how long a listing has been up now earns more
+        than how soon it closes.
+
+        Dated from surfacing.listed_on. Stepped for the reason freshness is:
+        so scores hold still between steps. Not applicable once the deadline
+        has passed -- a closed listing is not news however recently it was
+        posted -- or past the last step, where it simply says nothing.
+        """
+        weight = self.weights.get("recency", 0.15)
+        listed = listed_on(job)
+        if listed is None or not self.recency_steps:
+            return Factor("recency", 0.0, weight, False, "listing date unknown")
+        if job.closing_date is not None and job.closing_date < self.today:
+            return Factor("recency", 0.0, weight, False, "closed")
+        age = max(0, (self.today - listed).days)
+        for days, value in self.recency_steps:
+            if age <= days:
+                detail = "listed today" if age == 0 else f"listed {age}d ago"
+                return Factor("recency", value, weight, value > 0, detail)
+        return Factor("recency", 0.0, weight, False, f"listed {age}d ago")
+
     def is_watchlisted(self, company_norm: str) -> bool:
         # src/watchlist.py owns the matching as well as the list, so this and
         # src/relevance.py cannot answer it differently.
@@ -329,6 +367,7 @@ class Scorer:
             self._location(job),
             self._relocation(job),
             self._freshness(job),
+            self._recency(job),
             self._watchlist(job),
             self._salary(job),
             self._source(job),
@@ -362,7 +401,7 @@ class Scorer:
         reason = "; ".join(
             f"{name} {by_name[name].detail} ({pts:+.0f})" for name, pts in positives[:3]
         ) or "no positive signal"
-        # Only the three biggest are named -- eight factors would be a
+        # Only the three biggest are named -- ten factors would be a
         # paragraph, not a reason -- but the rest are accounted for, so the
         # numbers shown add up to the number shown.
         if positives[3:]:

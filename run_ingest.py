@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
-"""Ingest entrypoint: Adzuna + Gmail alert mail -> SQLite -> console.
+"""Ingest entrypoint: Adzuna + Gmail alert mail + careers pages -> SQLite,
+then his email marks, urgent alerts, follow-up reminders and the sheet sync.
 
     python run_ingest.py                      # live fetch, every source
     python run_ingest.py --sources adzuna     # one source only
     python run_ingest.py --replay             # cached Adzuna JSON, zero API calls
     python run_ingest.py --replay-mail        # cached .eml, no mailbox connection
+    python run_ingest.py --replay-watchlist   # cached careers pages, zero requests
+    python run_ingest.py --no-sheet --no-email   # store only: no sheet, no mail
+    python run_ingest.py --db copy.db         # against a scratch copy of the store
     python run_ingest.py --limit 10           # cap listings shown per section
     python run_ingest.py --json               # machine-readable, for eyeballing dedup
 
-No Google Sheet and no email digest yet -- those are Phases 3 and 7. See
-PLAN.md s11.
+The order of the steps in main() is load-bearing; CLAUDE.md "The pipeline"
+says why. The weekly digest is a separate entrypoint (run_digest.py) so a
+broken ingest cannot take it down.
 """
 
 from __future__ import annotations
@@ -20,7 +25,12 @@ import time
 from datetime import date
 
 from src.config import MissingSecret, ensure_data_dirs, load_config
-from src.dedupe import find_duplicate_pairs, reconcile
+from src.dedupe import (
+    DEFAULT_ROUND_GAP_DAYS,
+    DEFAULT_ROUND_GAP_DAYS_DATED,
+    find_duplicate_pairs,
+    reconcile,
+)
 from src import health
 from src.ingest import adzuna, gmail
 from src.ingest import marks as marks_ingest
@@ -87,6 +97,33 @@ def _requested(args) -> set[str] | None:
     return {s.strip() for s in args.sources.split(",") if s.strip()}
 
 
+def _best_effort(what: str, step, default=None):
+    """Run one step that talks to something outside the store, and never let
+    it fail the run.
+
+    Every step below comes after the fetch: by then the ingest has spent
+    Adzuna quota and (mostly) written to SQLite, and an SMTP outage, a Sheets
+    503 or a careers page behind a new bot wall must not cost that. So the
+    failure is printed and the run carries on -- the next run retries, since
+    none of these steps records success before it has succeeded. What the
+    reader needs to know about a source that stays down reaches him through
+    src/health.py and the digest, not through this message.
+    """
+    try:
+        return step()
+    except MissingSecret as exc:
+        print(f"\nskipping {what}: {exc}\n", file=sys.stderr)
+    except Exception as exc:
+        print(f"\n{what} failed (the run itself is fine): {exc}\n", file=sys.stderr)
+    return default
+
+
+def _mailer(config, args):
+    from src.notify import DryRunMailer, Mailer
+
+    return DryRunMailer() if args.dry_run_email else Mailer(config)
+
+
 def _fire_urgent(config, store, args):
     """Send urgent alerts for anything closing inside the window.
 
@@ -99,17 +136,14 @@ def _fire_urgent(config, store, args):
     the window purely because time passed, and would never be looked at
     again. The alerts_sent table is what stops repeats, so widening the scan
     costs nothing and closes that gap.
-
-    Failures are swallowed and reported: the ingest has already written to
-    SQLite and spent API quota, and an SMTP outage must not cost that.
     """
     if args.no_email:
         return []
-    try:
-        from src.digest import send_urgent
-        from src.notify import DryRunMailer, Mailer
 
-        mailer = DryRunMailer() if args.dry_run_email else Mailer(config)
+    def step():
+        from src.digest import send_urgent
+
+        mailer = _mailer(config, args)
         sent = send_urgent(store, store.all_jobs(), config, mailer)
         if sent and not args.dry_run_email:
             # Both numbers, because they differ: one employer's twelve
@@ -120,12 +154,30 @@ def _fire_urgent(config, store, args):
             covers = "" if listings == len(sent) else f" covering {listings} listing(s)"
             print(f"\n  sent {len(sent)} urgent alert(s){covers} to {mailer.to}")
         return sent
-    except MissingSecret as exc:
-        print(f"\nskipping urgent alerts: {exc}\n", file=sys.stderr)
-    except Exception as exc:
-        print(f"\nurgent alert failed (the run itself is fine): {exc}\n",
-              file=sys.stderr)
-    return []
+
+    return _best_effort("urgent alerts", step, [])
+
+
+def _fire_fresh(config, store, args):
+    """Email what this run found that is new (digest.build_fresh).
+
+    After the marks, so nothing he has answered is offered, and after the
+    urgent alerts. The Saturday digest is still the full picture; this is
+    what stops a Monday listing waiting for it.
+    """
+    if args.no_email:
+        return None
+
+    def step():
+        from src.digest import send_fresh
+
+        mailer = _mailer(config, args)
+        sent = send_fresh(store, config, mailer)
+        if sent and not args.dry_run_email:
+            print(f"\n  sent {len(sent.rendered_ids)} new listing(s) to {mailer.to}")
+        return sent
+
+    return _best_effort("the new-listings email", step)
 
 
 def _fire_followups(config, store, args):
@@ -133,89 +185,73 @@ def _fire_followups(config, store, args):
 
     After the marks (an `applied` sent this week starts its clock; an
     `interviewing` or `rejected` stops it) and after the urgent alerts (a
-    deadline matters more than a nudge). Same swallow-and-report rule as the
-    urgent path: an SMTP failure must not cost the run.
+    deadline matters more than a nudge).
     """
     if args.no_email:
         return []
-    try:
+
+    def step():
         from src import followup
         from src.digest import mark_address
-        from src.notify import DryRunMailer, Mailer
 
-        mailer = DryRunMailer() if args.dry_run_email else Mailer(config)
-        sent = followup.send(store, store.all_jobs(), config, mailer,
+        sent = followup.send(store, store.all_jobs(), config, _mailer(config, args),
                              mark_to=mark_address())
         if sent and not args.dry_run_email:
             print(f"\n  sent a follow-up reminder covering {len(sent)} application(s)")
         return sent
-    except MissingSecret as exc:
-        print(f"\nskipping follow-up reminders: {exc}\n", file=sys.stderr)
-    except Exception as exc:
-        print(f"\nfollow-up reminder failed (the run itself is fine): {exc}\n",
-              file=sys.stderr)
-    return []
+
+    return _best_effort("follow-up reminders", step, [])
 
 
 def _apply_marks(config, store, args, requested):
-    """Read his applied / later / skip emails and write the statuses.
+    """Read his applied / later / not yet / skip emails and write the statuses.
 
     After the store is up to date and BEFORE the urgent alerts and the sheet:
     an `applied` sent on Tuesday must silence Wednesday's urgent alert for
     that deadline, and the sheet push should carry the new status out.
 
-    Failures are swallowed and reported, like every other network step
-    here: a mailbox hiccup must not cost a run that has already stored
-    everything it fetched. The watermark did not move, so the marks are
-    simply read next time.
+    If it fails the watermark has not moved, so the marks are simply read
+    next time.
     """
     if requested is not None and "marks" not in requested:
         return None
-    try:
-        return marks_ingest.fetch(config, store, replay=args.replay_mail)
-    except MissingSecret as exc:
-        print(f"\nskipping marks: {exc}\n", file=sys.stderr)
-    except Exception as exc:
-        print(f"\nreading marks failed (the run itself is fine): {exc}\n",
-              file=sys.stderr)
-    return None
+    return _best_effort(
+        "reading marks",
+        lambda: marks_ingest.fetch(config, store, replay=args.replay_mail),
+    )
 
 
 def _check_watchlist(config, store, args, requested):
     """Check the employer careers pages (PLAN.md s6, Phase 9).
 
-    Failures are swallowed and reported, for the same reason the sheet sync
-    and the urgent alerts are. This is twenty HTTP requests to sites nobody
-    here controls; one of them being down, slow or newly behind a bot wall
-    must not cost a run that has already spent Adzuna quota. Every employer
-    keeps its previous hash, so the next run simply picks it up.
+    Twenty HTTP requests to sites nobody here controls. If the pass fails
+    every employer keeps its previous hash, so the next run simply picks it
+    up. Returns (stats, jobs).
     """
     if args.no_watchlist or not config.get("watchlist_check.enabled", True):
         return None, []
     if requested is not None and "watchlist" not in requested:
         return None, []
-    try:
+
+    def step():
         jobs, stats = watchlist_ingest.fetch(
             config, store, replay=args.replay_watchlist
         )
         return stats, jobs
-    except Exception as exc:
-        print(f"\nwatchlist check failed (the run itself is fine): {exc}\n",
-              file=sys.stderr)
-    return None, []
+
+    return _best_effort("the watchlist check", step, (None, []))
 
 
 def _sync_sheet(config, store, args):
     """Push the run's results to the Google Sheet, if it is configured.
 
-    Every failure here is swallowed and reported. A sheet that is misconfigured,
-    rate-limited or simply unreachable must never fail the ingest that has
-    already spent API quota and already written to SQLite -- the sheet is a
-    projection, and a projection can be rebuilt on the next run.
+    The sheet is a projection, and a projection can be rebuilt on the next
+    run.
     """
     if args.no_sheet or not config.get("sheets.enabled", False):
         return None
-    try:
+
+    def step():
         from src.sheet import (
             HEADERS, TOP_HEADERS, SheetSync, TopView, open_named, open_spreadsheet,
         )
@@ -223,8 +259,7 @@ def _sync_sheet(config, store, args):
         worksheet = open_named(
             spreadsheet, config.get("sheets.worksheet", "jobs"), cols=len(HEADERS)
         )
-        sync = SheetSync(worksheet, store)
-        stats = sync.sync()
+        stats = SheetSync(worksheet, store).sync()
         # After sync(), so the ranked tab reflects this cycle's phone edits.
         title = config.get("sheets.top_worksheet", "top")
         if title:
@@ -233,11 +268,8 @@ def _sync_sheet(config, store, args):
                 store, config,
             ).write()
         return stats
-    except MissingSecret as exc:
-        print(f"\nskipping sheet sync: {exc}\n", file=sys.stderr)
-    except Exception as exc:
-        print(f"\nsheet sync failed (the run itself is fine): {exc}\n", file=sys.stderr)
-    return None
+
+    return _best_effort("the sheet sync", step)
 
 
 def main(argv=None) -> int:
@@ -338,9 +370,10 @@ def main(argv=None) -> int:
         existing = store.all_jobs()
         result = reconcile(
             jobs, existing, threshold=threshold,
-            round_gap_days=int(config.get("dedupe.new_round_gap_days", 21)),
-            round_gap_days_dated=int(
-                config.get("dedupe.new_round_gap_days_dated", 10)),
+            round_gap_days=int(config.get(
+                "dedupe.new_round_gap_days", DEFAULT_ROUND_GAP_DAYS)),
+            round_gap_days_dated=int(config.get(
+                "dedupe.new_round_gap_days_dated", DEFAULT_ROUND_GAP_DAYS_DATED)),
         )
 
         touched = result.to_insert + result.to_update
@@ -375,6 +408,7 @@ def main(argv=None) -> int:
         # Before the sheet: a deadline four days out matters more than a
         # spreadsheet refresh, and the sheet is the more likely to fail.
         _fire_urgent(config, store, args)
+        _fire_fresh(config, store, args)
         _fire_followups(config, store, args)
         sheet_stats = _sync_sheet(config, store, args)
 

@@ -85,7 +85,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     best: dict[str, dict] = {}
     for href, anchor_text, block in blocks:
         job_id = _job_id(href)
-        lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
+        lines = mime.text_lines(block)
         lines = [ln for ln in lines if not _BADGE.match(ln)]
         if job_id not in best:
             order.append(job_id)

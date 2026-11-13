@@ -379,6 +379,23 @@ class TestTopView:
         view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
         assert [j.id for j in view.rows()] == [kept.id]
 
+    def test_a_rejection_only_hides_the_round_it_was_for(self, store):
+        """`rejected` answers a round (surfacing.is_answered). The tab used to
+        test the status alone, so a position that opened again stayed off
+        it. `skip` is still for good."""
+        from src.sheet import TopView
+
+        reopened = _surfaced(store, source_ids="a:1", status="rejected",
+                             status_date=date(2026, 6, 1),
+                             round_started=date(2026, 7, 30))
+        _surfaced(store, source_ids="a:2", status="rejected",
+                  status_date=date(2026, 7, 31), round_started=date(2026, 7, 30))
+        _surfaced(store, source_ids="a:3", status="not_interested",
+                  status_date=date(2026, 6, 1), round_started=date(2026, 7, 30))
+
+        view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY, dry_run=True)
+        assert [j.id for j in view.rows()] == [reopened.id]
+
     def test_it_is_capped(self, store):
         from src.sheet import TopView
 
@@ -504,3 +521,16 @@ class TestTopViewShowsOnlyWhatIsLive:
         view = TopView(FakeTopWorksheet(), store, _config(), today=TOP_TODAY,
                        dry_run=True)
         assert [j.id for j in view.rows()] == [job.id]
+
+
+def test_the_summary_lists_every_valid_status(capsys):
+    """It printed a hand-written list that predated `not_yet`, so the one
+    message explaining a rejected status left out a status that is valid."""
+    from src.report import print_sheet_summary
+    from src.sheet import SyncStats
+    from src.store import VALID_STATUSES
+
+    print_sheet_summary(SyncStats(invalid_statuses=["abc: 'maybe'"]))
+    out = capsys.readouterr().out
+    for status in VALID_STATUSES:
+        assert status in out

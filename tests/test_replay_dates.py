@@ -40,3 +40,17 @@ def test_adzuna_replay_stamps_the_cached_runs_date(tmp_path, monkeypatch):
     assert stats.replayed_from == "20260801T000000Z"
     assert [j.last_seen for j in jobs] == [date(2026, 8, 1)]
     assert [j.first_seen for j in jobs] == [date(2026, 8, 1)]
+
+
+def test_the_newest_cached_run_is_the_last_run_id(tmp_path):
+    from src.ingest import new_run_id, newest_run
+
+    assert newest_run(tmp_path / "never-created") is None
+    assert newest_run(tmp_path) is None
+    for name in ("20260801T000000Z", "20261018T064946Z", "20260925T024726Z"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "20991231T000000Z.txt").write_text("a file is not a run")
+    assert newest_run(tmp_path) == "20261018T064946Z"
+    # A new run id sorts after every older one and reads back as a date.
+    assert new_run_id() > "20261018T064946Z"
+    assert run_date(new_run_id(), date(2000, 1, 1)) != date(2000, 1, 1)

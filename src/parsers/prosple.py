@@ -138,7 +138,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
         key = _job_key(href)
         if not key:
             continue
-        lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
+        lines = mime.text_lines(block)
         lines = [ln for ln in lines if not _PROMOTED.match(ln)]
         entry = found.setdefault(
             key, {"href": href, "company": "", "title": "", "lines": []}

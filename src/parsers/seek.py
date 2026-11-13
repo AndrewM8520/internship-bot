@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import re
 from datetime import date
+from functools import lru_cache
 from email.message import Message
 
 from src.models import Job
@@ -89,6 +90,13 @@ _CASUAL_SEARCHES: tuple[str, ...] | None = None
 def _casual_searches() -> tuple[str, ...]:
     if _CASUAL_SEARCHES is not None:
         return _CASUAL_SEARCHES
+    return _configured_casual_searches()
+
+
+@lru_cache(maxsize=1)
+def _configured_casual_searches() -> tuple[str, ...]:
+    """Read once per process: this used to load and parse config.yaml again
+    for every Seek message in a run."""
     from src.config import load_config
     try:
         names = load_config().get("seek.casual_searches", []) or []
@@ -197,7 +205,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     seen: set[tuple[str, str]] = set()
 
     for href, title, block in mime.anchor_blocks(body, _keep):
-        lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
+        lines = mime.text_lines(block)
         company, location, posted = _fields(lines, title, today)
         title = _title(title)
         if not company or not location:

@@ -21,8 +21,8 @@ of those had a complete description -- they are snippet matches. So silence
 here means the text ran out, not that the employer will not pay.
 
 That distinction is why the scoring penalty for silence lives in src/score.py
-and is deliberately a multiplier rather than a filter: a silent interstate
-role sinks, it does not vanish. It stays in the sheet, and one line in its
+and is deliberately a score adjustment rather than a filter: a silent
+interstate role sinks, it does not vanish. It stays in the sheet, and one line in its
 score_reason says why it sank, so the ranking can be argued with.
 """
 
@@ -30,6 +30,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+
+from src.textmatch import first_match
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
 RULES_VERSION = 1
@@ -155,25 +157,17 @@ class RelocationClassifier:
         self.signals = [re.compile(p, re.IGNORECASE) for p in signals]
         self.negators = [re.compile(p, re.IGNORECASE) for p in negators]
 
-    @staticmethod
-    def _first(patterns, text: str) -> str | None:
-        for pattern in patterns:
-            found = pattern.search(text)
-            if found:
-                return found.group(0)
-        return None
-
     def classify(self, title: str, description: str = "") -> RelocationResult:
         text = f"{title or ''} {description or ''}".strip()
         if not text:
             return RelocationResult(UNCLEAR, "no text to read")
 
         # Negators first: they contain the positive words by construction.
-        refused = self._first(self.negators, text)
+        refused = first_match(self.negators, text)
         if refused:
             return RelocationResult(REFUSED, f'"{refused}"')
 
-        hit = self._first(self.signals, text)
+        hit = first_match(self.signals, text)
         if hit:
             return RelocationResult(PROVIDED, f'"{hit}"')
 

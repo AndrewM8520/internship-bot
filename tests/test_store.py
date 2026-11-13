@@ -201,6 +201,81 @@ def test_merge_does_not_overwrite_existing_user_data(store):
     assert got.notes == "mine"
 
 
+def test_a_merged_status_keeps_the_day_he_said_it(store):
+    """`not yet` is timed from status_date, and a missing date reads as "this
+    year" -- so a status rescued WITHOUT its date was held for ever."""
+    from src.surfacing import is_held
+
+    keep = _job(source_ids="adzuna:1")
+    drop = _job(source_ids="seek:99")
+    store.insert(keep)
+    store.insert(drop)
+    store.set_user_columns(drop.id, status="not_yet", when=date(2026, 9, 29))
+    store.conn.commit()
+
+    store.merge(store.get(keep.id), store.get(drop.id))
+
+    got = store.get(keep.id)
+    assert (got.status, got.status_date) == ("not_yet", date(2026, 9, 29))
+    assert is_held(got, date(2026, 12, 31))
+    assert not is_held(got, date(2027, 1, 1))       # the hold ends with the year
+
+
+def test_a_merge_carries_what_he_has_already_been_shown(store):
+    """alerts_sent is keyed on the job id. Left behind on the dropped row,
+    a listing a digest had shown came back as never seen."""
+    keep = _job(source_ids="adzuna:1")
+    drop = _job(source_ids="seek:99")
+    store.insert(keep)
+    store.insert(drop)
+    store.record_alert(drop.id, date(2026, 8, 8), "digest")
+    store.record_alert(drop.id, date(2026, 8, 9), "urgent")
+    store.record_alert(keep.id, date(2026, 8, 1), "urgent")    # both halves alerted
+
+    store.merge(store.get(keep.id), store.get(drop.id))
+
+    assert keep.id in store.already_alerted("digest")
+    assert keep.id in store.already_alerted("urgent")
+    left = store.conn.execute(
+        "SELECT COUNT(*) FROM alerts_sent WHERE job_id = ?", (drop.id,)
+    ).fetchone()[0]
+    assert left == 0
+
+
+def test_a_merge_folds_the_listing_the_way_a_fresh_sighting_does(store):
+    """The survivor is as recently seen as its newer half -- aging is keyed
+    on last_seen -- and keeps the full description and the deadline wherever
+    they were."""
+    keep = _job(source_ids="adzuna:1", last_seen=date(2026, 8, 1), url="",
+                description="A long teaser that runs on and on and on.")
+    drop = _job(source_ids="watchlist:arup:R1", all_sources="watchlist",
+                first_seen=date(2026, 8, 20), last_seen=date(2026, 9, 15),
+                url="https://example.com/r1", description="The full ad.",
+                description_is_complete=True, closing_date=date(2026, 10, 1))
+    store.insert(keep)
+    store.insert(drop)
+    store.conn.commit()
+
+    store.merge(store.get(keep.id), store.get(drop.id))
+
+    got = store.get(keep.id)
+    assert got.first_seen == date(2026, 8, 1)
+    assert got.last_seen == date(2026, 9, 15)
+    assert got.url == "https://example.com/r1"
+    assert (got.description, got.description_is_complete) == ("The full ad.", True)
+    assert got.closing_date == date(2026, 10, 1)
+
+
+def test_alerted_pairs_matches_on_the_prefix_only(store):
+    job = _job()
+    store.insert(job)
+    for kind in ("urgent", "urgent-2026-10-01", "back-2027", "digest"):
+        store.record_alert(job.id, date(2026, 10, 2), kind)
+    assert store.alerted_pairs("urgent") == {
+        (job.id, "urgent"), (job.id, "urgent-2026-10-01")}
+    assert store.alerted_pairs("back-") == {(job.id, "back-2027")}
+
+
 def test_update_scores_touches_only_the_score_columns(store):
     """A rescore must not be able to make a listing look recently seen --
     aging is keyed on last_seen -- or to touch anything the user typed."""

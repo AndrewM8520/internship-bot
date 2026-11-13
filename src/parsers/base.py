@@ -25,9 +25,8 @@ from src.models import Job
 from src.normalise import (
     NORM_VERSION,
     normalise_company,
-    normalise_location,
-    resolve_location,
     normalise_title,
+    resolve_location,
 )
 from src.parsers.links import clean as clean_url
 from src.parsers.links import native_id

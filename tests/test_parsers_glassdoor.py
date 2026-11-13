@@ -89,3 +89,30 @@ class TestRedaction:
     def test_listing_ids_survived_redaction(self, path):
         # `&amp;jobListingId=` was blanked until redact stripped the "amp;".
         assert b"jobListingId=10" in path.read_bytes() or b"jobListingId=3D10" in path.read_bytes()
+
+
+class TestPostedAge:
+    def test_a_floor_is_not_a_date(self):
+        sent = date(2026, 10, 17)
+        assert glassdoor._posted("3d", sent) == date(2026, 10, 14)
+        assert glassdoor._posted("15h", sent) == sent
+        assert glassdoor._posted("Just posted", sent) == sent
+        assert glassdoor._posted("30d+", sent) is None
+        assert glassdoor._posted("1m", sent) is None
+
+    def test_a_card_older_than_thirty_days_is_not_dated_to_the_send(self):
+        """The real alert, with one card's age changed from "3d" to "30d+".
+        `_posted` returned None for it and the caller then substituted the
+        send date -- the one answer the age rules out."""
+        raw = (FIXTURES / "00000119.eml").read_bytes()
+        msg = email.message_from_bytes(raw)
+        for part in msg.walk():
+            if part.get_content_type() == "text/html":
+                html = part.get_payload(decode=True).decode("utf-8")
+                assert html.count(">3d<") == 1
+                del part["Content-Transfer-Encoding"]
+                part.set_payload(html.replace(">3d<", ">30d+<"), charset="utf-8")
+        jobs = glassdoor.parse(msg, TODAY)
+        job = next(j for j in jobs if j.title == "Intern, Critical Facilities")
+        assert job.posted_date is None
+        assert len(jobs) == 11                      # nothing else moved

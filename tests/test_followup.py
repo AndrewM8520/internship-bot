@@ -182,3 +182,27 @@ class TestSend:
         j = self._store_job(store)
         cfg = Config({"followup": {**followup.DEFAULTS, "enabled": False}})
         assert followup.send(store, [j], cfg, DryRunMailer(), today=date(2026, 10, 15)) == []
+
+    def test_applying_again_to_a_new_round_gets_its_own_reminder(self, store, config):
+        """`applied` answers a round. The first round's reminder used to be
+        recorded against the listing, and silenced every later application."""
+        j = self._store_job(store)
+        mailer = DryRunMailer(); mailer.dry_run = False
+        assert followup.send(store, [j], config, mailer, today=date(2026, 10, 15))
+
+        # The position opens again in March and he applies to that round.
+        reopened = date(2027, 3, 1)
+        store.conn.execute("UPDATE jobs SET round_started = ? WHERE id = ?",
+                           (reopened.isoformat(), j.id))
+        again = store.get(j.id)
+        assert followup.send(store, [again], config, mailer,
+                             today=date(2027, 3, 20)) == []     # not applied yet
+        store.set_user_columns(j.id, status="applied", applied_date=date(2027, 3, 5),
+                               when=date(2027, 3, 5))
+        store.conn.commit()
+        again = store.get(j.id)
+
+        assert followup.send(store, [again], config, mailer, today=date(2027, 3, 20))
+        assert followup.send(store, [again], config, mailer,
+                             today=date(2027, 3, 21)) == []     # and only once
+        assert len(mailer.sent) == 2

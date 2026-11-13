@@ -302,7 +302,10 @@ def test_rescore_store_refreshes_a_frozen_deadline(tmp_path):
     config = load_config()
     store = Store(tmp_path / "rescore.db")
     try:
-        job = mk(closing_date=TODAY + timedelta(days=3), first_seen=TODAY,
+        # First seen a month ago, so recency says nothing and the deadline
+        # is one of the three factors the reason names.
+        job = mk(closing_date=TODAY + timedelta(days=3),
+                 first_seen=TODAY - timedelta(days=30),
                  last_seen=TODAY, source_ids="adzuna:1")
         apply_scores([job], Scorer(config, today=TODAY))
         store.insert(job)
@@ -329,3 +332,54 @@ def test_an_unparseable_location_is_not_penalised_as_outside_sydney(scorer):
     assert "outside Sydney" not in result.reason
     known = scorer.score(mk(location_bucket="other_state"))
     assert "outside Sydney" in known.reason          # the decision still stands
+
+
+# -- recency: new listings first (2026-11-13) ---------------------------------
+
+def _recency(scorer, **kw):
+    return next(f for f in scorer.score(mk(**kw)).factors if f.name == "recency")
+
+
+def _days_ago(n):
+    from datetime import timedelta
+    return TODAY - timedelta(days=n)
+
+
+@pytest.mark.parametrize("age,points", [(0, 15), (3, 15), (4, 10.5), (7, 10.5),
+                                        (8, 6), (14, 6), (21, 2.25), (22, 0)])
+def test_recency_steps_down_and_then_says_nothing(scorer, age, points):
+    result = scorer.score(mk(first_seen=_days_ago(age), last_seen=TODAY))
+    assert result.points["recency"] == pytest.approx(points)
+
+
+def test_a_new_listing_outranks_the_same_listing_closing_this_week(scorer):
+    """His point: by the time a deadline is days away the place is usually
+    filled. Found this week beats closes this week."""
+    from datetime import timedelta
+    fresh = scorer.score(mk(first_seen=TODAY, last_seen=TODAY))
+    closing = scorer.score(mk(first_seen=_days_ago(40), last_seen=TODAY,
+                              closing_date=TODAY + timedelta(days=3)))
+    assert fresh.score > closing.score
+    assert "recency listed today (+15)" in fresh.reason
+
+
+def test_recency_dates_from_the_earlier_of_posted_and_first_seen(scorer):
+    """Seek's "Posted on" in a "jobs you may have missed" block is older than
+    first sight and is the truth. An alert's posted date is the day it was
+    SENT, and moves forward with every repeat -- it must never make a
+    month-old listing new again."""
+    old_post = _recency(scorer, first_seen=TODAY, posted_date=_days_ago(30))
+    assert old_post.applicable is False
+    repeat_alert = _recency(scorer, first_seen=_days_ago(30), posted_date=TODAY)
+    assert repeat_alert.applicable is False
+
+
+def test_a_reopened_position_is_as_new_as_its_round(scorer):
+    factor = _recency(scorer, first_seen=_days_ago(300), posted_date=_days_ago(300),
+                      round_started=_days_ago(2))
+    assert (factor.applicable, factor.value) == (True, 1.0)
+
+
+def test_a_closed_listing_earns_no_recency(scorer):
+    factor = _recency(scorer, first_seen=TODAY, closing_date=_days_ago(1))
+    assert factor.applicable is False

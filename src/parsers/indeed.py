@@ -164,7 +164,7 @@ def _from_links(body: str, sent: date | None) -> list[ParsedListing]:
     best: dict[str, tuple[str, list[str]]] = {}
     for href, anchor_text, block in blocks:
         job_id = _job_id(href)
-        lines = [ln.strip() for ln in mime.strip_html(block).split("\n") if ln.strip()]
+        lines = mime.text_lines(block)
         title, known = best.get(job_id, ("", []))
         if job_id not in best:
             order.append(job_id)
@@ -183,7 +183,7 @@ def _from_links(body: str, sent: date | None) -> list[ParsedListing]:
 
 def _from_heading(body: str, sent: date | None) -> list[ParsedListing]:
     """The activation mail: no usable links, so segment on the results heading."""
-    lines = [ln.strip() for ln in mime.strip_html(body).split("\n") if ln.strip()]
+    lines = mime.text_lines(body)
     start = next((i for i, ln in enumerate(lines) if _RESULT_HEADING.match(ln)), None)
     if start is None:
         return []

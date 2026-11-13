@@ -18,6 +18,16 @@ followed by one bullet per listing:
 
 "Featured Jobs" additionally splits into <b>Casual and Part-time</b> and
 <b>Full-time</b>. Location is sometimes absent; the "Closes" is always last.
+
+The newsletter was re-laid-out over three editions (22 Oct - 5 Nov 2026) and
+the parser follows it: "Featured Jobs" became "New jobs this week" and then
+"Latest Jobs and Opportunities"; the graduate and internship sections merged
+into "Early career"; volunteering got its own "Volunteer" section; and the
+"Jobs open to International Students" section was replaced by an asterisk
+after the closing date ("Closes 25 Nov*"). The asterisk is deliberately NOT
+turned back into the "open to international students listing" line: that
+line is trusted by src/rolelevel.py because the old SECTION was the board's
+part-time student work, and the asterisk also sits on Full-time listings.
 The tracker wrapper (`et.careerhub.com.au/Link/v1/<guid>/<token>?url=...`)
 carries a per-recipient token, and links.unwrap() follows the `url=` to the
 real CareerHub page, whose numeric id is the native id.
@@ -57,21 +67,33 @@ _HEADING = re.compile(r"<(h[1-6]|b|strong)\b[^>]*>(.*?)</\1>", re.IGNORECASE | r
 _KNOWN_SECTIONS = (
     "casual and part-time", "full-time", "jobs open to international students",
     "featured graduate programs", "featured internships", "featured jobs",
+    # 5 Nov 2026: internships and graduate programs under one heading.
+    "early career",
+    # Named so they can be skipped: see _SKIPPED_SECTIONS.
+    "responsible volunteering", "volunteer opportunities",
 )
+#: Headings that must be the WHOLE heading. Headings are found as bold text,
+#: and a bold "Volunteer at Lifeline Book Fair" is a title, not a section.
+_EXACT_SECTIONS = ("volunteer",)
 #: Headings that are chrome, not a section a listing belongs to.
 _IGNORED_HEADINGS = ("from:", "sent:", "to:", "subject:")
 
-#: "Closed 14 Nov" is an editor's typo for "Closes" (15 Oct edition); read
-#: as anything else it became the listing's LOCATION.
 #: Sections whose listings are not jobs. "Responsible volunteering" first
 #: appeared in the 15 Oct edition: unpaid placements, mostly abroad ("Human
 #: Rights Advocacy Internship -- Art in Tanzania, Africa"). He asked for paid
 #: work and real internships, and an "Internship" title would pass the role
 #: gate, so these are declined at the door -- source scoping, as offshore
 #: watchlist listings are, not deletion.
-_SKIPPED_SECTIONS = ("responsible volunteering",)
+#: From 5 Nov the heading is plain "Volunteer" (a Lifeline book fair, a
+#: gardening program), and both of its listings were being stored as jobs.
+_SKIPPED_SECTIONS = ("responsible volunteering", "volunteer")
 
-_CLOSES = re.compile(r"^clos(?:es|ed|ing)\b\s*(.*)$", re.IGNORECASE)
+#: "Closed 14 Nov" is an editor's typo for "Closes" (15 Oct edition); read
+#: as anything else it became the listing's LOCATION. "Close 26 Nov*" is the
+#: same typo the other way (22 and 29 Oct, four listings), and those were
+#: stored with no deadline at all. A date has to follow, so an employer
+#: called "Close the Loop" is still an employer.
+_CLOSES = re.compile(r"^clos(?:e|es|ed|ing)\b\s*(.*\d.*)$", re.IGNORECASE)
 
 
 def _job_id(href: str) -> str:
@@ -95,6 +117,9 @@ def _headings(html: str) -> list[tuple[int, str]]:
         text = mime.strip_html(match.group(2)).strip().lower()
         if not text or text.startswith(_IGNORED_HEADINGS):
             continue
+        if text in _EXACT_SECTIONS:
+            out.append((match.start(), text))
+            continue
         for known in _KNOWN_SECTIONS:
             if text.startswith(known):
                 out.append((match.start(), known))
@@ -102,8 +127,11 @@ def _headings(html: str) -> list[tuple[int, str]]:
         else:
             # An unknown heading still ENDS the previous section: "Other
             # Opportunities, Events, & Workshops" has no job links, but if it
-            # ever did they must not be filed as internships.
-            out.append((match.start(), text))
+            # ever did they must not be filed as internships. It ends it with
+            # NO name: the section is written into the description, which is
+            # classifier input, and a spotlight heading such as "Internship
+            # in Jakarta" would make every job link under it a student role.
+            out.append((match.start(), ""))
     return out
 
 

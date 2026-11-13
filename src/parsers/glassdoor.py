@@ -134,7 +134,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     jobs: list[Job] = []
     seen: set[str] = set()
     for _href, listing_id, inner in _CARD.findall(html):
-        lines = [ln.strip() for ln in mime.strip_html(inner).split("\n") if ln.strip()]
+        lines = mime.text_lines(inner)
         fields = _fields(lines)
         title, company = fields["title"], fields["company"]
         if not title or not company:
@@ -160,7 +160,10 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
             # rolelevel read "internship" into every card -- "VP of Growth" at
             # Sitemate became a student role, 50 of 90 listings with it.
             snippet="",
-            posted_date=_posted(fields["age"], sent) or sent,
+            # No age on the card: the send date is the best there is. An
+            # age that is only a floor ("30d+", "1m") stays None -- see
+            # _posted -- rather than reading as posted the day it was sent.
+            posted_date=_posted(fields["age"], sent) if fields["age"] else sent,
             salary_min=low,
             salary_max=high,
             salary_period=period,

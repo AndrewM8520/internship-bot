@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1346 tests, ~40s
+./venv/bin/python -m pytest -q                     # 1420 tests, ~40s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -65,14 +65,18 @@ and work against the copy before touching the real store.
    each classifier's `RULES_VERSION` plus the config they read; on a change
    all four re-run over the whole store and the transitions are printed.
    Bump `RULES_VERSION` when a classifier's code changes meaning.
-4. **Dedupe** — `src/dedupe.py:reconcile` against the existing store.
+4. **Dedupe** — `src/dedupe.py:reconcile` against the existing store. Where
+   two stored rows compete for one listing, the older row wins; never let
+   the choice fall to set iteration order, which changes with the hash seed.
 5. **Classify** — four independent classifiers (below), for inserted/updated
    rows, via `reclassify.Classifiers.apply` (the same path step 3 uses).
 6. **Score** — `src/score.py`, for the touched rows.
 7. **Persist**, then `score.rescore_store` over the **whole** store (scores
    depend on today's date; scoring only touched rows froze `closing_urgency`
-   for weeks), then urgent alerts, then the sheet sync. Alerts before the
-   sheet: a deadline matters more than a spreadsheet refresh.
+   for weeks), then his marks, urgent alerts, the new-listings email
+   (`digest.send_fresh`: what went up this week and no email has shown;
+   recorded as shown, skipped on Saturday), follow-ups, then the sheet sync.
+   Emails before the sheet: they matter more than a spreadsheet refresh.
 
 `run_digest.py` and `run_sheet.py` read the same store independently, so a
 broken ingest cannot silently kill the digest.
@@ -164,8 +168,15 @@ missing data from distorting rankings:
 - **CORE** (eligibility, keyword_fit, location, source) — a weighted average
   renormalised over whichever factors are *applicable*. A missing one is
   dropped from numerator and denominator, not scored as zero.
-- **BONUS** (closing_urgency, relocation, watchlist, salary) — additive, and
-  may be negative. Absent data contributes exactly nothing.
+- **BONUS** (recency, closing_urgency, relocation, freshness, watchlist,
+  salary) — additive, and may be negative. Absent data contributes exactly
+  nothing.
+
+New listings lead (decided 2026-11-13, README "New first"): `recency` is the
+heaviest bonus with relocation, `closing_urgency` was halved, and the digest
+runs new sections before the closing one. `recency` is dated by
+`surfacing.listed_on` — the earlier of posted date and first sight, since an
+alert email's posted date is its send date and moves with every repeat.
 
 Pure renormalisation misbehaves on bonus-shaped data: adding an applicable
 factor below the running average *lowers* the total, so a listing that stated
@@ -205,6 +216,10 @@ from his Outlook by a rule; the parser is written against the forwarded form.
 ("Casual and part-time", "Internships"…) is written into the description and
 `rolelevel.py` trusts the phrase `casual/part-time listing` from there — the
 only way a casual job titled "Production Operators" can pass the role gate.
+Only a KNOWN section name is ever written; an unrecognised heading ends the
+section and writes nothing. Since 29 Oct 2026 an asterisk after the date
+marks "open to international students" on any listing, Full-time included,
+and is deliberately not turned into the trusted phrase.
 Do not widen that phrase to prose (`part-time role`): measured, it promotes
 senior work. Its mirror, `full-time listing`, files an entry-worded title
 from the Full-time section ("Junior Project Engineer").
@@ -237,9 +252,10 @@ Employers are read through `src/watchlist.py`, which `score.py` and
 
 `src/followup.py` fires from the ingest after the urgent alerts: one email
 listing every `applied` mark whose follow-up date has come (`alerts_sent`
-kind `followup`, recorded only on a real send). The date comes from the
-listing — never before applications close — and the numbers live in
-`config.yaml` `followup`. It suggests; it never sends anything to an employer.
+kind `followup`, per round like the urgent alert, recorded only on a real
+send). The date comes from the listing — never before applications close —
+and the numbers live in `config.yaml` `followup`. It suggests; it never sends
+anything to an employer.
 
 ## Invariants worth not breaking
 
@@ -263,8 +279,11 @@ listing — never before applications close — and the numbers live in
   so `--replay` against the real store cannot make old listings look fresh.
 
 - **Nothing is ever deleted.** Failing a gate files a row; it does not remove
-  it. Offshore watchlist listings are declined at the door (never stored),
-  which is source scoping, not deletion.
+  it. `Store.merge` is the one caller of `Store.delete`: it removes the
+  duplicate half of two stored rows that are one job, after folding the
+  listing, his marks and `alerts_sent` onto the survivor (`dedupe.absorb`).
+  Offshore watchlist listings are declined at the door (never stored), which
+  is source scoping, not deletion.
 - **Never claim `description_is_complete` for text you did not retrieve.** That
   flag is the only thing between the eligibility classifier and inferring
   `open` from silence. Workday's list call carries no description; only the

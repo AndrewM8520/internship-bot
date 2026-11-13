@@ -21,6 +21,7 @@ from dataclasses import asdict
 from datetime import date
 
 from src.models import Job
+from src.store import VALID_STATUSES
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -259,8 +260,7 @@ def print_sheet_summary(stats) -> None:
                  f"left alone on BOTH sides:", YELLOW))
         for entry in stats.invalid_statuses[:10]:
             print(_c(f"      {entry}", YELLOW))
-        print(_c("      valid: new, shortlisted, applied, interviewing, "
-                 "rejected, not_interested", DIM))
+        print(_c(f"      valid: {', '.join(sorted(VALID_STATUSES))}", DIM))
 
     if stats.unknown_ids:
         print()
@@ -433,9 +433,10 @@ def print_next_steps(jobs: list[Job]) -> None:
     print(f"  {len(surfaced)} listings worth a look. "
           f"Spot-check a few against their real pages — the classifier's "
           f"`evidence`\n  field is what you are auditing.")
-    print(_c("  Set a status:  sqlite3 data/jobs.db \"UPDATE jobs SET "
-             "status='applied' WHERE id='…'\"", DIM))
-    print(_c("  Re-run free:   python run_ingest.py --replay", DIM))
+    print(_c("  Set a status:  python tools/mark.py <id> --status applied",
+             DIM))
+    print(_c("  Re-run free:   python run_ingest.py --replay --replay-mail "
+             "--replay-watchlist", DIM))
     print()
 
 

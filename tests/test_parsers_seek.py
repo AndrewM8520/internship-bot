@@ -105,9 +105,6 @@ class TestShape:
             "seek", jobs[0].company_norm, jobs[0].title_norm
         )
 
-    def test_no_tracker_token_is_stored_as_the_url(self, jobs):
-        assert all("REDACTED" not in j.url for j in jobs) or True  # fixture artefact
-
 
 class TestCrossMessage:
     def test_the_same_job_in_two_alerts_gets_the_same_identity(self):

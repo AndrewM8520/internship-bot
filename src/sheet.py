@@ -9,8 +9,8 @@ than a matter of care. In the original design, the same Sheets API write that
 refreshed a score also carried the user's `status` cell, so not clobbering it
 meant getting every write path right, forever. Here the pipeline physically
 cannot write those columns (they are excluded from store.COMPUTED_COLUMNS),
-and the only code that can is store.set_user_columns(), called from exactly
-one place: pull(), below.
+and the only code that can is store.set_user_columns(). pull(), below, is one
+of its three callers; each carries something he said (see that method).
 
 Order is load-bearing: PULL THEN PUSH.
 
@@ -86,9 +86,6 @@ COLUMNS: tuple[tuple[str, str], ...] = (
 
 HEADERS = tuple(header for header, _ in COLUMNS)
 USER_HEADERS = ("status", "applied_date", "notes")
-COMPUTED_HEADERS = tuple(h for h in HEADERS if h not in USER_HEADERS)
-
-ID_COLUMN = 0
 
 #: The phone view. 31 columns is a spreadsheet; on a phone it is a horizontal
 #: scroll where the title has left the screen by the time you reach the score.
@@ -189,20 +186,6 @@ def open_named(spreadsheet, title: str, *, cols: int):
     except WorksheetNotFound:
         # First run: the tab does not exist yet.
         return spreadsheet.add_worksheet(title=title, rows=1000, cols=cols)
-
-
-def open_worksheet(config: Config):
-    """Authorise and return the worksheet. Imports gspread lazily.
-
-    Note the scope: `spreadsheets` only. gspread's open_by_key() talks solely
-    to the Sheets API, so the Drive API does NOT need to be enabled on the
-    project -- Drive is only required for opening a sheet by name or listing
-    them. PLAN.md s12 lists enabling Drive as outstanding; it is not a
-    blocker for this path.
-    """
-    spreadsheet = open_spreadsheet(config)
-    title = config.get("sheets.worksheet", "jobs")
-    return open_named(spreadsheet, title, cols=len(HEADERS))
 
 
 class SheetSync:
@@ -496,7 +479,9 @@ class TopView:
 
     def rows(self, today: date | None = None) -> list[Job]:
         # The digest's own predicate, from the one place it is defined.
-        from src.surfacing import hide_after_days, is_held, is_live   # noqa: PLC0415
+        from src.surfacing import (                                   # noqa: PLC0415
+            hide_after_days, is_answered, is_held, is_live,
+        )
 
         today = today or self.today or date.today()
         hide_after = hide_after_days(self.config)
@@ -507,7 +492,12 @@ class TopView:
         jobs = [
             j for j in self.store.all_jobs()
             if is_live(j, today, hide_after)
-            and j.status not in ("rejected", "not_interested")
+            # Asked of surfacing, not of `status`: `rejected` answers a
+            # ROUND, so a position that has opened again since belongs back
+            # on this tab. `applied` and `interviewing` stay on it either
+            # way -- the status column is there to show what he has actioned.
+            and not (j.status in ("rejected", "not_interested")
+                     and is_answered(j, today))
             and not is_held(j, today)
         ]
         # Deadline first, then score -- the digest's order (PLAN.md s9), for

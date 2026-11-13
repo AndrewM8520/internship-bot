@@ -12,6 +12,8 @@ from src.config import Config
 from src.digest import (
     as_message,
     build,
+    build_fresh,
+    send_fresh,
     record_shown,
     render_html,
     render_text,
@@ -65,25 +67,28 @@ def add(store, **kw) -> Job:
 
 
 class TestSections:
-    def test_closing_soon_comes_first_regardless_of_score(self, store, config):
-        """A great role you missed the deadline on is worth zero."""
-        add(store, title="Brilliant but distant", score=99.0,
-            eligibility_verdict="open")
-        add(store, title="Mediocre but closing", score=20.0,
+    def test_new_listings_come_before_the_ones_about_to_close(self, store, config):
+        """DECIDED 2026-11-13. It was deadlines first; his marks showed that
+        a listing days from closing is one he skips, and usually filled."""
+        add(store, title="New this week", score=30.0, eligibility_verdict="open")
+        add(store, title="Closing in two days", score=99.0,
             closing_date=TODAY + timedelta(days=2), company="Cochlear",
             company_norm="cochlear")
 
         digest = build(store, config, today=TODAY, since=None)
-        closing = digest.sections[0]
-        assert closing.key == "closing"
-        assert [j.title for j in closing.jobs] == ["Mediocre but closing"]
+        shown = [s.key for s in digest.sections if s.jobs]
+        assert shown == ["open", "closing"]
+        closing = next(s for s in digest.sections if s.key == "closing")
+        assert [j.title for j in closing.jobs] == ["Closing in two days"]
+        text = render_text(digest)
+        assert text.index("New this week") < text.index("Closing in two days")
 
     def test_a_job_shown_as_closing_is_not_repeated_below(self, store, config):
         add(store, title="Closing", closing_date=TODAY + timedelta(days=3),
             eligibility_verdict="open")
         digest = build(store, config, today=TODAY, since=None)
-        assert len(digest.sections[0].jobs) == 1
-        assert all(not s.jobs for s in digest.sections[1:])
+        assert [s.key for s in digest.sections if s.jobs] == ["closing"]
+        assert len(digest.rendered_ids) == 1
 
     def test_filed_for_2028_never_appears(self, store, config):
         """penultimate_only / graduates_only live in the sheet only."""
@@ -175,10 +180,21 @@ class TestRendering:
         digest = build(store, config, today=TODAY, since=None)
         assert "CLOSES TODAY" in render_text(digest)
 
-    def test_subject_leads_with_the_deadline_count(self, store, config):
+    def test_subject_leads_with_what_is_new(self, store, config):
         add(store, closing_date=TODAY + timedelta(days=2))
+        add(store, title="Another", source_ids="adzuna:2")
         digest = build(store, config, today=TODAY, since=None)
-        assert digest.subject.startswith("[internships] 1 closing soon")
+        assert digest.subject == "[internships] 2 new · 1 closing soon"
+
+    def test_each_row_says_how_long_it_has_been_up(self, store, config):
+        add(store, title="Fresh", first_seen=TODAY - timedelta(days=2))
+        add(store, title="Old news", source_ids="adzuna:2",
+            first_seen=TODAY - timedelta(days=40), last_seen=TODAY)
+        digest = build(store, config, today=TODAY, since=TODAY - timedelta(days=60))
+        text = render_text(digest)
+        assert "listed 2d ago" in text
+        assert "listed 40d ago" not in text          # silent once it is not news
+        assert "listed 2d ago" in render_html(digest)
 
     def test_message_carries_both_parts(self, store, config):
         add(store)
@@ -790,3 +806,82 @@ class TestOneProgramIsOneEntry:
         section = next(s for s in build(store, config, today=TODAY, since=None).sections
                        if s.key == "unknown")
         assert len(section.entries) == 4
+
+
+class TestNewListingsEmail:
+    """The email each ingest sends between digests (2026-11-13): what went up
+    this week and has not been shown, so a Monday listing does not wait for
+    Saturday."""
+
+    MONDAY = date(2026, 11, 16)
+
+    def _add(self, store, **kw):
+        kw.setdefault("last_seen", kw.get("first_seen", self.MONDAY))
+        return add(store, **kw)
+
+    def _real_mailer(self):
+        mailer = DryRunMailer()
+        mailer.dry_run = False
+        return mailer
+
+    def test_it_shows_what_is_new_best_first(self, store, config):
+        self._add(store, title="Found today", score=40.0, first_seen=self.MONDAY)
+        self._add(store, title="Found Friday, better", score=60.0, source_ids="adzuna:2",
+            first_seen=self.MONDAY - timedelta(days=3))
+        digest = build_fresh(store, config, today=self.MONDAY)
+        assert [j.title for j in digest.sections[0].jobs] == [
+            "Found Friday, better", "Found today"]
+        assert digest.subject == "[internships] 2 new listings"
+        text = render_text(digest)
+        assert text.startswith("new listings — Mon 16 Nov 2026")
+        assert "listed today" in text and "worth looking at" not in text
+        assert "Saturday" in render_html(digest)
+
+    def test_old_listings_are_not_announced_as_new(self, store, config):
+        """A backlog row, or one a rule change has just surfaced, is the
+        digest's business. So is an alert re-sent for a month-old listing:
+        its posted date is today, its first sight is not."""
+        self._add(store, title="Backlog", first_seen=self.MONDAY - timedelta(days=30),
+            last_seen=self.MONDAY)
+        self._add(store, title="Re-alerted", source_ids="adzuna:2",
+            first_seen=self.MONDAY - timedelta(days=30), posted_date=self.MONDAY,
+            last_seen=self.MONDAY)
+        assert build_fresh(store, config, today=self.MONDAY).rendered_ids == []
+        assert send_fresh(store, config, self._real_mailer(), today=self.MONDAY) is None
+
+    def test_answered_and_filed_listings_stay_out(self, store, config):
+        self._add(store, title="Skipped", status="not_interested", first_seen=self.MONDAY)
+        self._add(store, title="Senior", source_ids="adzuna:2", role_level="professional",
+            first_seen=self.MONDAY)
+        self._add(store, title="Closed", source_ids="adzuna:3", first_seen=self.MONDAY,
+            closing_date=self.MONDAY - timedelta(days=1))
+        assert build_fresh(store, config, today=self.MONDAY).rendered_ids == []
+
+    def test_each_listing_is_sent_once_and_the_digest_carries_on(self, store, config):
+        job = self._add(store, title="Found today", first_seen=self.MONDAY)
+        mailer = self._real_mailer()
+        assert send_fresh(store, config, mailer, today=self.MONDAY) is not None
+        assert send_fresh(store, config, mailer,
+                          today=self.MONDAY + timedelta(days=2)) is None
+        assert len(mailer.sent) == 1
+        saturday = build(store, config, today=self.MONDAY + timedelta(days=5),
+                         since=self.MONDAY - timedelta(days=2))
+        assert job.id not in saturday.rendered_ids
+
+    def test_a_dry_run_does_not_use_up_the_listing(self, store, config):
+        self._add(store, title="Found today", first_seen=self.MONDAY)
+        assert send_fresh(store, config, DryRunMailer(), today=self.MONDAY) is not None
+        assert send_fresh(store, config, self._real_mailer(), today=self.MONDAY) is not None
+
+    def test_not_on_the_digests_own_day(self, store, config):
+        saturday = self.MONDAY + timedelta(days=5)
+        self._add(store, title="Found today", first_seen=saturday)
+        assert send_fresh(store, config, self._real_mailer(), today=saturday) is None
+
+    def test_the_cap_counts_entries_and_says_what_is_left(self, store, config):
+        for n in range(13):
+            self._add(store, title=f"Role {n}", source_ids=f"adzuna:{n}", company=f"Co {n}",
+                company_norm=f"co {n}", first_seen=self.MONDAY)
+        digest = build_fresh(store, config, today=self.MONDAY)
+        assert len(digest.rendered_ids) == 10
+        assert digest.subject == "[internships] 10 new listings (+3 more on Saturday)"

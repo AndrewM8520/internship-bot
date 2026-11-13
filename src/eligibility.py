@@ -235,7 +235,6 @@ class EligibilityClassifier:
         "We are not able to sponsor visas. Penultimate year students only."
         must not read as a negation.
         """
-        s_lo, s_hi = _containing_sentence(spans, start, len(text))
         return self._nearby(self._negators, text, spans, start, end)
 
     def _nearby(self, patterns, text: str, spans, start: int, end: int) -> bool:

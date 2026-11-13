@@ -19,7 +19,7 @@ from datetime import date
 
 from src.config import MissingSecret, load_config
 from src.digest import as_message, build, record_shown, render_text
-from src.notify import DryRunMailer, Mailer
+from src.notify import Mailer
 from src.score import Scorer, rescore_store
 from src.store import Store
 
