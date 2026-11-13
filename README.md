@@ -1432,8 +1432,9 @@ So the ranking and the digest now lead with what is new:
   shortlisted**, the subject reads "41 new · 1 closing soon", and each row
   says "listed 2d ago" while that is under three weeks.
 
-The urgent alert itself is unchanged. Both applications it did produce were
-real, and it is one switch (`digest.urgent_enabled`) if he wants it gone.
+**The urgent alert is switched off** (`digest.urgent_enabled: false`, his
+call the same day). The code is untouched; a deadline inside seven days
+still shows in Saturday's "closing" section.
 
 **And each ingest now emails what it found** (his answer the same day:
 "recency is very important for applications with such high competition").

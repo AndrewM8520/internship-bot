@@ -312,7 +312,11 @@ digest:
   # An empty digest arriving every Saturday is how a weekly email becomes
   # something you stop opening.
   send_when_empty: false
-  urgent_enabled: true
+  # Off since 2026-11-13, his call. Of 20 urgent alerts in six weeks he
+  # applied to 2: by the time a deadline is days away the place is usually
+  # filled. The new-listings email below does the job these were meant to.
+  # Closing listings still appear in Saturday's "closing" section.
+  urgent_enabled: false
   # The "new listings" email each ingest sends (src/digest.py:build_fresh).
   # DECIDED 2026-11-13, his words: "recency is very important for
   # applications with such high competition". The weekly digest made a
