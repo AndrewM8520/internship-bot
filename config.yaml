@@ -861,6 +861,12 @@ details:
     # This many errors in one run and it stops asking. A 401/403/429/999
     # stops it at once.
     max_failures: 3
+    # Runs in a row with nothing read off LinkedIn (refused, or pages with no
+    # description in them) before the Saturday digest's footer says so. He
+    # reads nothing else. 3 at four runs a week is about five days: one
+    # refused run is weather. A run served from the cache, or with nothing to
+    # read, does not count either way. 0 disables the note.
+    warn_after_runs: 3
 
 watchlist_check:
   enabled: true

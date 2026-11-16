@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1492 tests, ~45s
+./venv/bin/python -m pytest -q                     # 1499 tests, ~45s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -261,7 +261,9 @@ page, then are classified again. It is the second thing allowed to fetch a
 page, and it does not honour robots.txt (LinkedIn's forbids everything): 8
 requests a run, 6 seconds apart, the first 401/403/429/999 ends the pass.
 Pages are cached one file per listing in `data/details/linkedin/` and never
-requested twice; `--replay-mail` reads that cache only. Every other board was
+requested twice; `--replay-mail` reads that cache only. Each live pass that
+asks LinkedIn anything records a `details:linkedin` row in `source_runs`; three
+failed in a row is a digest footer note, never an alarm or an exit 1. Every other board was
 probed and refuses a script — the module docstring has the table. Do not point
 it at Seek or GradConnection links: they are per-recipient tracking links.
 

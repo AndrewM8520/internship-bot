@@ -89,7 +89,9 @@ META_GONE = "details.linkedin.gone"
 class DetailStats:
     candidates: int = 0
     read: int = 0            # descriptions replaced, from the network or the cache
+    requested: int = 0       # HTTP requests made, whatever came back
     fetched: int = 0         # HTTP requests that returned a page
+    fetched_read: int = 0    # ...and had a description in them
     from_cache: int = 0
     gone: int = 0            # 404: the listing has been taken down
     unparsed: int = 0        # a page came back and no description was in it
@@ -213,6 +215,7 @@ def enrich(
     gone = _gone(store)
     sess = session
     requested = 0
+    from_network = False
 
     for job in candidates:
         listing_id = linkedin_id(job)
@@ -220,6 +223,7 @@ def enrich(
         if path.exists():
             page = path.read_text(encoding="utf-8", errors="replace")
             stats.from_cache += 1
+            from_network = False
         elif replay or listing_id in gone or stats.refused:
             continue
         elif requested >= budget:
@@ -229,6 +233,7 @@ def enrich(
             if requested and delay:
                 sleep(delay)
             requested += 1
+            stats.requested = requested
             sess = sess or requests.Session()
             try:
                 response = sess.get(
@@ -257,6 +262,7 @@ def enrich(
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(page, encoding="utf-8")
             stats.fetched += 1
+            from_network = True
 
         text = parse(page)
         if len(text) < MIN_DESCRIPTION:
@@ -266,6 +272,7 @@ def enrich(
         # Honest: this is the whole of what the advertiser wrote, retrieved.
         job.description_is_complete = True
         stats.read += 1
+        stats.fetched_read += from_network
         stats.changed.append(job)
 
     if stats.gone:

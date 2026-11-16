@@ -224,3 +224,79 @@ def test_the_classifiers_can_now_read_what_the_listing_requires(store, cache):
     for changed in stats.changed:
         classifiers.apply(changed)
     assert row.eligibility_verdict == "penultimate_only"
+
+
+# -- telling him when it stops working (src/health.py) ------------------------
+
+from datetime import datetime, timedelta   # noqa: E402
+
+from src import health                     # noqa: E402
+
+
+def _record(store, stats, days_ago: int):
+    run = health.run_from_details(stats)
+    if run is not None:
+        health.record(store, [run], datetime(2026, 11, 17, 7, 30) - timedelta(days=days_ago))
+    return run
+
+
+def _notes(store, config=ON):
+    return health.report(store, config, today=TODAY).notes
+
+
+def test_a_working_pass_and_a_cut_short_one_are_both_healthy(store):
+    assert health.run_from_details(run([job(1)], store)).ok
+    cut_short = run([job(2), job(3)], store, Session(Response(), 429))
+    assert cut_short.refused and health.run_from_details(cut_short).ok
+
+
+def test_runs_that_asked_linkedin_nothing_record_nothing(store):
+    run([job(1)], store)
+    assert health.run_from_details(run([job(1)], store)) is None          # cache
+    assert health.run_from_details(run([job(2)], store, replay=True)) is None
+    assert health.run_from_details(run([], store)) is None
+    assert health.run_from_details(run([job(3)], store, Session(404))) is None
+    assert health.run_from_details(None) is None
+
+
+def test_three_refused_runs_in_a_row_reach_the_digest_footer(store):
+    for days_ago in (4, 2):
+        _record(store, run([job(days_ago)], store, Session(429)), days_ago)
+    assert _notes(store) == []                       # two is weather
+    failed = _record(store, run([job(9)], store, Session(429)), 0)
+    assert not failed.ok
+    (note,) = _notes(store)
+    assert "LinkedIn full text has not been read for 3 runs" in note
+    assert "429" in note and "snippets" in note
+
+
+def test_a_layout_change_is_named_as_one(store):
+    blank = Response(200, "<html>sign in to view</html>")
+    for days_ago in (4, 2, 0):
+        _record(store, run([job(days_ago + 1)], store, Session(blank)), days_ago)
+    (note,) = _notes(store)
+    assert "layout changed" in note
+
+
+def test_one_good_run_clears_it(store):
+    for days_ago in (6, 4, 2):
+        _record(store, run([job(days_ago)], store, Session(429)), days_ago)
+    _record(store, run([job(50)], store), 0)
+    assert _notes(store) == []
+
+
+def test_it_is_a_note_and_never_an_alarm_or_a_failed_unit(store):
+    for days_ago in (4, 2, 0):
+        failed = _record(store, run([job(days_ago + 1)], store, Session(429)), days_ago)
+    report = health.report(store, ON, today=TODAY)
+    assert report.alarms == [] and report.sources_seen == 0
+    assert health.is_critical([failed]) == []
+
+
+def test_the_note_is_in_the_email_he_reads(store):
+    from src.digest import build, render_html, render_text
+    for days_ago in (4, 2, 0):
+        _record(store, run([job(days_ago + 1)], store, Session(429)), days_ago)
+    digest = build(store, ON, today=TODAY, since=None)
+    assert "LinkedIn full text has not been read" in render_text(digest)
+    assert "LinkedIn full text has not been read" in render_html(digest)

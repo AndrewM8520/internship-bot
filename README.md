@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1492 tests, ~45s
+./venv/bin/python -m pytest -q                     # 1499 tests, ~45s
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -1545,9 +1545,13 @@ Macquarie 2 applied, 2 shortlisted and 1 rejected against 8; LinkedIn 3
 against 6; Seek 2 against 1. That is too few to retune a source weight on,
 and it is where to look next.
 
-Not done, and why: nothing tells him if the LinkedIn page layout changes
-(the run report says so, the emails do not; the effect is a quiet return to
-snippets). The pass only reads rows touched by the current run, so the
+If LinkedIn refuses the pass, or its pages stop containing a description,
+for 3 runs in a row, the Saturday digest's footer says so
+(`health.DETAILS_SOURCE`, `details.linkedin.warn_after_runs`). A note and
+never an alarm or a failed unit: nothing is missed, the listings only go back
+to snippets.
+
+Not done, and why: the pass only reads rows touched by the current run, so the
 backlog is read as alerts repeat. Eight is a small sample for a lexicon.
 
 ### Internships first, and for longer (2026-11-17)

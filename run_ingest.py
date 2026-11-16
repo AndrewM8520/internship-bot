@@ -396,6 +396,10 @@ def main(argv=None) -> int:
         # worth a request. See src/ingest/details.py.
         detail_stats = details.enrich(touched, config, store,
                                       replay=args.replay_mail)
+        # Recorded for the digest: it is the only place he would learn that
+        # LinkedIn has stopped answering (src/health.py).
+        if (details_run := health.run_from_details(detail_stats)) is not None:
+            health.record(store, [details_run])
         before = {j.id: _gate_state(j) for j in detail_stats.changed}
         for job in detail_stats.changed:
             classifiers.apply(job)

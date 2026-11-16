@@ -20,6 +20,9 @@ Three things are reported, and only when wrong:
   * a source whose every fetch has failed for longer than the run cadence;
   * a mail source whose alerts arrive and parse to nothing -- the parser has
     rotted, which does not raise, it just quietly finds zero jobs;
+  * the LinkedIn full-text pass (src/ingest/details.py) being refused, or
+    finding no description in the pages, several runs in a row -- a footer
+    note, since nothing is missed, the listings only go back to snippets;
   * a watchlist employer whose API answers and yields nothing, run after run.
     That is how ABB and Thales returned HTTP 200, no errors and no listings
     for five weeks (2026-09-19).
@@ -33,6 +36,10 @@ from datetime import date, datetime, timedelta
 #: `source` prefix for one watchlist employer, so its runs sit in the same
 #: table as everything else without being mistaken for a top-level source.
 EMPLOYER_PREFIX = "watchlist:"
+#: `source` for the LinkedIn full-text pass (src/ingest/details.py). Not a
+#: source of listings: when it fails nothing is missed, the listings just go
+#: back to snippets. So it is a footer note and never a non-zero exit.
+DETAILS_SOURCE = "details:linkedin"
 
 
 @dataclass
@@ -107,6 +114,31 @@ def runs_from_stats(*, fetch_stats=None, adzuna_listings=0, mail_stats=None,
     return runs
 
 
+def run_from_details(stats) -> SourceRun | None:
+    """What the LinkedIn full-text pass did, if it asked LinkedIn anything.
+
+    A replay, a run with nothing to read, or one served wholly from the cache
+    says nothing about whether LinkedIn still answers, and records nothing.
+    One description read off the network is a working pass, even if a 429
+    cut it short: being rate-limited part-way is the designed behaviour.
+    """
+    if stats is None or stats.replay or not stats.requested:
+        return None
+    if stats.fetched_read:
+        return SourceRun(DETAILS_SOURCE, ok=True, listings=stats.fetched_read,
+                         messages=stats.requested)
+    if stats.fetched:
+        error = "pages came back with no description in them (layout changed?)"
+    elif stats.refused:
+        error = stats.refused
+    elif stats.gone == stats.requested:
+        return None                        # every listing had been taken down
+    else:
+        error = "no page could be fetched"
+    return SourceRun(DETAILS_SOURCE, ok=False, messages=stats.requested,
+                     error=error[:300])
+
+
 def record(store, runs: list[SourceRun], when: datetime | None = None) -> int:
     when = when or datetime.now()
     for run in runs:
@@ -124,6 +156,8 @@ def is_critical(runs: list[SourceRun]) -> list[str]:
     out = []
     for run in runs:
         if run.source.startswith(EMPLOYER_PREFIX) or run.ok:
+            continue
+        if run.source == DETAILS_SOURCE:
             continue
         out.append(f"{run.source}: {run.error or 'fetch failed'}")
     return out
@@ -157,7 +191,19 @@ def report(store, config, *, today: date, since: date | None = None) -> Health:
     for row in rows:                       # newest first
         by_source.setdefault(row["source"], []).append(row)
 
+    details_warn = int(config.get("details.linkedin.warn_after_runs", 3))
+
     for source, runs in sorted(by_source.items()):
+        if source == DETAILS_SOURCE:
+            failing = _streak(runs, lambda r: not r["ok"])
+            if details_warn and failing >= details_warn:
+                health.notes.append(
+                    f"LinkedIn full text has not been read for {failing} runs "
+                    f"({runs[0]['error'] or 'no detail'}) — LinkedIn listings "
+                    f"are back to snippets, so expect \"year level not "
+                    f"stated\" on them until it recovers"
+                )
+            continue
         employer = source.startswith(EMPLOYER_PREFIX)
         name = source[len(EMPLOYER_PREFIX):] if employer else source
 
