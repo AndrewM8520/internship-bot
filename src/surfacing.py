@@ -26,9 +26,58 @@ from datetime import date
 from src.models import SURFACED_VERDICTS, Job
 from src.normalise import OFFSHORE
 from src.relevance import SURFACED_RELEVANCE
-from src.rolelevel import SURFACED_LEVELS
+from src.relocation import PROVIDED
+from src.rolelevel import STUDENT, SURFACED_LEVELS
 
 DEFAULT_HIDE_AFTER_DAYS = 45
+
+#: normalise's bucket for a role in another state.
+OTHER_STATE = "other_state"
+
+
+def needs_unpaid_move(job: Job) -> bool:
+    """In another state, and the listing does not say they pay to get him
+    there (DECIDED 2026-11-17, his call: "only if they pay relocation").
+
+    Until then relocation only moved the score (README "Can he afford to be
+    there?"); it now also files. Measured on the mail to 2026-11-13: 33 of
+    the 119 current listings were interstate, none stated support, and every
+    application of his that could be traced was in Sydney.
+
+    `other_state` only. `national` (several cities, usually Sydney among
+    them) and `unknown` are not a move he has to pay for as far as anyone
+    can tell, and silence about a location is not evidence of one.
+    """
+    return job.location_bucket == OTHER_STATE and job.relocation_support != PROVIDED
+
+
+def is_internship(job: Job) -> bool:
+    """An internship or other student program, as against the rest of what is
+    surfaced: casual, part-time and junior work (role level `entry`).
+
+    The role-level classifier already draws this line -- `student` is a title
+    that says intern, vacation, cadet, trainee, undergraduate, placement --
+    so the emails split on it rather than on a second, drifting definition.
+    """
+    return job.role_level == STUDENT
+
+
+def age_stretch(config) -> float:
+    """How much longer an internship counts as new, and stays shown, than
+    other work (DECIDED 2026-11-17, config.yaml `internships.age_stretch`).
+    1.0 is no difference; anything unusable reads as 1.0."""
+    try:
+        value = float(config.get("internships.age_stretch", 1.0))
+    except (TypeError, ValueError):
+        return 1.0
+    return value if value > 0 else 1.0
+
+
+def aged(days: float, job: Job, stretch: float) -> float:
+    """A day-count threshold as it applies to THIS listing: `stretch` times
+    longer for an internship, unchanged for anything else. The one place the
+    slower clock is applied, so score and visibility cannot disagree."""
+    return days * stretch if is_internship(job) else days
 
 
 def is_surfaced(job: Job) -> bool:
@@ -47,6 +96,10 @@ def is_surfaced(job: Job) -> bool:
       * relevance   -- whether it is engineering. Filters "Chef de Cuisine"
         and a JPMorgan finance traineeship: real student roles, wrong field.
 
+    A fourth test since 2026-11-17 is not a classifier's verdict but his
+    decision about one: an interstate role is shown only when it says it
+    pays for the move (needs_unpaid_move).
+
     Nothing is deleted by failing a gate. It stays in the sheet.
     """
     return (
@@ -57,6 +110,7 @@ def is_surfaced(job: Job) -> bool:
         # Australia. The watchlist declines these at the door; the other
         # sources cannot, so they are stored and filed here instead.
         and job.location_bucket != OFFSHORE
+        and not needs_unpaid_move(job)
     )
 
 
@@ -98,7 +152,7 @@ def hide_after_days(config) -> int:
     return int(config.get("digest.hide_after_days_unseen", DEFAULT_HIDE_AFTER_DAYS))
 
 
-def is_stale(job: Job, today: date, hide_after: int) -> bool:
+def is_stale(job: Job, today: date, hide_after: int, stretch: float = 1.0) -> bool:
     """No deadline, and nothing has seen it for longer than `hide_after` days.
 
     Only an undated listing can be stale. One that states a deadline answers
@@ -108,11 +162,13 @@ def is_stale(job: Job, today: date, hide_after: int) -> bool:
     "Not in this run" is deliberately not the test. adzuna.max_days_old is 7,
     so an open listing legitimately stops appearing in query results after a
     week; silence only means something once it has gone on for a while.
+
+    `stretch` (age_stretch) keeps an internship that much longer.
     """
     if hide_after <= 0 or job.closing_date is not None:
         return False
     unseen = days_unseen(job, today)
-    return unseen is not None and unseen > hide_after
+    return unseen is not None and unseen > aged(hide_after, job, stretch)
 
 
 #: The status the `not yet` mark writes (src/marks.py).
@@ -182,10 +238,11 @@ def is_back(job: Job, today: date) -> bool:
     return job.status in ROUND_STATUSES and in_new_round(job)
 
 
-def is_live(job: Job, today: date, hide_after: int = DEFAULT_HIDE_AFTER_DAYS) -> bool:
+def is_live(job: Job, today: date, hide_after: int = DEFAULT_HIDE_AFTER_DAYS,
+            stretch: float = 1.0) -> bool:
     """Passes the gates and is, as far as the data can say, still open."""
     return (
         is_surfaced(job)
         and not is_expired(job, today)
-        and not is_stale(job, today, hide_after)
+        and not is_stale(job, today, hide_after, stretch)
     )

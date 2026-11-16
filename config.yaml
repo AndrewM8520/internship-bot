@@ -353,6 +353,10 @@ digest:
     # not a digest -- it is the database with extra steps.
     closing: 15
     open: 10
+    # `open` only because the full listing was read and names no year
+    # (src/digest.py:inferred_open). Its own section since 2026-11-17, when
+    # LinkedIn's full text started arriving.
+    read: 10
     soft: 10
     unknown: 10
     # Surfaced, still live, and never yet shown in any digest. He reads only
@@ -375,11 +379,44 @@ digest:
     # so raising the cap was never the fix.
     urgent_per_run: 5
 
+# DECIDED 2026-11-17, his request: "sort the digest email into internships
+# and non internships, and add some slight priority to the internships (they
+# could stay longer or something like that)".
+#
+# An internship is role level `student` (src/surfacing.py:is_internship): the
+# title says intern, vacation, cadet, trainee, undergraduate, placement. The
+# rest of what is surfaced is `entry`: casual, part-time, junior, assistant.
+# Every email shows the internships part first, then the other work
+# (src/digest.py:PARTS). Measured on the local store as of its last ingest
+# (2026-09-26): 319 live internships, 236 other.
+internships:
+  # An internship's clock runs this much slower. One number, applied to every
+  # day-count that ages a listing, so score and visibility cannot disagree:
+  #   scoring.recency steps        3/7/14/21 days -> 4.5/10.5/21/31.5
+  #   scoring.freshness            grace 14 -> 21, steps 21..45 -> 31.5..67.5
+  #   digest.hide_after_days_unseen           45 -> 67.5
+  #   digest.fresh.max_age_days                7 -> 10.5
+  # Why age and not a flat bonus: a program takes applications for weeks, and
+  # a casual job is filled in days (the same reasoning as followup.casual_days),
+  # so "new" really does last longer for one. `keyword_fit` already rewards the
+  # word "intern" in a title; a second flat bonus would count it twice.
+  # A judgement, not a measurement. 1.0 switches it off.
+  age_stretch: 1.5
+  # Section caps (digest.caps, digest.fresh.cap) apply in full to the
+  # internships part; the other part gets this share of each, never under 1.
+  # Before the split the two competed for one cap and internships, which
+  # score higher on keywords, took most of it -- so half is a floor the other
+  # work did not have before, not a cut.
+  other_cap_share: 0.5
+
 sheets:
   # The sheet is a PROJECTION of data/jobs.db, not the store. Only status,
   # applied_date and notes travel the other way (sheet -> sqlite).
   # Set enabled: false to run the pipeline without touching Google at all.
-  enabled: true
+  # Off since 2026-11-17, his call: he reads only the emails, and the sync
+  # was one more thing that could fail after every ingest. Nothing is deleted
+  # and the sheet keeps whatever it last held; true turns it back on.
+  enabled: false
   worksheet: jobs
   # A second, read-only tab: the same rows ranked and cut to nine columns, so
   # the sheet is usable on a phone. `jobs` never re-sorts (a row that moves is
@@ -455,6 +492,12 @@ eligibility:
     - 'while (?:completing|finishing)'
     - 'ongoing (?:casual|part[- ]time)'
     - 'on completion of (?:the|your|their) internship'
+    # PEER, 2026-11-17, full LinkedIn text: "Whether you are a school leaver,
+    # recently graduated, transitioning into a new career..." -- a list of
+    # everyone who may apply, filed graduates_only on its second item.
+    # Dropped rather than negated: the list is an invitation, but not one
+    # that names a first-year, and `open` has to be said, not inferred.
+    - "whether you(?:'re| are)\\b"
 
   # A preference is not a requirement. Applies to penultimate_only signals
   # only, and only when nothing else in the ad restricts the year: the verdict
@@ -510,6 +553,14 @@ eligibility:
     - {pattern: 'second[- ]last year', kind: exclusive, verdict: penultimate_only, strength: strong}
     - {pattern: 'next[- ]to[- ]final year', kind: exclusive, verdict: penultimate_only, strength: strong}
     - {pattern: 'one year (?:left|remaining)', kind: exclusive, verdict: penultimate_only, strength: weak}
+    # A floor stated as a year number. In a four-year degree "third year" is
+    # the penultimate one, and he is two years short of it either way. Seen
+    # 2026-11-17 in the first full LinkedIn text read: "Must be an Engineering
+    # undergraduate student completing at least third year studies", which
+    # stayed `unknown`. Only with "at least" / "or above": a bare "third
+    # year" is as often the listing describing its own program.
+    - {pattern: 'at least (?:(?:their|your|the|a) )?(?:third|3rd|fourth|4th)[- ]year', kind: exclusive, verdict: penultimate_only, strength: strong}
+    - {pattern: '(?:third|3rd|fourth|4th)[- ]year (?:or|and) (?:above|later|beyond|higher|up)', kind: exclusive, verdict: penultimate_only, strength: strong}
 
     # ---- exclusive: final year (a DIFFERENT cohort from penultimate) ----
     - {pattern: 'final[- ]year', kind: exclusive, verdict: final_year, strength: strong}
@@ -788,6 +839,29 @@ keywords:
 # src/ingest/watchlist.py -- Phase 9, the careers-page checker (PLAN.md s6).
 # PLAN.md s3 makes this the only component allowed to fetch a web page, so it
 # stays deliberately small and polite.
+# src/ingest/details.py -- read the full text of a LinkedIn listing that
+# already passes the gates. DECIDED 2026-11-17, his call; the module docstring
+# has the measurements and what it costs (LinkedIn's terms and robots.txt
+# forbid automated reading; no account is used, the exposure is the NAS's
+# address being throttled). Probed that day: LinkedIn's logged-out page is the
+# only one of eight sites that serves a listing to a script.
+details:
+  linkedin:
+    enabled: true
+    # Requests per ingest. Four runs a week, so about 30 pages a week; a
+    # page already cached is never requested again. What is left over waits
+    # for the next run, newest listings first.
+    #
+    # Measured 2026-11-17: at 2 seconds apart LinkedIn answered 429 on the
+    # ninth request (four probes had gone out twenty minutes earlier). So 8,
+    # and slower. The first refusal ends the pass for that run regardless.
+    max_per_run: 8
+    delay_seconds: 6.0
+    timeout_seconds: 20
+    # This many errors in one run and it stops asking. A 401/403/429/999
+    # stops it at once.
+    max_failures: 3
+
 watchlist_check:
   enabled: true
   timeout_seconds: 20

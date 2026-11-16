@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1420 tests, ~40s
+./venv/bin/python -m pytest -q                     # 1492 tests, ~45s
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -1481,6 +1481,111 @@ discipline and city (8 surfaced), the shape of the pay-to-intern brokers. It
 could not be confirmed from outside; he confirmed it ("it is a broker and
 I'm pretty sure they charge candidates"), so it is on `brokers.names`.
 
+### Review of 2026-11-17: four decisions and one new reader
+
+He asked what would make the app better. The local store was last written on
+2026-09-26, so the measurements below are from a copy of it with the cached
+mail to 2026-11-13 replayed in; the NAS holds the real one, and his marks
+could only be matched to 18 of 41 listings there.
+
+What the data said: 119 listings were live and seen in the last three weeks.
+His 41 marks were 17 `not yet`, 17 `skip`, 7 `applied`. All 119 had the year
+verdict `unknown`, because every source but the watchlist ships a snippet.
+
+1. **Full-time junior roles are filed** (`src/rolelevel.py`, rules v6).
+   "Junior Network Engineer", "Graduate / Junior Embedded Software Engineer":
+   20 of the 30 live `entry` rows, and both he had answered were `not yet`.
+   Filed as `graduate`. A junior title that also says assistant, drafter,
+   casual or part-time, or that a board vouches for as casual, is untouched.
+   Store-wide: 95 rows changed level, 48 left the surfaced set.
+2. **Interstate only if they pay for the move** (`surfacing.needs_unpaid_move`).
+   33 of the 119 were in another state, none stated support, and every
+   application that could be traced was in Sydney. This makes relocation a
+   gate for `other_state`, which "Can he afford to be there?" had left as a
+   score penalty; `national` and `unknown` are not touched.
+3. **The sheet sync is off** (`sheets.enabled: false`). He never opens it.
+4. **LinkedIn listings are read in full** (`src/ingest/details.py`). Eight
+   sites were probed with one request each; only LinkedIn's logged-out page
+   answers a script (Prosple 403, Indeed 401, Adzuna 403, Glassdoor 403,
+   CareerHub wants the university login; Seek and GradConnection links are
+   per-recipient tracking links and were not followed). The cost is stated in
+   the module docstring: it departs from `PLAN.md` §3 and from robots.txt, no
+   account is used, and the risk is the NAS's address being throttled.
+   LinkedIn answered 429 on the ninth request at 2 seconds apart, so the pass
+   is 8 a run, 6 seconds apart, and stops at the first refusal.
+
+   First 8 read: 2 stated a year floor and are now filed (Baker Hughes
+   "final or penultimate year", Cook Medical "at least third year"), 6 named
+   no year at all. Two lexicon misreads surfaced and were fixed in
+   `config.yaml`: "Whether you are a school leaver, recently graduated…" was
+   read as graduates-only, and "at least third year" was not read at all.
+
+   Those 6 are `open` by inference from silence, with `low` confidence. One of
+   them (TikTok ML intern) is a listing he had marked `not yet`, so the
+   inference is not proof. The emails therefore show them under **"read in
+   full: no year requirement"** and keep "open to your year level" for
+   listings that say so (`digest.inferred_open`).
+
+Together: 119 current listings become 70 (60 internships, 10 other work).
+
+**Checked against the NAS store the same day** (a read-only copy, 6,272
+rows, last seen 2026-11-16, 55 marked rows, 186 listings shown in emails).
+The four classifiers were re-run in memory under the new rules:
+
+| | kept | now filed |
+|---|---|---|
+| applied / rejected / shortlisted (12) | 12 | 0 |
+| `not yet` (22) | 17 | 5 |
+| `skip` (21) | 13 | 8 |
+| every listing an email had shown (186) | 131 | 55, none of which he applied to |
+
+Listings seen in the last three weeks go from 201 to 83. All 10 applications
+were in Sydney. By source, Adzuna drew 2 applications against 17 declines;
+Macquarie 2 applied, 2 shortlisted and 1 rejected against 8; LinkedIn 3
+against 6; Seek 2 against 1. That is too few to retune a source weight on,
+and it is where to look next.
+
+Not done, and why: nothing tells him if the LinkedIn page layout changes
+(the run report says so, the emails do not; the effect is a quiet return to
+snippets). The pass only reads rows touched by the current run, so the
+backlog is read as alerts repeat. Eight is a small sample for a lexicon.
+
+### Internships first, and for longer (2026-11-17)
+
+His request: "sort the digest email into internships and non internships, and
+add some slight priority to the internships (they could stay longer or
+something like that)".
+
+**The split.** Every email (the Saturday digest and the new-listings one) is
+in two parts: *Internships and student programs*, then *Other work: casual,
+part-time and junior roles*. Each part runs the same sections in the same
+order. The line is the role-level classifier's own, `student` against `entry`
+(`surfacing.is_internship`), so nothing is classified a second time. On the
+local store as of its last ingest (2026-09-26) that is 319 live internships
+and 236 other.
+
+Caps apply in full to the internships part; the other part gets
+`internships.other_cap_share` (0.5) of each, never under one. That is a floor
+the other work did not have: the two used to compete for one cap. On the same
+store the digest shows 21 internship entries and 12 other, and the
+new-listings email 10 and 5.
+
+**The priority** is a slower clock, `internships.age_stretch: 1.5`, applied to
+every day-count that ages a listing (`surfacing.aged`, the one place):
+
+| | other work | internship |
+|---|---|---|
+| `recency` bonus steps | 3 / 7 / 14 / 21 days | 4.5 / 10.5 / 21 / 31.5 |
+| `freshness` grace, then steps | 14, then 21 to 45 | 21, then 31.5 to 67.5 |
+| hidden when undated and unseen for | 45 days | 67.5 |
+| "new" in the new-listings email | 7 days | 10.5 |
+
+Age and not a flat bonus, because a program takes applications for weeks
+where a casual job is filled in days, and because `keyword_fit` already
+rewards "intern" in a title. `score_reason` says "internships stay new longer"
+whenever the stretch is what earned the points. The 1.5 is a judgement, not a
+measurement; 1.0 switches it off. Tests: `tests/test_internships.py`.
+
 ### Maintenance pass (2026-11-13)
 
 A read of the whole codebase rather than a feature. No rule, lexicon or
@@ -1637,6 +1742,17 @@ credential in `.env`.
 
 ### Decisions already made — do not silently reverse
 
+- **An interstate role is filed unless it says it pays for the move**
+  (2026-11-17, his call). Do not turn it back into a score penalty alone.
+- **Full-time junior titles are filed as graduate work** (2026-11-17).
+- **LinkedIn's full text is fetched, 8 a run, and nothing else is** (2026-11-17,
+  his call, with the terms-of-use cost stated to him). Do not raise the pace
+  or add a board without probing it and asking him.
+- **The sheet sync is off** (2026-11-17). SQLite was always the store.
+- **Emails are split into internships, then other work, and internships age
+  1.5x slower** (2026-11-17, his request). Do not merge the parts back or
+  turn the stretch into a flat score bonus. See "Internships first, and for
+  longer".
 - **New listings rank and read before closing ones** (2026-11-13, his
   request, on his marks). Do not restore deadline-first ordering or the 0.20
   `closing_urgency` weight without asking him. See "New first".

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
-from src.surfacing import days_unseen, listed_on
+from src.surfacing import age_stretch, aged, days_unseen, is_internship, listed_on
 from src.textmatch import word_present as _word_present
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
@@ -125,6 +125,10 @@ class Scorer:
             (int(days), float(value))
             for days, value in (config.get("scoring.recency.steps", {}) or {}).items()
         )
+
+        # Internships age more slowly (DECIDED 2026-11-17): every day-count
+        # in `recency` and `freshness` is this much longer for one.
+        self.age_stretch = age_stretch(config)
 
         reloc = config.get("scoring.relocation", {}) or {}
         self.relocation_supported = float(reloc.get("supported_value", 1.0))
@@ -272,17 +276,21 @@ class Scorer:
 
         Stepped so that scores hold still between steps. `today` moves every
         run; a continuous decay would change every undated score every run.
+
+        An internship's grace period and steps are `age_stretch` times
+        longer, the same clock surfacing.is_stale hides it on.
         """
         weight = self.weights.get("freshness", 0.12)
         if job.closing_date is not None:
             return Factor("freshness", 0.0, weight, False,
                           "deadline stated; not aged")
         unseen = days_unseen(job, self.today)
-        if unseen is None or unseen <= self.freshness_grace:
+        stretch = self.age_stretch
+        if unseen is None or unseen <= aged(self.freshness_grace, job, stretch):
             return Factor("freshness", 0.0, weight, False, "seen recently")
         value = 0.0
         for days, step_value in self.freshness_steps:
-            if unseen >= days:
+            if unseen >= aged(days, job, stretch):
                 value = step_value
         if value == 0.0:
             return Factor("freshness", 0.0, weight, False, "seen recently")
@@ -303,6 +311,11 @@ class Scorer:
         so scores hold still between steps. Not applicable once the deadline
         has passed -- a closed listing is not news however recently it was
         posted -- or past the last step, where it simply says nothing.
+
+        An internship's steps are `age_stretch` times longer (DECIDED
+        2026-11-17): applications for a program stay open for weeks where a
+        casual job is filled in days, so it is "new" for longer. The reason
+        says so whenever that is what earned the points.
         """
         weight = self.weights.get("recency", 0.15)
         listed = listed_on(job)
@@ -312,8 +325,10 @@ class Scorer:
             return Factor("recency", 0.0, weight, False, "closed")
         age = max(0, (self.today - listed).days)
         for days, value in self.recency_steps:
-            if age <= days:
+            if age <= aged(days, job, self.age_stretch):
                 detail = "listed today" if age == 0 else f"listed {age}d ago"
+                if age > days:
+                    detail += ", internships stay new longer"
                 return Factor("recency", value, weight, value > 0, detail)
         return Factor("recency", 0.0, weight, False, f"listed {age}d ago")
 

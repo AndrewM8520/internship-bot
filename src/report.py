@@ -169,6 +169,30 @@ def print_mail_summary(stats) -> None:
                  "against tests/fixtures/email/.", YELLOW))
 
 
+def print_details_summary(stats, before: dict, state) -> None:
+    """LinkedIn full-text pass (src/ingest/details.py): what it read, and
+    which rows the classifiers changed their mind about once they could
+    read the whole listing."""
+    if not stats or not (stats.candidates or stats.refused):
+        return
+    how = "from cache (replay)" if stats.replay else f"{stats.fetched} fetched"
+    print(f"  linkedin full text: {stats.read} of {stats.candidates} read ({how}, "
+          f"{stats.from_cache} cached, {stats.gone} gone, {stats.unparsed} unparsed, "
+          f"{stats.failed} failed, {stats.over_budget} left for next run)")
+    if stats.refused:
+        print(f"    stopped early: {stats.refused}")
+    if stats.fetched + stats.from_cache and stats.unparsed == stats.fetched + stats.from_cache:
+        print("    !! pages came back but no description was found in any: "
+              "the page layout has probably changed")
+    labels = ("year", "level", "relevance", "relocation")
+    for job in stats.changed:
+        was, now = before.get(job.id), state(job)
+        if was and was != now:
+            moved = ", ".join(f"{label} {a} -> {b}"
+                              for label, a, b in zip(labels, was, now) if a != b)
+            print(f"    {(job.company or '?')[:24]} — {job.title[:50]}: {moved}")
+
+
 def print_watchlist_summary(stats) -> None:
     """Per-employer careers-page check (PLAN.md s6).
 

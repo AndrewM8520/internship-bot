@@ -21,6 +21,10 @@ actually showed:
   "unknown" section is 376 rows long, which is not a digest, it is the
   database with extra steps.
 
+Since 2026-11-17 every email is in two PARTS, at his request: internships and
+student programs first, then the other work (casual, part-time, junior).
+Each part runs the same sections in the same order. See `PARTS`.
+
 `penultimate_only`, `final_year` and `graduates_only` never appear here at
 all. They stay in the sheet as the 2028 reconnaissance calendar (s2.3).
 """
@@ -40,7 +44,10 @@ from src.notify import Message
 from src.store import Store, to_date
 from src import marks
 from src.surfacing import (  # noqa: F401  (is_surfaced is re-exported)
+    age_stretch,
+    aged,
     hide_after_days,
+    is_internship,
     listed_on,
     is_answered,
     is_back,
@@ -133,6 +140,52 @@ VERDICT_LABEL = {
 }
 
 
+def inferred_open(job: Job) -> bool:
+    """`open` because the WHOLE listing was read and names no year, not
+    because it says all students may apply.
+
+    The classifier marks the difference in its confidence: an inference from
+    silence is `low` (src/eligibility.py). It was a handful of watchlist rows
+    until 2026-11-17; with LinkedIn's full text read (src/ingest/details.py)
+    it is most of what `open` means, and "open to your year level" over a
+    listing that never mentions a year is a claim nobody made. Of the first
+    8 read, 6 were this. So it gets its own section and its own words.
+    """
+    return job.eligibility_verdict == "open" and job.eligibility_confidence == "low"
+
+
+def verdict_label(job: Job) -> str:
+    if inferred_open(job):
+        return "full listing read, no year requirement in it"
+    return VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict)
+
+
+#: The two halves of every email, in the order they are shown (DECIDED
+#: 2026-11-17, his request: "sort the digest email into internships and non
+#: internships"). The line is the role-level classifier's own -- `student`
+#: against `entry` (surfacing.is_internship) -- so nothing is classified
+#: twice. Internships lead and keep the full section caps; the other part's
+#: caps are `internships.other_cap_share` of them.
+INTERNSHIPS = "internships"
+OTHER_WORK = "other"
+PARTS = (INTERNSHIPS, OTHER_WORK)
+PART_HEADING = {
+    INTERNSHIPS: "Internships and student programs",
+    OTHER_WORK: "Other work: casual, part-time and junior roles",
+}
+
+
+def part_of(job: Job) -> str:
+    return INTERNSHIPS if is_internship(job) else OTHER_WORK
+
+
+def other_cap(cap: int, config) -> int:
+    """The cap a section gets in the "other work" part. Never below one: a
+    part that can show nothing is a part that hides listings for good."""
+    share = float(config.get("internships.other_cap_share", 0.5))
+    return max(1, round(cap * share))
+
+
 @dataclass
 class Entry:
     """One thing to read: a listing, or one employer's program.
@@ -164,6 +217,9 @@ class Section:
     total: int = 0          # before the cap, so the digest can say "+N more"
     #: What is rendered. `jobs` is the same listings, flat.
     entries: list[Entry] = field(default_factory=list)
+    #: Which half of the email this sits in (PARTS). Two sections share each
+    #: `key`, one per part; "" for a section built outside the split.
+    part: str = ""
 
     def __post_init__(self):
         if not self.entries:
@@ -329,12 +385,26 @@ def _entries(jobs: list[Job], group_min: int) -> list[Entry]:
     return out
 
 
-def _section(key, heading, blurb, jobs, cap, group_min) -> Section:
+def _section(key, heading, blurb, jobs, cap, group_min, part="") -> Section:
     """Cap counts ENTRIES, as the urgent cap counts emails: it protects
     attention, and an employer's twelve disciplines cost one glance."""
     entries = _entries(jobs, group_min)[:cap]
     shown = [job for entry in entries for job in entry.jobs]
-    return Section(key, heading, blurb, shown, len(jobs), entries)
+    return Section(key, heading, blurb, shown, len(jobs), entries, part)
+
+
+def _by_part(specs, config, group_min) -> list[Section]:
+    """Each (key, heading, blurb, jobs, cap) as two sections, one per part:
+    every internship section first, then the same run for the other work.
+    The order of `jobs` is kept within each part."""
+    return [
+        _section(key, heading, blurb,
+                 [j for j in jobs if part_of(j) == part],
+                 cap if part == INTERNSHIPS else other_cap(cap, config),
+                 group_min, part)
+        for part in PARTS
+        for key, heading, blurb, jobs, cap in specs
+    ]
 
 
 def build(
@@ -351,9 +421,11 @@ def build(
     keep_closed = int(config.get("digest.keep_closed_shortlist_days", 14))
     group_min = int(config.get("digest.group_min", 3))
     hide_after = hide_after_days(config)
+    stretch = age_stretch(config)
     caps = {
         "closing": int(config.get("digest.caps.closing", 15)),
         "open": int(config.get("digest.caps.open", 10)),
+        "read": int(config.get("digest.caps.read", 10)),
         "soft": int(config.get("digest.caps.soft", 10)),
         "unknown": int(config.get("digest.caps.unknown", 10)),
         "earlier": int(config.get("digest.caps.earlier", 10)),
@@ -365,7 +437,7 @@ def build(
     surfaced = [j for j in jobs if is_surfaced(j)]
     # Everything below is built from `live`, not `surfaced`: a listing whose
     # deadline has passed, or that nothing has seen in weeks, is not news.
-    live = [j for j in surfaced if is_live(j, today, hide_after)]
+    live = [j for j in surfaced if is_live(j, today, hide_after, stretch)]
     # He reads only these emails and never marks anything in the sheet, so
     # "has he seen this?" cannot come from `status`. It comes from what the
     # digests themselves have shown.
@@ -402,7 +474,11 @@ def build(
             and j.id not in closing_ids       # already shown at the top
         ])
 
-    new_open, new_soft, new_unknown = bucket("open"), bucket("soft_penultimate"), bucket("unknown")
+    new_soft, new_unknown = bucket("soft_penultimate"), bucket("unknown")
+    # `open` is two different claims (inferred_open), shown apart.
+    every_open = bucket("open")
+    new_open = [j for j in every_open if not inferred_open(j)]
+    new_read = [j for j in every_open if inferred_open(j)]
 
     # Live, not new this week, and never shown. Each "new" section is capped
     # at ten, so in a busy week most new listings are never shown at all, and
@@ -432,40 +508,45 @@ def build(
     shortlisted = _rank([
         j for j in surfaced
         if j.status == "shortlisted" and j.id not in closing_ids
-        and not is_stale(j, today, hide_after)
+        and not is_stale(j, today, hide_after, stretch)
         and not (is_expired(j, today) and -_days_left(j, today) > keep_closed)
     ])
 
     # New first (DECIDED 2026-11-13). The closing section used to lead; see
     # the module docstring for why it no longer does.
-    sections = [
-        _section("open", "New and open to your year level",
+    # Each of these twice: once per part, internships first (PARTS).
+    sections = _by_part([
+        ("open", "New and open to your year level",
                  "The classifier found explicit language saying all students may apply.",
-                 new_open, caps["open"], group_min),
-        _section("soft", "New, penultimate preferred but open",
+                 new_open, caps["open"]),
+        ("read", "New, read in full: no year requirement",
+                 "The whole listing was read and it names no year level. Better "
+                 "than a guess, but nobody said first-years are welcome.",
+                 new_read, caps["read"]),
+        ("soft", "New, penultimate preferred but open",
                  "Worth a manual read — this is where the Arup-type wording lands.",
-                 new_soft, caps["soft"], group_min),
-        _section("unknown", "New, year level not stated",
+                 new_soft, caps["soft"]),
+        ("unknown", "New, year level not stated",
                  "The listing text never said. Most postings are like this — it is "
                  "not evidence that you are eligible, or that you are not. "
                  "Newest and best first.",
-                 new_unknown, caps["unknown"], group_min),
-        _section("back", "Open again",
+                 new_unknown, caps["unknown"]),
+        ("back", "Open again",
                  "You answered these once: not for your year group yet, or "
                  "you applied to an earlier round. They are being advertised "
                  "again. Tap applied when you have applied to THIS round.",
-                 back, caps["back"], group_min),
-        _section("closing", f"Closing within {closing_days} days",
+                 back, caps["back"]),
+        ("closing", f"Closing within {closing_days} days",
                  "Last call. If one of these is still worth it, it cannot wait "
                  "a week.",
-                 closing_soon, caps["closing"], group_min),
-        _section("earlier", "Still open from earlier weeks, not shown before",
+                 closing_soon, caps["closing"]),
+        ("earlier", "Still open from earlier weeks, not shown before",
                  "Found before this week but never made it into a digest. Best first.",
-                 earlier, caps["earlier"], group_min),
-        _section("shortlisted", "Shortlisted, still not applied",
+                 earlier, caps["earlier"]),
+        ("shortlisted", "Shortlisted, still not applied",
                  "The nag list.",
-                 shortlisted, caps["shortlisted"], group_min),
-    ]
+                 shortlisted, caps["shortlisted"]),
+    ], config, group_min)
 
     # One population throughout: `live`. The footer used to count every
     # surfaced row, expired ones included, under sections that showed only
@@ -733,9 +814,16 @@ def render_text(digest: Digest) -> str:
         lines.append(f"   {how_to_look(60)}")
         lines.append("")
 
+    part = ""
     for section in digest.sections:
         if not section.jobs:
             continue
+        if section.part and section.part != part:
+            part = section.part
+            lines.append("=" * 68)
+            lines.append(PART_HEADING[part].upper())
+            lines.append("=" * 68)
+            lines.append("")
         lines.append(f"{section.heading.upper()}  ({section.total})")
         lines.append("-" * 68)
         for entry in section.entries:
@@ -750,7 +838,7 @@ def render_text(digest: Digest) -> str:
             detail = "  ".join(x for x in (
                 job.location or "location unknown",
                 _relocation_note(job),
-                VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict),
+                verdict_label(job),
                 _age_note(job, digest.generated),
                 note,
             ) if x)
@@ -884,9 +972,17 @@ def render_html(digest: Digest) -> str:
             '</span></div>'
         )
 
+    part = ""
     for section in digest.sections:
         if not section.jobs:
             continue
+        if section.part and section.part != part:
+            part = section.part
+            body.append(
+                '<div style="margin:26px 0 0;padding:6px 10px;background:#1a1a1a;'
+                'color:#fff;font-size:14px;font-weight:600;border-radius:3px">'
+                f'{_esc(PART_HEADING[part])}</div>'
+            )
         accent = "#b00020" if section.key == "closing" else "#1a1a1a"
         body.append(
             f'<h3 style="margin:22px 0 2px;font-size:15px;color:{accent}">'
@@ -938,7 +1034,7 @@ def render_html(digest: Digest) -> str:
                    f'{_esc(_relocation_note(job))}</div>'
                    if _relocation_note(job) else '')
                 + f'<div style="color:#666;font-size:13px">'
-                + f'{_esc(VERDICT_LABEL.get(job.eligibility_verdict, ""))}'
+                + f'{_esc(verdict_label(job) if job.eligibility_verdict in VERDICT_LABEL else "")}'
                 + (f' · <span style="color:#0a7d33">{_esc(age)}</span>'
                    if (age := _age_note(job, digest.generated)) else '')
                 + (f' · {note_html}' if note else '')
@@ -1050,6 +1146,9 @@ def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
     five days to be shown, and of the 10 applications he had made, 8 were to
     listings he first saw as new. So each ingest now sends what it found.
 
+    In the same two parts as the digest (PARTS): internships up to `cap`,
+    other work up to its share of it.
+
     Same population rules as the digest's "new" sections -- live, unanswered,
     never shown -- narrowed to listings actually listed within
     `max_age_days` (surfacing.listed_on), so the first run does not empty
@@ -1064,30 +1163,34 @@ def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
     today = today or date.today()
     settings = fresh_settings(config)
     hide_after = hide_after_days(config)
+    stretch = age_stretch(config)
     shown_before = frozenset(store.already_alerted(DIGEST_KIND))
 
     def is_fresh(job: Job) -> bool:
+        # An internship is "new" for `stretch` times as long, as in the score.
         listed = listed_on(job)
-        return listed is not None and 0 <= (today - listed).days <= settings["max_age_days"]
+        return (listed is not None
+                and 0 <= (today - listed).days <= aged(settings["max_age_days"], job, stretch))
 
     fresh = _rank([
         j for j in store.all_jobs()
-        if is_live(j, today, hide_after)
+        if is_live(j, today, hide_after, stretch)
         and j.id not in shown_before
         and _open_and_unacted(j, today)
         and not is_back(j, today)             # the digest's "open again" explains those
         and is_fresh(j)
     ])
-    section = _section(
+    sections = _by_part([(
         "fresh", "New since the last email",
         "Listed in the last few days and not shown to you before. Newest "
         "and best first.",
-        fresh, settings["cap"], int(config.get("digest.group_min", 3)),
-    )
-    shown = len(section.entries)
-    more = f" (+{section.hidden} more on Saturday)" if section.hidden else ""
+        fresh, settings["cap"],
+    )], config, int(config.get("digest.group_min", 3)))
+    shown = sum(len(section.entries) for section in sections)
+    hidden = sum(section.hidden for section in sections)
+    more = f" (+{hidden} more on Saturday)" if hidden else ""
     return Digest(
-        sections=[section],
+        sections=sections,
         subject=f"[internships] {shown} new listing{'s' if shown != 1 else ''}{more}",
         stats={},
         generated=today,
@@ -1133,7 +1236,7 @@ def urgent_candidates(
     window = int(config.get("scoring.closing_urgency.urgent_days", 5))
     out = [
         j for j in jobs
-        if is_live(j, today, hide_after_days(config))
+        if is_live(j, today, hide_after_days(config), age_stretch(config))
         and _open_and_unacted(j, today)
         and j.id not in already_sent
         and (days := _days_left(j, today)) is not None

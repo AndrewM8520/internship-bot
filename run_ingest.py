@@ -33,6 +33,7 @@ from src.dedupe import (
 )
 from src import health
 from src.ingest import adzuna, gmail
+from src.ingest import details
 from src.ingest import marks as marks_ingest
 from src.ingest import watchlist as watchlist_ingest
 from src.normalise import NORM_VERSION
@@ -44,6 +45,7 @@ from src.report import (
     print_eligibility_diagnostics,
     print_listings,
     print_mail_summary,
+    print_details_summary,
     print_marks_summary,
     print_next_steps,
     print_reclassification,
@@ -201,6 +203,12 @@ def _fire_followups(config, store, args):
         return sent
 
     return _best_effort("follow-up reminders", step, [])
+
+
+def _gate_state(job) -> tuple[str, str, str, str]:
+    """What the classifiers say about a row, to show what full text changed."""
+    return (job.eligibility_verdict, job.role_level, job.relevance,
+            job.relocation_support)
 
 
 def _apply_marks(config, store, args, requested):
@@ -380,6 +388,19 @@ def main(argv=None) -> int:
         classifiers = Classifiers.from_config(config)
         for job in touched:
             classifiers.apply(job)
+
+        # The full text of the LinkedIn listings that pass the gates, then
+        # the classifiers again over the rows it replaced the snippet on:
+        # a year requirement, or relocation support, is only ever in the
+        # full text. After the first pass because the gates decide what is
+        # worth a request. See src/ingest/details.py.
+        detail_stats = details.enrich(touched, config, store,
+                                      replay=args.replay_mail)
+        before = {j.id: _gate_state(j) for j in detail_stats.changed}
+        for job in detail_stats.changed:
+            classifiers.apply(job)
+        if not args.as_json:
+            print_details_summary(detail_stats, before, _gate_state)
 
         scorer = Scorer(config)
         apply_scores(touched, scorer)

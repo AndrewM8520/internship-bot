@@ -480,18 +480,19 @@ class TopView:
     def rows(self, today: date | None = None) -> list[Job]:
         # The digest's own predicate, from the one place it is defined.
         from src.surfacing import (                                   # noqa: PLC0415
-            hide_after_days, is_answered, is_held, is_live,
+            age_stretch, hide_after_days, is_answered, is_held, is_live,
         )
 
         today = today or self.today or date.today()
         hide_after = hide_after_days(self.config)
+        stretch = age_stretch(self.config)
         limit = int(self.config.get("sheets.top_limit", 60))
         # `is_live`, not `is_surfaced`. The sort below is deadline-ascending,
         # so with expired rows admitted the LONGEST-closed listing came first:
         # on 2026-09-19 this tab was 60 closed listings out of 60.
         jobs = [
             j for j in self.store.all_jobs()
-            if is_live(j, today, hide_after)
+            if is_live(j, today, hide_after, stretch)
             # Asked of surfacing, not of `status`: `rejected` answers a
             # ROUND, so a position that has opened again since belongs back
             # on this tab. `applied` and `interviewing` stay on it either

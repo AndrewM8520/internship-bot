@@ -53,6 +53,9 @@ def add(store, **kw) -> Job:
         source_ids=f"adzuna:{kw.get('source_ids', id(kw))}", norm_version=1,
         first_seen=TODAY, last_seen=TODAY, score=50.0,
         eligibility_verdict="unknown", url="https://example.com/job",
+        # An `open` in these tests is one the listing SAID (src/digest.py:
+        # inferred_open is the other kind, tested in test_november_review).
+        eligibility_confidence="medium",
         # Default to a student role: these tests are about SECTIONS, not
         # about the role-level gate, which has its own class below.
         role_level="student", role_level_evidence='title: "intern"',

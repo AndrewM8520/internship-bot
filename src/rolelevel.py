@@ -35,7 +35,7 @@ from src.textmatch import first_match
 
 #: Bump when the rules below change meaning, so src/reclassify.py re-runs
 #: them over rows already in the store. Config edits are picked up without it.
-RULES_VERSION = 5
+RULES_VERSION = 6
 
 STUDENT = "student"
 ENTRY = "entry"
@@ -158,6 +158,15 @@ _DESCRIPTION_DEFAULTS = {
 #: The mirror of the `casual/part-time listing` rescue above: the board's
 #: own categorisation, in the one form a parser writes and prose never does.
 _FULL_TIME_LISTING = re.compile(r"\bfull[- ]time listing\b", re.IGNORECASE)
+#: Entry words that name a CAREER STAGE, not an arrangement. On their own
+#: they describe a permanent job for someone who has the degree.
+_CAREER_STAGE = re.compile(r"\bjunior\b|\bjnr\b|entry[- ]level", re.IGNORECASE)
+#: The board's own "this is casual / student work" note (see
+#: _DESCRIPTION_DEFAULTS), which keeps a junior title an entry role.
+_CASUAL_LISTING = re.compile(
+    r"\b(?:casual|part[- ]time) listing\b|\bopen to international students listing\b",
+    re.IGNORECASE,
+)
 _CASUAL_TITLE = re.compile(r"\b(?:casual|part[- ]?time)\b", re.IGNORECASE)
 
 
@@ -189,6 +198,15 @@ class RoleLevelClassifier:
             return False
         hits = {p.pattern for p in self.patterns.get(PROFESSIONAL, []) if p.search(title)}
         return bool(hits) and hits <= {r"\btechnician\b"}
+
+    def _junior_only(self, title: str, description: str) -> bool:
+        """The only entry signal is a career-stage word, and no board has
+        vouched for the listing as casual or student work."""
+        hits = [p for p in self.patterns.get(ENTRY, []) if p.search(title)]
+        if not hits or not all(_CAREER_STAGE.fullmatch(p.search(title).group(0))
+                               for p in hits):
+            return False
+        return not _CASUAL_LISTING.search(description or "")
 
     def classify(self, title: str, description: str = "") -> RoleLevelResult:
         title = title or ""
@@ -237,6 +255,19 @@ class RoleLevelClassifier:
                     f'board section: "{full_time.group(0)}" (title: "{hit}")',
                     from_title=False,
                 )
+            if level == ENTRY and self._junior_only(title, description):
+                # DECIDED 2026-11-17, his call. "Junior Network Engineer",
+                # "Junior Full Stack Engineer", "Graduate / Junior Embedded
+                # Software Engineer": permanent jobs for someone who has
+                # finished the degree. Measured on the mail to 2026-11-13,
+                # they were 20 of the 30 live `entry` rows, and the two he
+                # had answered were both `not yet`. Filed as graduate work,
+                # which is what they are. A junior title that ALSO names an
+                # arrangement or a job a first-year can do ("Junior Workshop
+                # Assistant", "Junior Draftsperson", "Junior ... (Casual)")
+                # matched another entry word and is untouched.
+                return RoleLevelResult(
+                    GRADUATE, f'full-time junior role (title: "{hit}")')
             return RoleLevelResult(level, f'title: "{hit}"')
 
         # Only now fall back to the body, and only for the levels worth

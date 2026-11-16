@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1420 tests, ~40s
+./venv/bin/python -m pytest -q                     # 1492 tests, ~45s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -90,6 +90,9 @@ Sheets 503 is not that.
 
 ### SQLite is the source of truth
 
+The sheet sync is **off** (`sheets.enabled: false`, his call 2026-11-17: he
+reads only the emails). Everything below still holds when it is turned on.
+
 `PLAN.md` §7 made the Google Sheet the store; this build inverts that. The
 sheet is a **projection** of `data/jobs.db`, with one exception: `status`,
 `applied_date` and `notes` travel sheet → SQLite only. (`status_date`, the
@@ -145,15 +148,18 @@ asymmetry is the core design idea, not an inconsistency:
 | Module | Question | Silence means |
 |---|---|---|
 | `eligibility.py` | what **year** does it want? | ignorance → `unknown`, never `open` |
-| `rolelevel.py` | is it a **student role at all**? | absence → not a student role; trade `apprentice` is its own filed level |
+| `rolelevel.py` | is it a **student role at all**? | absence → not a student role; trade `apprentice` is its own filed level; a full-time `junior` title is filed as `graduate` |
 | `relevance.py` | is it **engineering**? | `unclear` → filed, not shown; placement `broker`s and admin/clinical titles filed too |
 | `relocation.py` | will they **pay to get him there**? | penalised (see below) |
 
 The first three are **gates**: a listing must pass all three to reach the
 digest (`src/surfacing.py:is_surfaced`). What is actually shown is
 `surfacing.is_live` — surfaced, deadline not passed, and seen by some source
-recently — which the digest, the urgent alert and the `top` tab all share. `relocation` is **not** a gate — it only
-feeds scoring, and only for roles outside Sydney/NSW.
+recently — which the digest, the urgent alert and the `top` tab all share. `relocation` is not a gate
+of its own and feeds scoring for roles outside Sydney/NSW — with one exception
+since 2026-11-17, his call: a role in **another state** is filed unless the
+listing says it pays for the move (`surfacing.needs_unpaid_move`). `national`
+and `unknown` locations are not filed by it.
 
 `relocation` penalising silence contradicts the rule the other three follow.
 That was a deliberate, user-approved decision (2026-08-13) with the trade-off
@@ -177,6 +183,14 @@ heaviest bonus with relocation, `closing_urgency` was halved, and the digest
 runs new sections before the closing one. `recency` is dated by
 `surfacing.listed_on` — the earlier of posted date and first sight, since an
 alert email's posted date is its send date and moves with every repeat.
+
+Internships first, and for longer (decided 2026-11-17, README "Internships
+first, and for longer"): every email is in two parts (`digest.PARTS`),
+internships (`surfacing.is_internship`, role level `student`) then other work
+(`entry`), each running the same sections, so two sections share each `key`
+and differ in `part`. `internships.age_stretch` makes every ageing day-count
+1.5x longer for an internship, through `surfacing.aged` only: recency,
+freshness, `is_stale`, and the new-listings window.
 
 Pure renormalisation misbehaves on bonus-shaped data: adding an applicable
 factor below the running average *lowers* the total, so a listing that stated
@@ -239,6 +253,22 @@ note. The search's *name* is never written into a description.
 `relevance.other_disciplines` files the civil family (his field is mechanical,
 electrical / electronic, software). Disciplines only, never industries: he
 wants mining and energy roles. See README "October review".
+
+**LinkedIn full text** (`src/ingest/details.py`, decided 2026-11-17) — after
+the first classification, the LinkedIn rows that pass the classifier gates get
+their snippet replaced by the full description from LinkedIn's logged-out job
+page, then are classified again. It is the second thing allowed to fetch a
+page, and it does not honour robots.txt (LinkedIn's forbids everything): 8
+requests a run, 6 seconds apart, the first 401/403/429/999 ends the pass.
+Pages are cached one file per listing in `data/details/linkedin/` and never
+requested twice; `--replay-mail` reads that cache only. Every other board was
+probed and refuses a script — the module docstring has the table. Do not point
+it at Seek or GradConnection links: they are per-recipient tracking links.
+
+An `open` verdict with `low` confidence is one **inferred** from a fully-read
+listing that names no year (`digest.inferred_open`). The emails show those in
+their own section ("read in full: no year requirement"), never as "open to
+your year level".
 
 **Watchlist** (`src/ingest/watchlist.py` + `src/parsers/jobposting.py`) — the
 only component allowed to fetch a web page (`PLAN.md` §3), and the only source
