@@ -91,6 +91,8 @@ class TestRejectionRequiresTheTitle:
         result = CLASSIFIER.classify("2026/27 Internship Pool")
         assert result.level == "unclear"
         assert "neither" in result.evidence
+        # First person, like the rest of the repo (issue #7).
+        assert "my field" in result.evidence and "his" not in result.evidence
 
 
 class TestWordBoundaries:
