@@ -378,6 +378,16 @@ open again, shortlisted) the label stays because it tells the rows apart, and
 the not-stated one is shortened to "year not stated" there
 (`digest.row_verdict_label`; the text and HTML emails match).
 
+Each row says why it scored what it did (2026-12-19, issue #4): "score 56"
+became "score 56: new, Sydney", or "score 46: no paid move -9, intern,
+closes 3 Oct". It is every penalty, first and with its points, then the two
+biggest helps, in plain words (`score.Scorer.brief`). Eligibility is left out:
+on the 35 rows of the 26 September digest it was the biggest factor every
+time, at the same +22.5, and the section heading or year label already says
+it. A keyword fit names a field word ("mechanical") before a role word
+("intern"). Worked out when the email is built, not stored, since "closes
+Fri" is only true this week. `score_reason` stays the full account.
+
 `penultimate_only` / `final_year` / `graduates_only` never appear. They stay
 in the sheet as the 2028 reconnaissance calendar.
 
@@ -1841,6 +1851,8 @@ credential in `.env`.
 
 - **A row never repeats its section's heading** (2026-12-19, my call on
   issue #3). Mixed sections say "year not stated" in short.
+- **Each row says why it scored what it did** (2026-12-19, issue #4): every
+  penalty, then the two biggest helps. Eligibility is not named.
 - **An interstate role is filed unless it says it pays for the move**
   (2026-11-17, my call). Not a score penalty alone.
 - **Full-time junior titles are filed as graduate work** (2026-11-17).

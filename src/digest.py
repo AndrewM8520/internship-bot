@@ -309,6 +309,9 @@ class Digest:
     #: The between-digests "new listings" email (build_fresh): the same rows
     #: and mark links, without the weekly footer.
     brief: bool = False
+    #: Why each shown listing scored what it did, in a few words, by id
+    #: (score.Scorer.brief). "score 56" alone tells me nothing (issue #4).
+    why: dict[str, str] = field(default_factory=dict)
 
     @property
     def rendered_ids(self) -> list[str]:
@@ -623,7 +626,22 @@ def build(
         mark_to=mark_address(),
         marked=marked_since(jobs, since),
         unmatched_marks=marks.unmatched_since(store, since),
+        why=_score_whys(sections, config, today),
     )
+
+
+def _score_whys(sections: list[Section], config, today: date) -> dict[str, str]:
+    """Scorer.brief for every listing the sections show.
+
+    Worked out here rather than stored: it names "closes Fri", which is only
+    true this week, and everything that depends on today's date is computed
+    at read time.
+    """
+    from src.score import Scorer
+
+    scorer = Scorer(config, today=today)
+    return {job.id: scorer.brief(job)
+            for section in sections for job in section.jobs}
 
 
 def record_shown(store: Store, digest: Digest) -> int:
@@ -877,6 +895,7 @@ def render_text(digest: Digest) -> str:
                 row_verdict_label(job, section.key),
                 _age_note(job, digest.generated),
                 note,
+                f"why: {digest.why[job.id]}" if digest.why.get(job.id) else "",
             ) if x)
             lines.append(f"         {detail}")
             if entry.is_group:
@@ -1074,7 +1093,9 @@ def render_html(digest: Digest) -> str:
                    if not entry.is_group else '<div style="color:#333">')
                 + f'<span style="color:#888">{"" if entry.is_group else " · "}'
                 f'{_esc(job.location or "location unknown")}'
-                f' · score {job.score:.0f}</span></div>'
+                f' · score {job.score:.0f}'
+                + (f': {_esc(digest.why[job.id])}' if digest.why.get(job.id) else '')
+                + '</span></div>'
                 + (f'<div style="color:#0a7d33;font-size:13px">'
                    f'{_esc(_relocation_note(job))}</div>'
                    if _relocation_note(job) else '')
@@ -1238,6 +1259,7 @@ def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
         since=None,
         mark_to=mark_address(),
         brief=True,
+        why=_score_whys(sections, config, today),
     )
 
 

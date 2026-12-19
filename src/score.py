@@ -68,6 +68,9 @@ class Factor:
     weight: float
     applicable: bool
     detail: str = ""
+    #: keyword_fit only: the terms that helped, field words before
+    #: role-type ones ("mechanical" says more than "intern"). For brief().
+    words: tuple[str, ...] = ()
 
     @property
     def kind(self) -> str:
@@ -175,7 +178,9 @@ class Scorer:
         body = (job.description or "").lower()
         raw = 0.0
         hits: list[str] = []
-        for terms, term_weight in self.kw_groups:
+        role_words: list[str] = []
+        field_words: list[str] = []
+        for group, (terms, term_weight) in enumerate(self.kw_groups):
             for term in terms:
                 t = term.lower()
                 in_title = _word_present(t, title)
@@ -186,12 +191,14 @@ class Scorer:
                 raw += term_weight * multiplier
                 if term_weight > 0:
                     hits.append(term)
+                    (role_words if group == 0 else field_words).append(term)
                 else:
                     hits.append(f"-{term}")
         value = max(0.0, min(1.0, raw / self.saturation)) if self.saturation else 0.0
         return Factor(
             "keyword_fit", value, self.weights.get("keyword_fit", 0.15), True,
             ", ".join(hits[:4]) or "no keyword hits",
+            words=tuple(field_words + role_words),
         )
 
     def _location(self, job: Job) -> Factor:
@@ -445,6 +452,87 @@ class Scorer:
         return ScoreResult(
             score=round(score, 1), reason=reason, factors=factors, points=points
         )
+
+
+    # -- the short reason, for a phone -----------------------------------------
+
+    def brief(self, job: Job) -> str:
+        """Why it scored what it did, in a few plain words, for the emails.
+
+        score_reason is the full account and is too long for a phone
+        (issue #4). This is every penalty, then the BRIEF_SIZE biggest
+        helps: "new, mechanical" or "no paid move -9, closes Fri, Sydney".
+        Penalties first and always, with their points, for the reason
+        score_reason names them: a low score must have a visible cause.
+
+        Eligibility is left out (BRIEF_OMITS). Measured on the digest of
+        2026-09-26 it was the biggest factor on all 35 rows shown, at the
+        same +22.5 every time, and the row's section heading or year label
+        already says it. Named, it would crowd out what actually differs.
+        """
+        result = self.score(job)
+        by_name = {f.name: f for f in result.factors}
+        named = [(n, p) for n, p in result.points.items()
+                 if p and n not in BRIEF_OMITS]
+        penalties = sorted((np for np in named if np[1] < 0), key=lambda np: np[1])
+        helps = sorted((np for np in named if np[1] > 0), key=lambda np: -np[1])
+        words = [f"{self._plain(by_name[n], job)} {p:.0f}" for n, p in penalties]
+        words += [self._plain(by_name[n], job) for n, _p in helps[:BRIEF_SIZE]]
+        return ", ".join(w for w in words if w)
+
+    def _plain(self, factor: Factor, job: Job) -> str:
+        """One factor as I would say it. Only applicable factors get here."""
+        name, value = factor.name, factor.value
+        if name == "recency":
+            return "new" if value >= NEW_VALUE else "recent"
+        if name == "keyword_fit":
+            return factor.words[0] if factor.words else "keywords"
+        if name == "location":
+            return PLACE_WORDS.get(job.location_bucket or "", "location")
+        if name == "closing_urgency":
+            if value < 0:
+                return "closed"
+            days = (job.closing_date - self.today).days
+            if days == 0:
+                return "closes today"
+            if days < 7:
+                return f"closes {job.closing_date:%a}"
+            return f"closes {job.closing_date.day} {job.closing_date:%b}"
+        if name == "relocation":
+            from src.relocation import PROVIDED, REFUSED
+            if job.relocation_support == PROVIDED:
+                return "pays to move"
+            if job.relocation_support == REFUSED:
+                return "won't pay to move"
+            return "no paid move"
+        if name == "freshness":
+            return factor.detail                  # "not seen for 30d"
+        if name == "watchlist":
+            return "watchlist"
+        if name == "salary":
+            return "pay stated"
+        if name == "source":
+            return f"via {job.source}"
+        if name == "eligibility":
+            return factor.detail
+        return name
+
+
+#: Factors brief() leaves out: the row already says them another way.
+BRIEF_OMITS = frozenset({"eligibility"})
+#: How many helping factors brief() names. Penalties are not counted.
+BRIEF_SIZE = 2
+#: A recency value at or above this is "new" (the 7-day step, +10.5, and
+#: above); below it, "recent".
+NEW_VALUE = 0.7
+PLACE_WORDS = {
+    "sydney_metro": "Sydney",
+    "nsw_regional": "regional NSW",
+    "national": "Australia-wide",
+    "other_state": "interstate",
+    "unknown": "place unknown",
+    "offshore": "overseas",
+}
 
 
 def apply_scores(jobs: list[Job], scorer: Scorer) -> None:
