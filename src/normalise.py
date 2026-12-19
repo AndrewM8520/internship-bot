@@ -24,7 +24,9 @@ import re
 #: into two.
 #: 5 (2026-12-19, issue #5): known aliases of one employer share a name
 #: ("AGL Energy" is "agl"), and a program's spelled-out name matches its
-#: acronym in a title ("Industrial Work Experience" is "iwe").
+#: acronym in a title ("Industrial Work Experience" is "iwe"); and 25
+#: Greater Sydney suburbs are Sydney when the listing names NSW
+#: ("Richmond, NSW" was filed regional).
 NORM_VERSION = 5
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
@@ -112,6 +114,24 @@ _SYDNEY_METRO = {
     "marsden park", "moorebank", "ingleburn", "villawood", "auburn",
     "granville", "st marys", "camperdown", "surry hills", "pyrmont",
     "north sydney", "western sydney", "greater western sydney",
+}
+
+# Greater Sydney suburbs that count as Sydney only when the listing also
+# names NSW. 2026-12-19 (issue #5): "Richmond, NSW" fell through to the
+# state rule and was filed regional, while Adzuna filed the same Airbus
+# internship at "Richmond, Hawkesbury Area" as Sydney, so the two never
+# merged. In the NAS store that day 129 rows were filed regional by that
+# rule; these 25 names on them are Greater Sydney (about 32 rows, 9 shown).
+# NSW must be named because several exist in other states too: Richmond
+# (VIC, QLD, TAS), Fairfield (VIC, QLD), Leichhardt (QLD), Newington (VIC),
+# Moore Park (QLD). Helensburgh is left out: it is Wollongong's, which is
+# regional here.
+_SYDNEY_IF_NSW = {
+    "austral", "bella vista", "belrose", "camellia", "cecil park",
+    "elizabeth bay", "engadine", "erskine park", "fairfield", "harris park",
+    "kemps creek", "kurnell", "leichhardt", "marrickville", "millers point",
+    "minchinbury", "minto", "moore park", "newington", "oakdale",
+    "potts point", "pymble", "richmond", "rooty hill", "rouse hill",
 }
 
 _NSW_REGIONAL = {
@@ -284,6 +304,11 @@ def normalise_location(location: str | None) -> tuple[str, str, str]:
         for city in _longest_first(_SYDNEY_METRO):
             if contains(city):
                 return city, "nsw", "sydney_metro"
+
+        if "nsw" in named:
+            for city in _longest_first(_SYDNEY_IF_NSW):
+                if contains(city):
+                    return city, "nsw", "sydney_metro"
 
         for city in _longest_first(_NSW_REGIONAL):
             if contains(city):

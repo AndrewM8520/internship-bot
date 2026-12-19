@@ -257,3 +257,23 @@ def test_an_alias_is_listed_not_inferred():
 def test_a_programs_full_name_matches_its_acronym():
     assert normalise_title("Industrial Work Experience - Engineering Internship") == \
         normalise_title("IWE - Engineering Intern") == "iwe engineering intern"
+
+
+# Issue #5: "Richmond, NSW" was filed regional, so the same Airbus internship
+# from Adzuna ("Richmond, Hawkesbury Area", Sydney) never merged with it.
+@pytest.mark.parametrize("text,bucket", [
+    ("Richmond, NSW", "sydney_metro"),
+    ("Marrickville, NSW (On-site)", "sydney_metro"),
+    ("Erskine Park NSW", "sydney_metro"),
+    ("Australia & New Zealand · Engadine, NSW", "sydney_metro"),
+    # The same names elsewhere, or with no state, are not Sydney.
+    ("Richmond, VIC", "other_state"),
+    ("Fairfield, QLD", "other_state"),
+    ("Richmond", "unknown"),
+    ("Fairfield", "unknown"),
+    # Word boundaries: "Austral" is a suburb, not the start of "Australia".
+    ("New South Wales, Australia", "nsw_regional"),
+    ("Helensburgh, NSW", "nsw_regional"),           # Wollongong's
+])
+def test_a_sydney_suburb_counts_when_nsw_is_named(text, bucket):
+    assert normalise_location(text)[2] == bucket
