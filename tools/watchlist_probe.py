@@ -37,15 +37,8 @@ import requests
 from src.config import load_config
 from src.ingest.watchlist import USER_AGENT, RobotsCache
 from src.parsers import jobposting
+from src.report import BOLD, DIM, GREEN, RED, YELLOW, _c
 from src.watchlist import Employer, employers
-
-GREEN, YELLOW, RED, DIM, BOLD, RESET = (
-    "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
-)
-
-
-def _c(text, colour):
-    return f"{colour}{text}{RESET}" if sys.stdout.isatty() else str(text)
 
 
 def _get(session, url, *, method="GET", json_body=None, params=None, timeout=20):
