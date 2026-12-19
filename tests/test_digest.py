@@ -17,6 +17,7 @@ from src.digest import (
     record_shown,
     render_html,
     render_text,
+    row_verdict_label,
     send_urgent,
     urgent_candidates,
 )
@@ -205,6 +206,57 @@ class TestRendering:
         email = message.as_email("bot@example.com", "me@example.com")
         assert email.get_content_type() == "multipart/alternative"
         assert email["To"] == "me@example.com"
+
+
+class TestYearLevelLabel:
+    """Issue #3: "year level not stated" was on every internship row of the
+    12 December digest. A row never repeats its section's heading, and in
+    the sections that mix verdicts the not-stated label is short."""
+
+    def test_not_stated_rows_say_nothing_under_their_own_heading(self, store, config):
+        add(store)
+        digest = build(store, config, today=TODAY, since=None)
+        assert [s.key for s in digest.sections if s.jobs] == ["unknown"]
+        text, markup = render_text(digest), render_html(digest)
+        assert "NEW, YEAR LEVEL NOT STATED" in text
+        for output in (text, markup):
+            assert "year not stated" not in output
+            assert output.lower().count("year level not stated") == 1   # the heading
+
+    def test_open_rows_do_not_repeat_their_heading_either(self, store, config):
+        add(store, eligibility_verdict="open")
+        digest = build(store, config, today=TODAY, since=None)
+        assert "open to your year level" not in render_text(digest)   # heading is upper-case
+        assert render_html(digest).count("open to your year level") == 1
+
+    def test_a_mixed_section_labels_each_row(self, store, config):
+        soon = TODAY + timedelta(days=2)
+        add(store, title="Silent", closing_date=soon)
+        add(store, title="Said so", source_ids="adzuna:2", closing_date=soon,
+            eligibility_verdict="open")
+        digest = build(store, config, today=TODAY, since=None)
+        assert [s.key for s in digest.sections if s.jobs] == ["closing"]
+        for output in (render_text(digest), render_html(digest)):
+            assert "year not stated" in output
+            assert "open to your year level" in output
+            assert "year level not stated" not in output
+
+    def test_an_empty_label_leaves_no_stray_separator(self, store, config):
+        add(store, first_seen=TODAY - timedelta(days=2))     # "listed 2d ago" only
+        markup = render_html(build(store, config, today=TODAY, since=None))
+        assert "listed 2d ago" in markup
+        assert 'font-size:13px"> · ' not in markup
+
+    def test_the_rule(self):
+        unknown = Job(eligibility_verdict="unknown")
+        said = Job(eligibility_verdict="open", eligibility_confidence="high")
+        read = Job(eligibility_verdict="open", eligibility_confidence="low")
+        assert row_verdict_label(unknown, "unknown") == ""
+        assert row_verdict_label(unknown, "closing") == "year not stated"
+        assert row_verdict_label(said, "open") == ""
+        assert row_verdict_label(read, "open") != ""         # shown apart, but not here
+        assert row_verdict_label(read, "read") == ""
+        assert row_verdict_label(said, "read") == "open to your year level"
 
 
 class TestUrgent:

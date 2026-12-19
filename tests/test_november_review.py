@@ -119,8 +119,11 @@ def test_the_two_kinds_of_open_get_their_own_sections_and_words(tmp_path):
     assert shown == {"open": ["Said So Intern"], "read": ["Silent Intern"]}
     text = render_text(digest)
     assert text.index("Said So Intern") < text.index("Silent Intern")
-    assert "full listing read, no year requirement in it" in text
-    assert "full listing read, no year requirement in it" in render_html(digest)
+    # The words are the section's heading; its rows do not repeat them
+    # (issue #3, row_verdict_label).
+    assert "NEW, READ IN FULL: NO YEAR REQUIREMENT" in text
+    assert "New, read in full: no year requirement" in render_html(digest)
+    assert "full listing read, no year requirement in it" not in text
     store.close()
 
 

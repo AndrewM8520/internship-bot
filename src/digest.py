@@ -136,7 +136,9 @@ FILED_VERDICTS = frozenset({"penultimate_only", "final_year", "graduates_only"})
 VERDICT_LABEL = {
     "open": "open to your year level",
     "soft_penultimate": "penultimate preferred, but open",
-    "unknown": "year level not stated",
+    # Short, because it is on most rows: Adzuna and the alert emails send a
+    # snippet, and a snippet rarely names a year (issue #3).
+    "unknown": "year not stated",
 }
 
 
@@ -158,6 +160,36 @@ def verdict_label(job: Job) -> str:
     if inferred_open(job):
         return "full listing read, no year requirement in it"
     return VERDICT_LABEL.get(job.eligibility_verdict, job.eligibility_verdict)
+
+
+#: The "new" sections that hold one verdict each, by section key: the
+#: verdict their heading already names.
+_SECTION_VERDICT = {
+    "open": "open",
+    "read": "read",
+    "soft": "soft_penultimate",
+    "unknown": "unknown",
+}
+
+
+def _verdict_kind(job: Job) -> str:
+    """The verdict as the sections split it: `open` is two (inferred_open)."""
+    return "read" if inferred_open(job) else job.eligibility_verdict
+
+
+def row_verdict_label(job: Job, section_key: str) -> str:
+    """The year-level label for one row, or "" where the heading says it.
+
+    In the 12 December digest "year level not stated" was on every row of
+    the internships part, so it stopped saying anything, and under the
+    heading "New, year level not stated" it only repeated it (issue #3). A
+    row never repeats its section's heading; in the sections that mix
+    verdicts (closing, earlier, back, shortlisted) the label still shows,
+    since there it tells the rows apart.
+    """
+    if _SECTION_VERDICT.get(section_key) == _verdict_kind(job):
+        return ""
+    return verdict_label(job)
 
 
 #: The two halves of every email, in the order they are shown (DECIDED
@@ -842,7 +874,7 @@ def render_text(digest: Digest) -> str:
             detail = "  ".join(x for x in (
                 job.location or "location unknown",
                 _relocation_note(job),
-                verdict_label(job),
+                row_verdict_label(job, section.key),
                 _age_note(job, digest.generated),
                 note,
             ) if x)
@@ -1009,6 +1041,15 @@ def render_html(digest: Digest) -> str:
                 f' <span style="color:{"#0a7d33" if tag == "NEW" else "#888"};'
                 f'font-size:12px;font-weight:600">{_esc(tag)}</span>' if tag else ''
             )
+            age = _age_note(job, digest.generated)
+            # Joined, not concatenated: the year label is often "" now
+            # (row_verdict_label), and the line must not start with " · ".
+            detail = " · ".join(x for x in (
+                _esc(row_verdict_label(job, section.key)
+                     if job.eligibility_verdict in VERDICT_LABEL else ""),
+                f'<span style="color:#0a7d33">{_esc(age)}</span>' if age else "",
+                note_html if note else "",
+            ) if x)
             if entry.is_group:
                 head = (
                     f'<div style="font-weight:600">{_esc(job.company or "?")} — '
@@ -1037,12 +1078,8 @@ def render_html(digest: Digest) -> str:
                 + (f'<div style="color:#0a7d33;font-size:13px">'
                    f'{_esc(_relocation_note(job))}</div>'
                    if _relocation_note(job) else '')
-                + '<div style="color:#666;font-size:13px">'
-                + f'{_esc(verdict_label(job) if job.eligibility_verdict in VERDICT_LABEL else "")}'
-                + (f' · <span style="color:#0a7d33">{_esc(age)}</span>'
-                   if (age := _age_note(job, digest.generated)) else '')
-                + (f' · {note_html}' if note else '')
-                + '</div>'
+                + (f'<div style="color:#666;font-size:13px">{detail}</div>'
+                   if detail else '')
                 + (f'<div style="color:#888;font-size:12px">'
                    f'{_esc(job.eligibility_evidence[:140])}</div>'
                    if job.eligibility_evidence and not entry.is_group else '')

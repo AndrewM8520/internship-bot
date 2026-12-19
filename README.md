@@ -127,8 +127,9 @@ before ones about to close, and the
 
 ## Limitations and next steps
 
-- Most listings don't state a year level, so "year level not stated" is on
-  nearly every row. Only the careers pages and LinkedIn give the full ad.
+- Most listings don't state a year level, because Adzuna and the alert emails
+  send only a snippet. Only the careers pages and LinkedIn give the full ad, so
+  most of the digest sits under "year level not stated".
 - The same job from two sources isn't always merged when the company name
   differs: AGL and AGL Energy both appear in the digest above.
 - Job boards change their email layouts without warning. 20 of the 74 commits

@@ -368,6 +368,16 @@ Two departures from §9, both forced by real data:
   runs to hundreds of rows — that is not a digest, it is the database with
   extra steps.
 
+A row never repeats its section's heading (2026-12-19, issue #3). In the 12
+December digest "year level not stated" was on every row of the internships
+part, so it told me nothing, and under the heading "New, year level not
+stated" it only echoed it. Now the rows in the four "new" sections that each
+hold one verdict (open, read in full, penultimate preferred, not stated)
+carry no year label. In the sections that mix verdicts (closing, earlier,
+open again, shortlisted) the label stays because it tells the rows apart, and
+the not-stated one is shortened to "year not stated" there
+(`digest.row_verdict_label`; the text and HTML emails match).
+
 `penultimate_only` / `final_year` / `graduates_only` never appear. They stay
 in the sheet as the 2028 reconnaissance calendar.
 
@@ -1829,6 +1839,8 @@ credential in `.env`.
 
 ### Decisions
 
+- **A row never repeats its section's heading** (2026-12-19, my call on
+  issue #3). Mixed sections say "year not stated" in short.
 - **An interstate role is filed unless it says it pays for the move**
   (2026-11-17, my call). Not a score penalty alone.
 - **Full-time junior titles are filed as graduate work** (2026-11-17).
