@@ -155,3 +155,52 @@ class TestInTheDigest:
         assert digest.is_empty
         assert "sources: all 2 sources fetched without error" in render_text(digest)
         assert "SOURCE IS DOWN" not in render_text(digest)
+
+
+class TestSilentMailbox:
+    """A mail source that stops receiving mail fails nothing and parses
+    nothing. GradConnection went quiet on 9 Nov 2026 and every run reported
+    it healthy until its shutdown notice tripped the rot alarm instead."""
+
+    @pytest.fixture
+    def config(self):
+        return Config({
+            "digest": {"stale_after_days": 5, "mail_silent_after_days": 21},
+            "gmail": {"labels": [{"folder": "src/seek", "source": "seek"},
+                                 {"folder": "src/prosple", "source": "prosple"}]},
+        })
+
+    def test_three_weeks_without_mail_is_a_note(self, store, config):
+        run(store, "seek", 30, messages=3, listings=20)
+        for d in (20, 10, 1):
+            run(store, "seek", d, messages=0, listings=0)
+        report = health.report(store, config, today=TODAY)
+        assert report.alarms == []
+        (note,) = report.notes
+        assert note.startswith("seek: no alert email since 20 Aug")
+
+    def test_recent_mail_says_nothing(self, store, config):
+        run(store, "seek", 30, messages=0)
+        run(store, "seek", 6, messages=2, listings=9)
+        run(store, "seek", 1, messages=0)
+        assert health.report(store, config, today=TODAY).notes == []
+
+    def test_a_short_history_is_not_called_silent(self, store, config):
+        run(store, "prosple", 4, messages=0)
+        run(store, "prosple", 1, messages=0)
+        assert health.report(store, config, today=TODAY).notes == []
+
+    def test_a_retired_label_is_not_reported_at_all(self, store, config):
+        """GradConnection's shutdown notice parsed to nothing, which reads as
+        parser rot. With its label gone it is retired, not broken."""
+        run(store, "gradconnection", 3, messages=1, listings=0, empty=1)
+        run(store, "seek", 1, messages=2, listings=10)
+        report = health.report(store, config, today=TODAY)
+        assert report.alarms == [] and report.notes == []
+        assert report.sources_seen == 1
+
+    def test_zero_switches_it_off(self, store, config):
+        config = Config({**config._data, "digest": {"mail_silent_after_days": 0}})
+        run(store, "seek", 60, messages=3, listings=20)
+        run(store, "seek", 1, messages=0)
+        assert health.report(store, config, today=TODAY).notes == []

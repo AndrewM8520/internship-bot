@@ -25,7 +25,16 @@ Three things are reported, and only when wrong:
     note, since nothing is missed, the listings only go back to snippets;
   * a watchlist employer whose API answers and yields nothing, run after run.
     That is how ABB and Thales returned HTTP 200, no errors and no listings
-    for five weeks (2026-09-19).
+    for five weeks (2026-09-19);
+  * a mail source that has stopped receiving mail at all. A saved alert that
+    expires, a board that closes, a Gmail filter that stops labelling: none
+    of them fails a fetch or leaves an email to parse to nothing, so neither
+    check above sees it. GradConnection sent its last listings on 9 Nov 2026
+    and its shutdown notice on 27 Nov; every run in between reported it
+    healthy. A footer note, since the silence may be a holiday break.
+
+A mail source whose label is no longer configured is retired and not
+reported at all -- its last runs would otherwise raise a stale alarm.
 """
 
 from __future__ import annotations
@@ -192,6 +201,14 @@ def report(store, config, *, today: date, since: date | None = None) -> Health:
         by_source.setdefault(row["source"], []).append(row)
 
     details_warn = int(config.get("details.linkedin.warn_after_runs", 3))
+    silent_after = int(config.get("digest.mail_silent_after_days", 21))
+    mail_sources = {
+        (label or {}).get("source", "")
+        for label in (config.get("gmail.labels", []) or [])
+    }
+    mail_sources.discard("")
+    # Only a config that names its labels can retire one.
+    retired = _mail_parsers() - mail_sources if mail_sources else set()
 
     for source, runs in sorted(by_source.items()):
         if source == DETAILS_SOURCE:
@@ -203,6 +220,8 @@ def report(store, config, *, today: date, since: date | None = None) -> Health:
                     f"are back to snippets, so expect \"year level not "
                     f"stated\" on them until it recovers"
                 )
+            continue
+        if source in retired:
             continue
         employer = source.startswith(EMPLOYER_PREFIX)
         name = source[len(EMPLOYER_PREFIX):] if employer else source
@@ -246,5 +265,35 @@ def report(store, config, *, today: date, since: date | None = None) -> Health:
                 f"parsed to 0 listings — the parser has probably rotted"
             )
             continue
+        if source in mail_sources and silent_after > 0:
+            note = _silent_mailbox(name, runs, today, silent_after)
+            if note:
+                health.notes.append(note)
         health.sources_ok += 1
     return health
+
+
+def _mail_parsers() -> set[str]:
+    from src.parsers import known_sources
+    return set(known_sources())
+
+
+def _silent_mailbox(name: str, runs: list[dict], today: date,
+                    silent_after: int) -> str:
+    """A footer note when no mail has arrived for `silent_after` days.
+
+    Measured from the newest run that read any message, or from the oldest
+    run on record when none ever has -- so a store with a short history is
+    not told a source is silent before it could know.
+    """
+    with_mail = next((r for r in runs if r["messages"]), None)
+    since = date.fromisoformat((with_mail or runs[-1])["run_at"][:10])
+    days = (today - since).days
+    if days < silent_after:
+        return ""
+    when = f"since {since:%d %b}" if with_mail else f"in the {days} days on record"
+    return (
+        f"{name}: no alert email {when} — the saved alert may have expired "
+        f"or been switched off, the board may have closed, or the Gmail "
+        f"filter no longer labels it"
+    )

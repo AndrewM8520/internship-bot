@@ -133,7 +133,12 @@ gmail:
   # A label whose `source` has no parser registered in src/parsers/__init__.py
   # is skipped entirely rather than downloaded and thrown away.
   labels:
-    - {folder: "src/gradconnection", source: gradconnection}
+    # GradConnection (SEEK Grad) closed in November 2026: its last listings
+    # arrived 9 Nov, and on 27 Nov it wrote "Grad opportunities have moved to
+    # SEEK!" -- graduate programs and internships are now on seek.com.au, so
+    # the Seek saved searches below carry them. Label retired 2026-12-19; the
+    # parser and the stored rows stay (nothing is deleted), and health.py
+    # stops reporting a source whose label is gone.
     - {folder: "src/seek",           source: seek}
     - {folder: "src/linkedin",       source: linkedin}
     # Live since 2026-08-14. Prosple is the richest email source here: it is
@@ -338,6 +343,13 @@ digest:
   # that reaches the reader otherwise: the digest sends happily from the stale
   # store and "0 new" is the only tell. 0 disables the line.
   stale_after_days: 5
+  # A mail source that has received NO email for this long gets a footer
+  # note (src/health.py). Nothing else notices: an expired saved alert or a
+  # closed board fails no fetch and leaves nothing to parse. GradConnection
+  # went quiet on 9 Nov 2026 and was reported healthy for six weeks. 21 days
+  # is three weekly Macquarie editions; a uni holiday break may trip it,
+  # which is why it is a note and not an alarm. 0 disables it.
+  mail_silent_after_days: 21
   # A listing with NO stated deadline that no source has seen for this long is
   # left out of the emails and the `top` tab (DECIDED 2026-09-19). It is not
   # deleted and not flagged: src/surfacing.py computes this at read time from
