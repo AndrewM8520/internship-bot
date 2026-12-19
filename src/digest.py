@@ -762,7 +762,7 @@ def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
         return ""
     buttons = "".join(marks.button_html(mark_to, action, jobs)
                       for action in marks.LINK_ACTIONS)
-    label = (f'<div style="color:#888;font-size:12px;margin-bottom:4px">'
+    label = (f'<div style="color:#757575;font-size:12px;margin-bottom:4px">'
              f'all {len(jobs)} roles:</div>' if len(jobs) > 1 else "")
     return f'<div style="margin-top:8px">{label}{buttons}</div>'
 
@@ -975,6 +975,14 @@ def render_html(digest: Digest) -> str:
 
     Inline styles only: Gmail strips <style> blocks in some clients, and this
     has to be readable on a phone on a Saturday morning.
+
+    Dark mode (issue #6, docs/design-notes.md "Dark mode"): mail clients
+    recolour this themselves, so every colour has to survive being
+    inverted, either whole or only where it is light. The lightest grey
+    for text is #757575, 4.6:1 on white; #888 was 3.5:1. There is
+    deliberately no `color-scheme` meta: declaring dark support without
+    dark styles would let Apple Mail put this dark text on a dark
+    background.
     """
     body = [
         '<div style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,'
@@ -1033,8 +1041,12 @@ def render_html(digest: Digest) -> str:
             continue
         if section.part and section.part != part:
             part = section.part
+            # Mid-grey, not near-black (issue #6): Gmail on Android darkens
+            # only an email's light parts, and a #1a1a1a bar vanished into
+            # the dark background it put around it. Inverted whole, as Gmail
+            # on iOS does, this becomes a light bar with dark text.
             body.append(
-                '<div style="margin:26px 0 0;padding:6px 10px;background:#1a1a1a;'
+                '<div style="margin:26px 0 0;padding:6px 10px;background:#3c4043;'
                 'color:#fff;font-size:14px;font-weight:600;border-radius:3px">'
                 f'{_esc(PART_HEADING[part])}</div>'
             )
@@ -1042,7 +1054,7 @@ def render_html(digest: Digest) -> str:
         body.append(
             f'<h3 style="margin:22px 0 2px;font-size:15px;color:{accent}">'
             f'{_esc(section.heading)} '
-            f'<span style="color:#888;font-weight:normal">({section.total})</span></h3>'
+            f'<span style="color:#757575;font-weight:normal">({section.total})</span></h3>'
         )
         body.append(
             f'<div style="color:#666;font-size:13px;margin-bottom:10px">'
@@ -1057,7 +1069,7 @@ def render_html(digest: Digest) -> str:
             )
             tag = _seen_tag(section, entry, digest).strip().strip("[]")
             tag_html = (
-                f' <span style="color:{"#0a7d33" if tag == "NEW" else "#888"};'
+                f' <span style="color:{"#0a7d33" if tag == "NEW" else "#757575"};'
                 f'font-size:12px;font-weight:600">{_esc(tag)}</span>' if tag else ''
             )
             age = _age_note(job, digest.generated)
@@ -1091,7 +1103,7 @@ def render_html(digest: Digest) -> str:
                 + head
                 + (f'<div style="color:#333">{_esc(job.company or "?")}'
                    if not entry.is_group else '<div style="color:#333">')
-                + f'<span style="color:#888">{"" if entry.is_group else " · "}'
+                + f'<span style="color:#757575">{"" if entry.is_group else " · "}'
                 f'{_esc(job.location or "location unknown")}'
                 f' · score {job.score:.0f}'
                 + (f': {_esc(digest.why[job.id])}' if digest.why.get(job.id) else '')
@@ -1101,7 +1113,7 @@ def render_html(digest: Digest) -> str:
                    if _relocation_note(job) else '')
                 + (f'<div style="color:#666;font-size:13px">{detail}</div>'
                    if detail else '')
-                + (f'<div style="color:#888;font-size:12px">'
+                + (f'<div style="color:#757575;font-size:12px">'
                    f'{_esc(job.eligibility_evidence[:140])}</div>'
                    if job.eligibility_evidence and not entry.is_group else '')
                 + members
@@ -1110,14 +1122,14 @@ def render_html(digest: Digest) -> str:
             )
         if section.hidden:
             body.append(
-                f'<div style="color:#888;font-size:13px;padding-top:6px">'
+                f'<div style="color:#757575;font-size:13px;padding-top:6px">'
                 f'… {section.hidden} more not shown</div>'
             )
 
     if digest.changed_pages:
         body.append(
             '<h3 style="margin:22px 0 2px;font-size:15px">Careers pages that '
-            'changed <span style="color:#888;font-weight:normal">'
+            'changed <span style="color:#757575;font-weight:normal">'
             f'({len(digest.changed_pages)})</span></h3>'
             '<div style="color:#666;font-size:13px;margin-bottom:10px">'
             'Nothing could be read off these automatically — the page changed, '
@@ -1129,7 +1141,7 @@ def render_html(digest: Digest) -> str:
                 '<div style="padding:8px 0;border-top:1px solid #eee">'
                 f'<a href="{_esc(page.url)}" style="color:#0b57d0;'
                 f'text-decoration:none;font-weight:600">{_esc(page.name)}</a>'
-                + (f'<span style="color:#888;font-size:13px"> · changed '
+                + (f'<span style="color:#757575;font-size:13px"> · changed '
                    f'{_esc(when)}</span>' if when else '')
                 + '</div>'
             )
@@ -1138,7 +1150,7 @@ def render_html(digest: Digest) -> str:
         body.append('<p>Nothing new to show this week.</p>')
 
     if digest.brief:
-        body.append('<div style="color:#888;font-size:12px;margin-top:16px">'
+        body.append('<div style="color:#757575;font-size:12px;margin-top:16px">'
                     "The rest, and anything closing, is in Saturday's digest."
                     '</div></div>')
         return "\n".join(body)
@@ -1163,7 +1175,7 @@ def render_html(digest: Digest) -> str:
                 if digest.health.healthy_line else [])
         bits += [f"note: {n}" for n in digest.health.notes]
         body.append(
-            '<div style="color:#888;font-size:12px;margin-top:8px">'
+            '<div style="color:#757575;font-size:12px;margin-top:8px">'
             + "<br>".join(_esc(b) for b in bits) + '</div>'
         )
     if digest.sheet_url:

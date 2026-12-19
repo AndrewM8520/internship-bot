@@ -391,6 +391,34 @@ Fri" is only true this week. `score_reason` stays the full account.
 `penultimate_only` / `final_year` / `graduates_only` never appear. They stay
 in the sheet as the 2028 reconnaissance calendar.
 
+### Dark mode (2026-12-19, issue #6)
+
+Mail clients recolour an email themselves in dark mode, and not all the same
+way: Gmail on Android darkens only the light parts, Gmail on iOS inverts the
+whole thing, and Apple Mail depends on what the email declares. So every
+colour has to survive both kinds of inversion. I checked the digest and the
+new-listings email, rendered from the NAS store, in headless Chrome three
+ways: as sent, with Chrome's automatic dark mode (close to Android's partial
+recolouring) and fully inverted (close to iOS). These are approximations of
+those clients, not the clients.
+
+Nearly everything held up. Two changes:
+
+- **The section bar** ("Internships and student programs") was #1a1a1a. Under
+  partial recolouring the page around it went dark too and the bar vanished,
+  so the split between the two parts was lost. It is now #3c4043: still dark
+  under white text, distinct from a dark page, and a light bar with dark text
+  when inverted.
+- **Grey text** was #888, 3.5:1 on white, under the usual 4.5:1 for small
+  text, even in light mode. It is now #757575 (4.6:1). `tests/test_digest.py`
+  checks every text colour in the rendered email against that.
+
+There is deliberately no `color-scheme` meta tag. Declaring `light dark`
+without dark styles of our own would tell Apple Mail the email handles dark
+mode, and it would then put this dark text on a dark background. Dark styles
+need a `<style>` block with a media query, which Gmail ignores, so they would
+help Apple Mail only.
+
 ### Only what is still open, and only once
 
 Measured 2026-09-19, five weeks in (3,055 rows, 1,053 surfaced):

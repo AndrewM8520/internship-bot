@@ -275,6 +275,51 @@ class TestScoreWhy:
         assert digest.why and "why: Sydney" in render_text(digest)
 
 
+def _contrast_on_white(hex_colour: str) -> float:
+    """WCAG 2 contrast ratio of a colour against white."""
+    h = hex_colour.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    def channel(v: int) -> float:
+        c = v / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (channel(int(h[i:i + 2], 16)) for i in (0, 2, 4))
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05)
+
+
+class TestColours:
+    """Issue #6: the emails are recoloured by each client's dark mode, so
+    every colour has to be one that survives that. The first condition is
+    that it reads in light mode at all."""
+
+    def test_every_text_colour_reads_on_white(self, store, config):
+        import re
+        add(store, title="Closing", closing_date=TODAY + timedelta(days=2))
+        add(store, title="Open", source_ids="adzuna:2", eligibility_verdict="open")
+        for i in range(3):                    # a group: its "all 3 roles" label
+            add(store, title=f"Role {i}", company="WSP", company_norm="wsp",
+                source_ids=f"adzuna:g{i}", closing_date=TODAY + timedelta(days=3))
+        digest = build(store, config, today=TODAY, since=None)
+        digest.mark_to = "bot-inbox@gmail.com"
+        digest.unmatched_marks = ["applied 1234abcd"]
+        # The "seen before" tag, whose grey is picked inside an f-string.
+        digest.seen_before = frozenset(j.id for s in digest.sections for j in s.jobs)
+        markup = render_html(digest)
+        # Text colours only; `color:#fff` sits on the dark section bar.
+        colours = set(re.findall(r'(?<![-\w])color:\s*(#[0-9a-fA-F]{3,6})', markup)) - {"#fff"}
+        assert colours
+        weak = {c: round(_contrast_on_white(c), 2) for c in colours
+                if _contrast_on_white(c) < 4.5}
+        assert weak == {}
+
+    def test_the_section_bar_is_not_near_black(self, store, config):
+        # Gmail on Android leaves dark parts alone and darkens the page
+        # around them, and a #1a1a1a bar vanished into it.
+        add(store)
+        markup = render_html(build(store, config, today=TODAY, since=None))
+        assert "background:#3c4043" in markup and "background:#1a1a1a" not in markup
+
+
 class TestUrgent:
     def test_fires_only_inside_the_window(self, store, config):
         soon = add(store, title="2 days", closing_date=TODAY + timedelta(days=2))
