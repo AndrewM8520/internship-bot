@@ -75,6 +75,9 @@ class FetchStats:
     rate_limit_headers: dict[str, str] = field(default_factory=dict)
     replayed_from: str | None = None
     errors: list[str] = field(default_factory=list)
+    #: Repeat requests after a 5xx. Counted apart from calls_made, which is
+    #: the call budget; see _get_with_retry.
+    retries: int = 0
 
     @property
     def replayed(self) -> bool:
@@ -179,6 +182,36 @@ def parse_job(raw: dict[str, Any], today: date) -> Job | None:
     )
 
 
+#: Answers worth asking again. Adzuna's 503 is a generic "Uh oh, something
+#: isn't right" page, and in 11 runs from 30 Sep to 14 Nov 2026 it struck
+#: after the first query had worked and lasted the rest of the run -- one run
+#: kept 31 listings of a usual ~470. A 4xx is never retried: that is the
+#: request, or the credentials, and asking again changes nothing.
+_RETRY_STATUS = frozenset({500, 502, 503, 504})
+
+
+def _get_with_retry(sess, url, params, timeout, stats: FetchStats, *,
+                    retries: int, backoff: float, retry_budget: int):
+    """One page, asked for again after a 5xx: `retries` times at most, with
+    a growing pause, and no more than `retry_budget` repeats a run, so a real
+    outage costs a minute or two rather than the ingest's 20-minute limit.
+
+    A repeat is not added to calls_made: the budget guards a quota that an
+    error page is unlikely to draw on, and counting them would starve the
+    queries after an outage of the calls they are owed. They are counted in
+    stats.retries instead, where the run report shows them.
+    """
+    resp = sess.get(url, params=params, timeout=timeout)
+    attempt = 0
+    while (resp.status_code in _RETRY_STATUS and attempt < retries
+           and stats.retries < retry_budget):
+        attempt += 1
+        stats.retries += 1
+        time.sleep(backoff * attempt)
+        resp = sess.get(url, params=params, timeout=timeout)
+    return resp
+
+
 def _run_dir(run_id: str) -> Path:
     return RAW_DIR / run_id
 
@@ -217,6 +250,10 @@ def fetch(
     max_days_old = config.get("adzuna.max_days_old")
     timeout = int(config.get("adzuna.timeout_seconds", 20))
     queries = config.get("adzuna.queries", []) or []
+    retries = int(config.get("adzuna.retries", 2))
+    backoff = float(config.get("adzuna.retry_backoff_seconds", 15))
+    retry_budget = int(config.get("adzuna.max_retries_per_run", 6))
+    pause = float(config.get("adzuna.pause_seconds", 1.0))
 
     app_id = Config.secret("ADZUNA_APP_ID")
     app_key = Config.secret("ADZUNA_APP_KEY")
@@ -254,7 +291,10 @@ def fetch(
             url = BASE_URL.format(country=country, page=page)
             stats.calls_made += 1
             try:
-                resp = sess.get(url, params=params, timeout=timeout)
+                resp = _get_with_retry(
+                    sess, url, params, timeout, stats, retries=retries,
+                    backoff=backoff, retry_budget=retry_budget,
+                )
             except requests.RequestException as exc:
                 stats.errors.append(f"{name} p{page}: {_safe_error(exc)}")
                 break
@@ -286,7 +326,7 @@ def fetch(
 
             if len(results) < per_page:
                 break       # last page for this query; don't burn a call proving it
-            time.sleep(0.3)  # be polite
+            time.sleep(pause)  # be polite
 
     return jobs, stats
 

@@ -87,7 +87,9 @@ def print_run_summary(fetch_stats, dedupe_stats, store_counts, elapsed: float) -
                if fetch_stats.call_budget else 0)
         cap = _c(" [HIT CAP]", RED) if fetch_stats.hit_budget_cap else ""
         print(f"  api calls         {fetch_stats.calls_made}/{fetch_stats.call_budget}"
-              f" ({pct:.0f}% of run budget){cap}")
+              f" ({pct:.0f}% of run budget){cap}"
+              + (f", {fetch_stats.retries} retried after a 5xx"
+                 if getattr(fetch_stats, "retries", 0) else ""))
 
     if fetch_stats is not None:
         print(f"  queries           {len(fetch_stats.queries_run)} run"

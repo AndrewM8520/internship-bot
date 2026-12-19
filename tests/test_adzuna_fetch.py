@@ -213,3 +213,49 @@ def test_replay_with_no_cache_is_an_error_not_a_crash():
     _jobs, stats = adzuna.fetch(cfg(), replay=True)
     assert stats.errors
     assert "no cached runs" in stats.errors[0]
+
+
+class FlakySession(FakeSession):
+    """Answers 503 for the calls numbered in `fail`, 200 otherwise."""
+
+    def __init__(self, fail, **kw):
+        super().__init__(**kw)
+        self.fail = set(fail)
+
+    def get(self, url, params=None, timeout=None):
+        resp = super().get(url, params=params, timeout=timeout)
+        if len(self.calls) in self.fail:
+            resp.status_code = 503
+            resp.text = "<html>Uh oh, something isn't right</html>"
+        return resp
+
+
+def test_a_503_is_asked_again_and_the_page_is_kept():
+    session = FlakySession(fail={1}, results_per_page=1)
+    jobs, stats = adzuna.fetch(cfg(max_calls_per_run=3), session=session)
+    assert stats.errors == []
+    assert stats.retries == 1
+    assert len(jobs) == 3
+    # The repeat is not charged to the call budget.
+    assert stats.calls_made == 3 and len(session.calls) == 4
+
+
+def test_retries_stop_at_their_per_page_limit():
+    session = FlakySession(fail={1, 2, 3}, results_per_page=1)
+    _jobs, stats = adzuna.fetch(cfg(max_calls_per_run=1, retries=2), session=session)
+    assert stats.retries == 2
+    assert len(stats.errors) == 1 and "HTTP 503" in stats.errors[0]
+
+
+def test_an_outage_cannot_spend_more_than_the_run_retry_budget():
+    session = FlakySession(fail=set(range(1, 100)), results_per_page=1)
+    _jobs, stats = adzuna.fetch(
+        cfg(max_calls_per_run=3, retries=2, max_retries_per_run=3), session=session)
+    assert stats.retries == 3
+    assert len(session.calls) == 3 + 3
+
+
+def test_a_4xx_is_never_retried():
+    session = FakeSession(status_code=401)
+    _jobs, stats = adzuna.fetch(cfg(max_calls_per_run=1), session=session)
+    assert stats.retries == 0 and len(session.calls) == 1

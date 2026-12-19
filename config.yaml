@@ -18,6 +18,17 @@ adzuna:
   # claim ~1000/month. Measure before raising this.
   max_calls_per_run: 20
   timeout_seconds: 20
+  # A 5xx is asked again, `retries` times with a growing pause (15s, 30s),
+  # and at most `max_retries_per_run` times a run. 11 runs between 30 Sep and
+  # 14 Nov 2026 hit Adzuna's 503 page after the first query and lost the
+  # rest of the run (31 listings kept of ~470 on 14 Nov). Repeats are not
+  # counted against max_calls_per_run.
+  retries: 2
+  retry_backoff_seconds: 15
+  max_retries_per_run: 6
+  # Between pages. Was a hard-coded 0.3s; the 503s came in bursts after the
+  # first few calls, so this is wider on a guess that bursts are part of it.
+  pause_seconds: 1.0
   # No `where` filter: the AU endpoint is already country-scoped and PLAN.md s12
   # says relocation is acceptable. Location preference is applied in scoring
   # instead, which costs zero extra API calls. (The two casual-work queries
