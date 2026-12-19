@@ -22,7 +22,12 @@ import re
 #: when a suburb in it shares a name with one in NSW; and a company's regional
 #: tail ("ANZ", "Asia Pacific", "Industries") no longer splits one employer
 #: into two.
-NORM_VERSION = 4
+#: 5 (2026-12-19, issue #5): known aliases of one employer share a name
+#: ("AGL Energy" is "agl"), and a program's spelled-out name matches its
+#: acronym in a title ("Industrial Work Experience" is "iwe"); and 25
+#: Greater Sydney suburbs are Sydney when the listing names NSW
+#: ("Richmond, NSW" was filed regional).
+NORM_VERSION = 5
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
 _WS = re.compile(r"\s+")
@@ -39,6 +44,14 @@ _COMPANY_SUFFIXES = {
     # / "Anduril Industries", "Cummins Inc." / "Cummins Asia Pacific" did the
     # same. The region or the legal style is not part of who the employer is.
     "anz", "apac", "asia", "pacific", "industries",
+}
+
+# One employer under two names, by the name left after the suffixes go.
+# 2026-12-19 (issue #5): "AGL" and "AGL Energy" posted one internship and
+# the digest showed it twice. Listed by hand, never a general rule: dropping
+# "energy" everywhere would merge companies that really are different.
+_COMPANY_ALIASES = {
+    "agl energy": "agl",
 }
 
 # Collapsed to a single token so that "Engineering Internship" and
@@ -73,6 +86,16 @@ _TITLE_SYNONYMS = {
     "draughtsman": "drafter",
 }
 
+# A program's full name, collapsed to the short form employers also use, so
+# the two survive a token-set comparison. 2026-12-19 (issue #5): AGL posted
+# "IWE - Engineering Intern" and "Industrial Work Experience - Engineering
+# Internship" for one program, and the digest showed both. Phrase to
+# acronym, not the reverse: one token is one idea, and three would outweigh
+# the rest of a short title.
+_TITLE_PHRASES = {
+    "industrial work experience": "iwe",
+}
+
 _TITLE_FILLER = {
     "opportunity", "opportunities", "position", "positions", "role", "roles",
     "vacancy", "vacancies", "new", "urgent", "hiring", "wanted", "immediate",
@@ -91,6 +114,24 @@ _SYDNEY_METRO = {
     "marsden park", "moorebank", "ingleburn", "villawood", "auburn",
     "granville", "st marys", "camperdown", "surry hills", "pyrmont",
     "north sydney", "western sydney", "greater western sydney",
+}
+
+# Greater Sydney suburbs that count as Sydney only when the listing also
+# names NSW. 2026-12-19 (issue #5): "Richmond, NSW" fell through to the
+# state rule and was filed regional, while Adzuna filed the same Airbus
+# internship at "Richmond, Hawkesbury Area" as Sydney, so the two never
+# merged. In the NAS store that day 129 rows were filed regional by that
+# rule; these 25 names on them are Greater Sydney (about 32 rows, 9 shown).
+# NSW must be named because several exist in other states too: Richmond
+# (VIC, QLD, TAS), Fairfield (VIC, QLD), Leichhardt (QLD), Newington (VIC),
+# Moore Park (QLD). Helensburgh is left out: it is Wollongong's, which is
+# regional here.
+_SYDNEY_IF_NSW = {
+    "austral", "bella vista", "belrose", "camellia", "cecil park",
+    "elizabeth bay", "engadine", "erskine park", "fairfield", "harris park",
+    "kemps creek", "kurnell", "leichhardt", "marrickville", "millers point",
+    "minchinbury", "minto", "moore park", "newington", "oakdale",
+    "potts point", "pymble", "richmond", "rooty hill", "rouse hill",
 }
 
 _NSW_REGIONAL = {
@@ -167,7 +208,8 @@ def normalise_company(company: str) -> str:
         tokens.pop()
     if tokens and tokens[0] == "the" and len(tokens) > 1:
         tokens.pop(0)
-    return " ".join(tokens)
+    name = " ".join(tokens)
+    return _COMPANY_ALIASES.get(name, name)
 
 
 def normalise_title(title: str) -> str:
@@ -177,6 +219,9 @@ def normalise_title(title: str) -> str:
     text = _basic_clean(text)
     if not text:
         return ""
+
+    for phrase, short in _TITLE_PHRASES.items():
+        text = re.sub(rf"\b{re.escape(phrase)}\b", short, text)
 
     # Strip multi-word location phrases before tokenising.
     for phrase in _longest_first(_LOCATION_WORDS):
@@ -259,6 +304,11 @@ def normalise_location(location: str | None) -> tuple[str, str, str]:
         for city in _longest_first(_SYDNEY_METRO):
             if contains(city):
                 return city, "nsw", "sydney_metro"
+
+        if "nsw" in named:
+            for city in _longest_first(_SYDNEY_IF_NSW):
+                if contains(city):
+                    return city, "nsw", "sydney_metro"
 
         for city in _longest_first(_NSW_REGIONAL):
             if contains(city):

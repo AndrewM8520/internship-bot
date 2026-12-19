@@ -1516,6 +1516,45 @@ discipline and city (8 surfaced), the shape of the pay-to-intern brokers. It
 could not be confirmed from outside; I confirmed it ("it is a broker and
 I'm pretty sure they charge candidates"), so it is on `brokers.names`.
 
+### One job under two names (2026-12-19, issue #5)
+
+Two listings in my December emails were each shown twice:
+
+- **AGL.** "IWE - Engineering Intern" from AGL and from AGL Energy, and
+  "Industrial Work Experience - Engineering Internship" from AGL Energy
+  Limited. "agl" and "agl energy" never met in dedupe's company blocking.
+  Fixed with a hand-kept alias list (`_COMPANY_ALIASES`, "agl energy" →
+  "agl") and a title phrase list (`_TITLE_PHRASES`, "industrial work
+  experience" → "iwe"). The aliases live in `src/normalise.py`, not
+  `config.yaml`, because only a `NORM_VERSION` bump re-derives the stored
+  rows and merges what that reveals. They are listed by hand, never a rule:
+  dropping "energy" in general would merge employers that really differ.
+- **Airbus.** Same title, same normalised company, but "Richmond, NSW"
+  (LinkedIn) was `nsw_regional`, because Richmond was in no suburb list and
+  the state rule filed it regional. Adzuna's area array puts "Richmond,
+  Hawkesbury Area" under Sydney. Dedupe never merges Sydney with regional
+  NSW.
+
+The Airbus cause was wider than Airbus. In the NAS store that day 129 rows
+were filed regional by the state rule. 60 say only "New South Wales,
+Australia" and regional stays the honest guess for them, but 25 of the
+place names are Greater Sydney. They are now `_SYDNEY_IF_NSW`, which counts
+as Sydney only when the listing also names NSW: Richmond, Fairfield,
+Leichhardt, Newington and Moore Park all exist in other states too.
+
+Measured on a copy of the NAS store (7,800 rows), `NORM_VERSION` 5:
+
+| | rows |
+|---|---|
+| norms changed (AGL) | 2 |
+| moved from `nsw_regional` to `sydney_metro` | 36, 9 of them shown |
+| new duplicate pairs merged | 10: AGL ×2, Airbus, and 7 Adzuna/LinkedIn twins the suburbs uncovered (SunDrive ×2, SG Fleet, Redox, Vertiv, DroneShield, Amazon) |
+| older pairs the bump also merges | 12, none marked, 1 shown |
+
+The 12 older pairs built up since the v4 bump in November, and any bump
+would merge them. Two of them pair a senior and a non-senior Amazon
+software role (see "Known limits").
+
 ### Sweep of 2026-12-19: three sources had drifted
 
 I asked for a sweep for parsers that no longer work and filters that new
@@ -1846,6 +1885,11 @@ credential in `.env`.
   optional, and Indeed states none ever, so outside Prosple this stays sparse.
 - The Adzuna trial quota is still unmeasured; the API returns no rate-limit
   headers, so the only evidence will be a run that starts failing.
+- **A long title can merge across seniority.** "Sr. Software Dev Engineer,
+  Amazon Leo Customer Terminal Software" and the same title without "Sr."
+  share 7 of 8 tokens, over the 0.85 threshold. Seen twice, on rows never
+  shown (2026-12-19). A seniority word differing could veto a merge; not
+  done yet.
 
 ### Decisions
 

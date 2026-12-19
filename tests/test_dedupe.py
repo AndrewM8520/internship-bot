@@ -418,3 +418,27 @@ def test_ids_that_point_at_two_stored_rows_land_on_the_older_one():
 
         assert [j.id for j in result.to_update] == [older.id]
         assert result.to_insert == []
+
+
+def test_one_program_under_two_company_names_and_its_acronym_is_one_row():
+    # Issue #5, the digest of 12 December: the same AGL internship three times.
+    rows = [
+        mk("IWE - Engineering Intern", "AGL", "Sydney NSW", "linkedin:1"),
+        mk("IWE - Engineering Intern", "AGL Energy", "Sydney", "seek:2"),
+        mk("Industrial Work Experience - Engineering Internship",
+           "AGL Energy Limited", "Sydney NSW", "prosple:3"),
+    ]
+    kept, _stats = collapse_intra_run(rows, THRESHOLD)
+    assert len(kept) == 1
+    assert kept[0].source_id_set == {"linkedin:1", "seek:2", "prosple:3"}
+
+
+def test_one_airbus_internship_from_two_sources_is_one_row():
+    # Issue #5, the new-listings email of 18 December. Adzuna's area array
+    # files Richmond under Hawkesbury, which is Sydney; LinkedIn says
+    # "Richmond, NSW", which used to fall through to regional NSW.
+    adzuna = mk("Engineering Intern", "Airbus Group Australia Pacific",
+                "Sydney, Hawkesbury, Richmond", "adzuna:6005680119")
+    linkedin = mk("Engineering Intern", "Airbus", "Richmond, NSW", "linkedin:4502790117")
+    assert adzuna.location_bucket == linkedin.location_bucket == "sydney_metro"
+    assert is_same_job(adzuna, linkedin, THRESHOLD)
