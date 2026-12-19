@@ -2,11 +2,10 @@
 # Everything tunable lives here, not in code.
 
 profile:
-  # Drives eligibility year comparisons. Update if the UNSW/USyd transfer
-  # changes the expected finish date (PLAN.md s13).
+  # Drives eligibility year comparisons. Update if the expected finish date
+  # changes (PLAN.md s13).
   graduation_year: 2029
   penultimate_year: 2028
-  citizenship: australian          # weight 0 -- informational only (PLAN.md s12)
   # Signs the draft in follow-up reminders (src/followup.py).
   name: Andrew Moore
 

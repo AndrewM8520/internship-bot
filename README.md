@@ -1487,10 +1487,9 @@ I'm pretty sure they charge candidates"), so it is on `brokers.names`.
 ### Sweep of 2026-12-19: three sources had drifted
 
 He asked for a sweep for parsers that no longer work and filters that new
-data could improve. He also said he currently has an internship and an
-engineering job, which is why he sends few marks (3 between 7 Nov and 19
-Dec), but still wants to see what is out there, and expects to apply for his
-next internship in 2027. Sparse marks are about his time, not the filters.
+data could improve. Few marks came in over this stretch (3 between 7 Nov and
+19 Dec) for reasons that have nothing to do with the filters, so sparse marks
+are not read as a verdict on them here.
 
 **How it was measured.** The NAS copy at `data/jobs-nas.db` (16 Nov) plus a
 read-only fetch of every alert email since then: 313 messages, about 1,600

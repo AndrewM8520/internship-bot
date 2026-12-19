@@ -283,13 +283,12 @@ Each phase produces something that works before moving on.
 |---|---|
 | Degree | Bachelor of Engineering (Honours), Mechatronics specialisation |
 | Previous | First 6 months in Mechanical specialisation |
-| University | Macquarie (transferring to UNSW or USyd — applying end of 2026, starting 2027) |
+| University | Macquarie |
 | Current stage | First year, semester 2 |
 | Expected graduation | End of 2029 (penultimate year = 2028) |
 | Target intake | Summer 2026/27, also open to 2027 opportunities |
 | Interstate relocation | Yes |
 | Unpaid internships | Acceptable |
-| Citizenship | Australian citizen — no visa restrictions. Defence-adjacent employers (BAE, Thales, Boeing) are open. |
 | Project location | `~/projects/internship-bot` on Linux Mint |
 | Digest | Weekly, Saturday 9:00 AM |
 | Ingest frequency | Every 2 days |
@@ -303,7 +302,7 @@ Each phase produces something that works before moving on.
 - [x] Gmail source filters + labels created
 - [x] Adzuna account registered, credentials obtained
 - [x] Google Sheets API enabled
-- [x] Citizenship confirmed — Australian citizen, `citizenship_required` is not a blocking filter for me (keep the column for information, weight it at zero)
+- [x] `citizenship_required` is not a blocking filter for me (keep the column for information, weight it at zero)
 
 ### Still outstanding
 
@@ -327,7 +326,7 @@ Each phase produces something that works before moving on.
 - **Hosting.** Laptop with systemd `Persistent=true` to start. If the Linux partition turns out to be rarely booted, move to Oracle free tier or a $5 VPS. Decide after a month of real use.
 - **Watchlist depth.** Hash-based change detection vs parsing each careers page. Start with hashes; upgrade individual employers only if false positives get annoying.
 - **LLM scoring.** Rules-only for two weeks first. Only add if ranking is wrong in ways rules can't fix.
-- **Transfer timing.** If the UNSW/USyd transfer changes expected graduation year, the eligibility classifier's target dates need updating. Put the graduation year in `config.yaml`, not hardcoded.
+- **Graduation year.** If the expected graduation year changes, the eligibility classifier's target dates need updating. Put the graduation year in `config.yaml`, not hardcoded.
 
 ---
 
