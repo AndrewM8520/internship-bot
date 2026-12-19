@@ -283,7 +283,7 @@ def message(dues: list[Due], today: date, *, mark_to: str = "", config=None) -> 
         if mark_to:
             outcome = (
                 '<div style="margin-top:8px">'
-                '<div style="color:#888;font-size:12px;margin-bottom:4px">'
+                '<div style="color:#757575;font-size:12px;margin-bottom:4px">'
                 'Heard back:</div>'
                 + "".join(marks.button_html(mark_to, action, [job])
                           for action in ("interviewing", "rejected"))
@@ -293,7 +293,7 @@ def message(dues: list[Due], today: date, *, mark_to: str = "", config=None) -> 
             f'<div><a href="{escape(job.url)}" style="color:#0b57d0;text-decoration:none;'
             f'font-weight:600">{escape(job.title)}</a></div>'
             f'<div style="color:#333">{escape(job.company or "?")}'
-            f'<span style="color:#888"> · {escape(when)}</span></div>'
+            f'<span style="color:#757575"> · {escape(when)}</span></div>'
             f'<div style="color:#666;font-size:13px">Now because {escape(due.reason)}.</div>'
             f'<div style="margin-top:6px">{escape(_advice(due))}</div>'
             + (f'<div style="margin-top:6px">{send}</div>' if send else "")
