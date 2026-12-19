@@ -70,12 +70,12 @@ class Job:
     role_level: str = "unclear"
     role_level_evidence: str = ""
 
-    # --- relevance: is this in his field at all? See src/relevance.py. ------
+    # --- relevance: is this in my field at all? See src/relevance.py. ------
     relevance: str = "unclear"
     relevance_evidence: str = ""
 
     # Fourth question, and only for roles outside commuting range: does the ad
-    # say it pays to get him there? See src/relocation.py.
+    # say it pays to get me there? See src/relocation.py.
     relocation_support: str = "unclear"
     relocation_evidence: str = ""
 
@@ -99,7 +99,7 @@ class Job:
     #: The day the CURRENT round of this listing was first seen, when it is
     #: not the round the row was created for: the employer opened the same
     #: position again (src/dedupe.py:starts_new_round). None for a listing
-    #: still on its first round. Computed by the pipeline; what he said about
+    #: still on its first round. Computed by the pipeline; what I said about
     #: a round is compared against it in src/surfacing.py.
     round_started: date | None = None
 
@@ -107,7 +107,7 @@ class Job:
     status: str = "new"
     applied_date: date | None = None
     notes: str = ""
-    #: The day he last SAID the status (the mark's sent date, or the day a
+    #: The day I last SAID the status (the mark's sent date, or the day a
     #: sheet edit was read). What `not_yet` is timed from: see
     #: src/surfacing.py:is_held.
     status_date: date | None = None

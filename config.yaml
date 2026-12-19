@@ -101,9 +101,9 @@ adzuna:
       params: {what_or: "workshop laboratory engineering", what_and: "assistant",
                what_exclude: *exclude}
       max_pages: 2
-    # ADDED 2026-10-05, he asked for it: paid hands-on work that relates to
+    # ADDED 2026-10-05, I asked for it: paid hands-on work that relates to
     # the degree (README "Macquarie" -- the HUBER+SUHNER production operator
-    # he called "perfect"). The only two queries WITH a `where`: nobody
+    # I called "perfect"). The only two queries WITH a `where`: nobody
     # relocates for a casual job, so the "no where filter" rule above does
     # not apply to them.
     #
@@ -166,12 +166,12 @@ gmail:
     - {folder: "src/indeed",         source: indeed}
     # Parsed since 2026-10-18. The 2026-08-20 measurement (0 of 17 would
     # reach the digest) was against a saved search for "Audio Engineer
-    # Intern"; he re-scoped it to "Engineering Intern" and "Engineering
+    # Intern"; I re-scoped it to "Engineering Intern" and "Engineering
     # Internship" (Sydney). Measured on 84 real messages: 701 listings, 90
     # distinct, 6 surfacing -- Glassdoor still matches loosely, and most of
     # each alert is senior IT/AV work the gates file. See src/parsers/glassdoor.py.
     - {folder: "src/glassdoor",      source: glassdoor}
-    # Macquarie's "MQ Student Employment | Jobs of the Week" arrives at his
+    # Macquarie's "MQ Student Employment | Jobs of the Week" arrives at my
     # UNI address, which the bot cannot read. An Outlook rule (set up
     # 2026-09-25) forwards it to the bot's Gmail; a Gmail filter on the
     # forwarded subject puts it under this label. src/parsers/macquarie.py
@@ -210,11 +210,11 @@ followup:
   max_per_email: 10
 
 seek:
-  # Saved searches he set to Casual / Part-time / Vacation work only, by the
+  # Saved searches I set to Casual / Part-time / Vacation work only, by the
   # name Seek prints in the alert's subject ("1 new job for <name> in ...").
   # Their listings are written as "casual and part-time listing", the one
   # description form src/rolelevel.py trusts, so a bare "Electrical
-  # Production Assembler" can pass the role gate (DECIDED 2026-10-18). His
+  # Production Assembler" can pass the role gate (DECIDED 2026-10-18). My
   # caveat: an employer sometimes files full-time work as casual -- "for the
   # most part it's believable". Indeed's equivalent search is NOT listed:
   # Indeed alerts cannot filter on job type, and its results included a $120k
@@ -229,11 +229,11 @@ seek:
 # FROM one of `senders` and applies what it finds.
 marks:
   enabled: true
-  # His own mail lands in the bot's INBOX regardless of what the alert
+  # My own mail lands in the bot's INBOX regardless of what the alert
   # filters do with the alerts, so no Gmail filter or label is needed.
   folder: INBOX
   # Who may mark. Empty = whoever the digest is sent to (DIGEST_TO in .env,
-  # else the bot's own address). Add an address here if his phone sends from
+  # else the bot's own address). Add an address here if my phone sends from
   # a different account than the digest goes to.
   senders: []
   # The four links under each listing: applied / later / not yet / skip.
@@ -241,7 +241,7 @@ marks:
   # first week were on listings the eligibility classifier called `unknown`
   # from a teaser, and four of those were skips. It hides the listing for the
   # calendar year it was sent in; `skip` hides it for good. No setting here:
-  # the hold is the calendar year because his year group is.
+  # the hold is the calendar year because my year group is.
 
 # src/brokers.py -- pay-to-intern placement brokers. DECIDED 2026-09-19:
 # filed (relevance = `broker`), not surfaced. They sell placements, usually
@@ -260,16 +260,16 @@ brokers:
     - gradability
     - readygrad
     - career panacea
-    # 2026-11-13, his call: "it is a broker and I'm pretty sure they charge
+    # 2026-11-13, my call: "it is a broker and I'm pretty sure they charge
     # candidates". A generic internship in every discipline and city -- 8
-    # surfaced in the mail since late September, one of which he skipped.
+    # surfaced in the mail since late September, one of which I skipped.
     - ace talent recruitment
 
 # src/relevance.py -- the "is this engineering?" gate.
 relevance:
-  # DECIDED 2026-08-12, do not "fix" this without asking him:
+  # DECIDED 2026-08-12, deliberately:
   # software / IT / data internships (TikTok ML, Apple Information Systems,
-  # Data Analyst) pass this gate on the word "engineer", and he wants them
+  # Data Analyst) pass this gate on the word "engineer", and I want them
   # kept. A mechatronics degree overlaps with software, and a big-name tech
   # internship is worth having. Do NOT add web/ML/data terms to `exclude`.
   #
@@ -279,13 +279,13 @@ relevance:
   #   titles naming an admin / clinical / teaching job, filed whatever
   #   discipline word sits beside them (37 surfaced rows, 2026-09-19). Do not
   #   add `administrator` (IT roles stay in) or the trade/workshop/lab
-  #   assistant family (PLAN.md s2.2's informal market) without asking him.
+  #   assistant family (PLAN.md s2.2's informal market).
   #
-  # DECIDED 2026-09-25, his words: "Production Operators" at HUBER+SUHNER
+  # DECIDED 2026-09-25, my words: "Production Operators" at HUBER+SUHNER
   # (casual, Frenchs Forest -- assembling and testing cable and fibre-optic
   # products for defence, aerospace and communications; the ad says ideal
   # for mechatronics students) is "perfect", exactly the paid hands-on
-  # work he meant by "engineering kind of related". The bot sees only the
+  # work I meant by "engineering kind of related". The bot sees only the
   # title, so the title shapes of that work are named here: a production
   # operator/worker, an assembler. NOT a bare `operator` (forklift, call
   # centre) and NOT `production assistant` (media). Measured that day on
@@ -295,7 +295,7 @@ relevance:
     - "\\bassembl"
   # include_title: like `include`, but matched against the TITLE only.
   #
-  # DECIDED 2026-10-05. The 2026-08-12 decision above says he wants software
+  # DECIDED 2026-10-05. The 2026-08-12 decision above says I want software
   # / IT / data internships -- but they only ever passed "on the word
   # engineer", so "Machine Learning Engineer Intern" was shown and "Machine
   # Learning & Data Science Internship" (Macquarie, 2 Oct edition) was filed.
@@ -310,7 +310,7 @@ relevance:
   # Intern", TikTok "Business Data Analyst Intern", Origin / Powerlink /
   # Munich Re data science, CSIRO "AI Internship". About 4 of the 28 are
   # noise ("Junior Commercial Counsel (AI & Technology)", two freelance-
-  # platform ads); he has `skip` for those.
+  # platform ads); `skip` is there for those.
   include_title:
     - "machine learning"
     - "\\bdata (?:science|scientist|analyst|analytics|analysis)\\b"
@@ -327,16 +327,16 @@ digest:
   # An empty digest arriving every Saturday is how a weekly email becomes
   # something you stop opening.
   send_when_empty: false
-  # Off since 2026-11-13, his call. Of 20 urgent alerts in six weeks he
+  # Off since 2026-11-13, my call. Of 20 urgent alerts in six weeks I
   # applied to 2: by the time a deadline is days away the place is usually
   # filled. The new-listings email below does the job these were meant to.
   # Closing listings still appear in Saturday's "closing" section.
   urgent_enabled: false
   # The "new listings" email each ingest sends (src/digest.py:build_fresh).
-  # DECIDED 2026-11-13, his words: "recency is very important for
+  # DECIDED 2026-11-13, my words: "recency is very important for
   # applications with such high competition". The weekly digest made a
-  # listing found on Monday wait until Saturday; 8 of his 10 applications had
-  # been to listings he first saw as new.
+  # listing found on Monday wait until Saturday; 8 of my 10 applications had
+  # been to listings I first saw as new.
   fresh:
     enabled: true
     # Only listings that went up within this many days. Keeps the first run
@@ -381,12 +381,12 @@ digest:
     read: 10
     soft: 10
     unknown: 10
-    # Surfaced, still live, and never yet shown in any digest. He reads only
+    # Surfaced, still live, and never yet shown in any digest. I read only
     # the emails, so without this a listing that misses its one "new" week
     # (capped out, or surfaced later by a rule change) is never seen at all.
     earlier: 10
     shortlisted: 15
-    # Listings he answered `not yet` in an EARLIER year that are live again
+    # Listings I answered `not yet` in an EARLIER year that are live again
     # (src/surfacing.py:is_back). Offered once per year. Empty until January
     # 2027 -- the mark was added 2026-09-29.
     back: 15
@@ -401,7 +401,7 @@ digest:
     # so raising the cap was never the fix.
     urgent_per_run: 5
 
-# DECIDED 2026-11-17, his request: "sort the digest email into internships
+# DECIDED 2026-11-17, my request: "sort the digest email into internships
 # and non internships, and add some slight priority to the internships (they
 # could stay longer or something like that)".
 #
@@ -435,7 +435,7 @@ sheets:
   # The sheet is a PROJECTION of data/jobs.db, not the store. Only status,
   # applied_date and notes travel the other way (sheet -> sqlite).
   # Set enabled: false to run the pipeline without touching Google at all.
-  # Off since 2026-11-17, his call: he reads only the emails, and the sync
+  # Off since 2026-11-17, my call: I read only the emails, and the sync
   # was one more thing that could fail after every ingest. Nothing is deleted
   # and the sheet keeps whatever it last held; true turns it back on.
   enabled: false
@@ -450,7 +450,7 @@ sheets:
 dedupe:
   title_similarity: 0.85           # token-set Jaccard threshold
   # When the same position is advertised again it matches its own stored row,
-  # and what he said about that row (`applied`, `rejected`) was about the
+  # and what I said about that row (`applied`, `rejected`) was about the
   # round open at the time. A new round is SILENCE then a sighting: no source
   # reported the listing for this many days, and then one did. Alert emails
   # repeat a running ad weekly and the watchlist sees it every run, so three
@@ -576,7 +576,7 @@ eligibility:
     - {pattern: 'next[- ]to[- ]final year', kind: exclusive, verdict: penultimate_only, strength: strong}
     - {pattern: 'one year (?:left|remaining)', kind: exclusive, verdict: penultimate_only, strength: weak}
     # A floor stated as a year number. In a four-year degree "third year" is
-    # the penultimate one, and he is two years short of it either way. Seen
+    # the penultimate one, and I am two years short of it either way. Seen
     # 2026-11-17 in the first full LinkedIn text read: "Must be an Engineering
     # undergraduate student completing at least third year studies", which
     # stayed `unknown`. Only with "at least" / "or above": a bare "third
@@ -630,11 +630,11 @@ scoring:
   # dropped from both numerator and denominator -- never scored as zero.
   weights:
     eligibility: 0.45
-    # Was 0.20, the heaviest bonus. DECIDED 2026-11-13, his words: "getting
+    # Was 0.20, the heaviest bonus. DECIDED 2026-11-13, my words: "getting
     # the notification about ones that are about to end doesn't work too
     # great as by then the positions are usually filled so it's better to
-    # apply when they just come out". His marks agree: of 20 urgent alerts in
-    # six weeks he applied to 2. A deadline this week is still worth saying,
+    # apply when they just come out". My marks agree: of 20 urgent alerts in
+    # six weeks I applied to 2. A deadline this week is still worth saying,
     # so it keeps half its points. (A CLOSED listing now sinks by 10 rather
     # than 20; it is left out of the emails and the `top` tab either way.)
     closing_urgency: 0.10
@@ -643,7 +643,7 @@ scoring:
     recency: 0.15
     keyword_fit: 0.15
     location: 0.10
-    # Affordability, not preference -- see scoring.relocation below. A role he
+    # Affordability, not preference -- see scoring.relocation below. A role I
     # cannot pay to reach is worth as little as one whose deadline has passed.
     relocation: 0.15
     watchlist: 0.06
@@ -677,10 +677,10 @@ scoring:
   # Applied ONLY to roles outside sydney_metro / nsw_regional -- a Sydney role
   # never needs to answer the question. See src/relocation.py.
   #
-  # He was asked directly and chose to sink silence rather than merely reward
-  # stated support, knowing the cost: only 14 of 731 rows mention relocation
-  # at all and none of those had a full description, so silence usually means
-  # the snippet ran out. It is a multiplier and never a filter -- the row
+  # I chose to sink silence rather than merely reward stated support,
+  # knowing the cost: only 14 of 731 rows mention relocation at all and
+  # none of those had a full description, so silence usually means the
+  # snippet ran out. It is a multiplier and never a filter -- the row
   # keeps its place in the sheet and score_reason says why it sank.
   # Additive points at weights.relocation (0.15 -> +/-15 on a 0-100 score).
   # Folding this into `location` instead was tried and abandoned: at that
@@ -690,8 +690,8 @@ scoring:
   # Sydney: paid 38.0, silent 25.3, refused 19.3.
   #
   # supported_value is deliberately small. Stated support REMOVES the
-  # affordability objection, it does not make Perth better than Sydney -- he
-  # still has to move. At 1.0 a FIFO role outscored the identical Sydney one
+  # affordability objection, it does not make Perth better than Sydney -- I
+  # still have to move. At 1.0 a FIFO role outscored the identical Sydney one
   # (49.3 vs 40.8), which is the wrong answer.
   relocation:
     supported_value: 0.25      # flights/accommodation/FIFO stated -> +4
@@ -770,7 +770,7 @@ scoring:
       14: 0.40                 # +6
       21: 0.15                 # +2
 
-# src/relocation.py -- "will they pay to get him there?"
+# src/relocation.py -- "will they pay to get me there?"
 # Patterns here are ADDED to the defaults in the module, not a replacement.
 relocation:
   signals: []
@@ -862,7 +862,7 @@ keywords:
 # PLAN.md s3 makes this the only component allowed to fetch a web page, so it
 # stays deliberately small and polite.
 # src/ingest/details.py -- read the full text of a LinkedIn listing that
-# already passes the gates. DECIDED 2026-11-17, his call; the module docstring
+# already passes the gates. DECIDED 2026-11-17, my call; the module docstring
 # has the measurements and what it costs (LinkedIn's terms and robots.txt
 # forbid automated reading; no account is used, the exposure is the NAS's
 # address being throttled). Probed that day: LinkedIn's logged-out page is the
@@ -884,8 +884,8 @@ details:
     # stops it at once.
     max_failures: 3
     # Runs in a row with nothing read off LinkedIn (refused, or pages with no
-    # description in them) before the Saturday digest's footer says so. He
-    # reads nothing else. 3 at four runs a week is about five days: one
+    # description in them) before the Saturday digest's footer says so. I
+    # read nothing else. 3 at four runs a week is about five days: one
     # refused run is weather. A run served from the cache, or with nothing to
     # read, does not count either way. 0 disables the note.
     warn_after_runs: 3

@@ -36,16 +36,16 @@ OTHER_STATE = "other_state"
 
 
 def needs_unpaid_move(job: Job) -> bool:
-    """In another state, and the listing does not say they pay to get him
-    there (DECIDED 2026-11-17, his call: "only if they pay relocation").
+    """In another state, and the listing does not say they pay to get me
+    there (DECIDED 2026-11-17, my call: "only if they pay relocation").
 
-    Until then relocation only moved the score (README "Can he afford to be
+    Until then relocation only moved the score (README "Can I afford to be
     there?"); it now also files. Measured on the mail to 2026-11-13: 33 of
     the 119 current listings were interstate, none stated support, and every
-    application of his that could be traced was in Sydney.
+    application of mine that could be traced was in Sydney.
 
     `other_state` only. `national` (several cities, usually Sydney among
-    them) and `unknown` are not a move he has to pay for as far as anyone
+    them) and `unknown` are not a move I have to pay for as far as anyone
     can tell, and silence about a location is not evidence of one.
     """
     return job.location_bucket == OTHER_STATE and job.relocation_support != PROVIDED
@@ -96,7 +96,7 @@ def is_surfaced(job: Job) -> bool:
       * relevance   -- whether it is engineering. Filters "Chef de Cuisine"
         and a JPMorgan finance traineeship: real student roles, wrong field.
 
-    A fourth test since 2026-11-17 is not a classifier's verdict but his
+    A fourth test since 2026-11-17 is not a classifier's verdict but my
     decision about one: an interstate role is shown only when it says it
     pays for the move (needs_unpaid_move).
 
@@ -176,10 +176,10 @@ NOT_YET = "not_yet"
 
 
 def is_held(job: Job, today: date) -> bool:
-    """He said "not yet" and the year he said it in is not over.
+    """I said "not yet" and the year I said it in is not over.
 
-    `not yet` means "not for my year group": most of what he declines is a
-    listing that never stated a year, shown because silence is `unknown`. His
+    `not yet` means "not for my year group": most of what I decline is a
+    listing that never stated a year, shown because silence is `unknown`. My
     year group changes with the calendar year, so that is how long the answer
     is good for. From 1 January the listing is offered again IF it is live --
     which for nearly all of them means next year's round has been advertised.
@@ -198,18 +198,18 @@ def is_held(job: Job, today: date) -> bool:
 
 
 #: Statuses that answer ONE ROUND of a listing, not the listing. "I applied"
-#: is about the applications that were open when he said it; if the employer
-#: opens the position again he wants to hear, whether that is six weeks or a
+#: is about the applications that were open when I said it; if the employer
+#: opens the position again I want to hear, whether that is six weeks or a
 #: year on. `not_interested` is not here: skip is for good.
 ROUND_STATUSES = frozenset({"applied", "interviewing", "rejected"})
 
 
 def in_new_round(job: Job) -> bool:
-    """The position has been opened again since he last said anything.
+    """The position has been opened again since I last said anything.
 
     A row marked before `status_date` existed has only `applied_date`, or
-    nothing; with no date at all, any new round is newer than what he said.
-    Same day is NOT newer: he can only have marked what he had been shown.
+    nothing; with no date at all, any new round is newer than what I said.
+    Same day is NOT newer: I can only have marked what I had been shown.
     """
     if job.round_started is None:
         return False
@@ -218,10 +218,10 @@ def in_new_round(job: Job) -> bool:
 
 
 def is_answered(job: Job, today: date) -> bool:
-    """He has said something that rules this listing out TODAY.
+    """I have said something that rules this listing out TODAY.
 
-    skip: always. applied / interviewing / rejected: for the round he said
-    it in. not yet: for the calendar year he said it in.
+    skip: always. applied / interviewing / rejected: for the round I said
+    it in. not yet: for the calendar year I said it in.
     """
     if job.status == "not_interested":
         return True
@@ -231,7 +231,7 @@ def is_answered(job: Job, today: date) -> bool:
 
 
 def is_back(job: Job, today: date) -> bool:
-    """He answered it once, and the answer has run out: `not yet` from an
+    """I answered it once, and the answer has run out: `not yet` from an
     earlier year, or applied / rejected and the position is open again."""
     if job.status == NOT_YET:
         return not is_held(job, today)

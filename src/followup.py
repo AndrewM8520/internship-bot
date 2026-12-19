@@ -1,6 +1,6 @@
 """Follow-up reminders: "you applied two weeks ago -- time to check in."
 
-He asked for this on 2026-10-18: when he marks a listing `applied`, remind him
+I asked for this on 2026-10-18: when I mark a listing `applied`, remind me
 at the right time to follow up, with a contact address if there is one, and
 without it "coming off the wrong way or too early". So the whole module is the
 answer to one question -- WHEN -- and it is answered from what the listing
@@ -20,7 +20,7 @@ itself says:
 
 The numbers live in config.yaml (`followup`) with their reasons.
 
-It is a reminder, not an automated email: he sends the follow-up himself. A
+It is a reminder, not an automated email: I send the follow-up myself. A
 contact address is offered only when the listing printed one that looks like
 a person or a recruitment inbox. The accessibility, privacy and no-reply
 addresses that careers pages carry (Aurecon's "WorkplaceAdjustment@" on nine
@@ -87,7 +87,7 @@ _PROGRAM_SOURCES = ("prosple", "gradconnection")
 
 
 def kind_for(job: Job) -> str:
-    """alerts_sent.kind for "he has been reminded about THIS application".
+    """alerts_sent.kind for "I have been reminded about THIS application".
 
     Per round once there is more than one, exactly as digest.urgent_kind is:
     `applied` answers a round, so applying again when the position reopens is
@@ -207,7 +207,7 @@ def _name(config) -> str:
 
 
 def draft(due: Due, config=None) -> tuple[str, str]:
-    """(subject, body) of a follow-up he can send as is. Short on purpose:
+    """(subject, body) of a follow-up I can send as is. Short on purpose:
     a follow-up that needs reading is one that does not get read."""
     job = due.job
     applied = applied_on(job)

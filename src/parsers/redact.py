@@ -49,11 +49,11 @@ DROP_HEADERS = frozenset({
     "list-id", "x-feedback-id", "x-mailgun-native-send", "x-mailgun-dkim",
     "x-mailgun-track-clicks", "x-mailgun-track-opens",
     # Prosple puts the READER'S PROFILE in custom headers -- the study fields,
-    # location preferences and work rights he entered on their site, plus the
-    # ids of every job recommended to him. None of it is listing data and all
+    # location preferences and work rights I entered on their site, plus the
+    # ids of every job recommended to me. None of it is listing data and all
     # of it is personal.
     "recommendation_job_ids", "sponsored_job_ids", "work_rights_text", "filters",
-    # Found on the Macquarie newsletter, which arrives FORWARDED from his
+    # Found on the Macquarie newsletter, which arrives FORWARDED from my
     # university Outlook: Exchange stamps the forwarder's tenant id, an
     # encrypted user principal name and a thread index on the way out.
     "thread-index", "thread-topic", "msip_labels", "x-originatororg",

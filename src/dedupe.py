@@ -194,7 +194,7 @@ def collapse_intra_run(jobs: list[Job], threshold: float) -> tuple[list[Job], De
 
 def _oldest_first(job: Job):
     """Sort key: the row seen first, then its id. Wherever two stored rows
-    compete, the older identity wins -- it is the one his marks, and the ids
+    compete, the older identity wins -- it is the one my marks, and the ids
     printed in emails already sent, are attached to."""
     return (job.first_seen or date.max, job.id)
 
@@ -253,7 +253,7 @@ def starts_new_round(existing: Job, fresh: Job, gap_days: int,
                      previous_run: date | None = None) -> bool:
     """Is `fresh` the same position OPENED AGAIN, rather than the same ad?
 
-    Same employer, same title, so it lands on the stored row -- and what he
+    Same employer, same title, so it lands on the stored row -- and what I
     said about that row ("applied") was about the round that was open then.
 
     The signal is SILENCE: no source reported the listing for a while, and
@@ -271,7 +271,7 @@ def starts_new_round(existing: Job, fresh: Job, gap_days: int,
     eight listings had a stored deadline that had passed and a fresh one
     ahead, and every one had been advertised without a break -- EY's
     vacationer program rolling 17 Aug to 16 Oct, Cochlear's watchlist rows.
-    Those are extensions, and he has already applied.
+    Those are extensions, and I have already applied.
 
     While the stored deadline is still ahead it is the same round whatever
     else is true, and a fresh listing repeating a deadline that has passed is

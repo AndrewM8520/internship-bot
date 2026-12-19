@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ingest entrypoint: Adzuna + Gmail alert mail + careers pages -> SQLite,
-then his email marks, urgent alerts, follow-up reminders and the sheet sync.
+then my email marks, urgent alerts, follow-up reminders and the sheet sync.
 
     python run_ingest.py                      # live fetch, every source
     python run_ingest.py --sources adzuna     # one source only
@@ -107,8 +107,8 @@ def _best_effort(what: str, step, default=None):
     Adzuna quota and (mostly) written to SQLite, and an SMTP outage, a Sheets
     503 or a careers page behind a new bot wall must not cost that. So the
     failure is printed and the run carries on -- the next run retries, since
-    none of these steps records success before it has succeeded. What the
-    reader needs to know about a source that stays down reaches him through
+    none of these steps records success before it has succeeded. What I
+    need to know about a source that stays down reaches me through
     src/health.py and the digest, not through this message.
     """
     try:
@@ -163,7 +163,7 @@ def _fire_urgent(config, store, args):
 def _fire_fresh(config, store, args):
     """Email what this run found that is new (digest.build_fresh).
 
-    After the marks, so nothing he has answered is offered, and after the
+    After the marks, so nothing I have answered is offered, and after the
     urgent alerts. The Saturday digest is still the full picture; this is
     what stops a Monday listing waiting for it.
     """
@@ -183,7 +183,7 @@ def _fire_fresh(config, store, args):
 
 
 def _fire_followups(config, store, args):
-    """Remind him to follow up on applications whose time has come.
+    """Remind me to follow up on applications whose time has come.
 
     After the marks (an `applied` sent this week starts its clock; an
     `interviewing` or `rejected` stops it) and after the urgent alerts (a
@@ -212,7 +212,7 @@ def _gate_state(job) -> tuple[str, str, str, str]:
 
 
 def _apply_marks(config, store, args, requested):
-    """Read his applied / later / not yet / skip emails and write the statuses.
+    """Read my applied / later / not yet / skip emails and write the statuses.
 
     After the store is up to date and BEFORE the urgent alerts and the sheet:
     an `applied` sent on Tuesday must silence Wednesday's urgent alert for
@@ -397,7 +397,7 @@ def main(argv=None) -> int:
         # worth a request. See src/ingest/details.py.
         detail_stats = details.enrich(touched, config, store,
                                       replay=args.replay_mail)
-        # Recorded for the digest: it is the only place he would learn that
+        # Recorded for the digest: it is the only place I would learn that
         # LinkedIn has stopped answering (src/health.py).
         if (details_run := health.run_from_details(detail_stats)) is not None:
             health.record(store, [details_run])
@@ -427,7 +427,7 @@ def main(argv=None) -> int:
         if mail_stats is not None:
             gmail.commit_state(store, mail_stats, date.today())
 
-        # His marks first: a listing he applied to this week must not be
+        # My marks first: a listing I applied to this week must not be
         # alerted on or pushed to the sheet as still open.
         marks_stats = _apply_marks(config, store, args, requested)
 

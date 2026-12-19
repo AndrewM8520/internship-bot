@@ -143,7 +143,7 @@ CREATE TABLE IF NOT EXISTS alerts_sent (
 );
 
 -- The user columns as the sheet push LAST WROTE them (src/sheet.py). What
--- lets the pull tell a cell he typed from a cell we put there: a sheet value
+-- lets the pull tell a cell I typed from a cell we put there: a sheet value
 -- equal to this row is our own echo, not an edit, and must not overrule a
 -- status set since by email or by tools/mark.py. Without it, `later` then
 -- `applied` from the digest was reverted by the next sync -- the sheet still
@@ -207,7 +207,7 @@ class Store:
         # timers, and after a catch-up boot they can overlap. In the default
         # rollback journal a reader blocks a writer and the 5s default
         # timeout turns that into "database is locked" -- the digest errors
-        # and he gets nothing until next Saturday. WAL lets a reader and a
+        # and I get nothing until next Saturday. WAL lets a reader and a
         # writer proceed together; the timeout covers writer-vs-writer.
         self.conn = sqlite3.connect(self.path, timeout=30)
         self.conn.row_factory = sqlite3.Row
@@ -403,12 +403,12 @@ class Store:
         when: date | None = None,
     ) -> bool:
         """The ONLY way anything new is written into USER_COLUMNS. Returns
-        True if anything changed. (merge() moves what he already said from a
+        True if anything changed. (merge() moves what I already said from a
         duplicate row onto its survivor; it originates nothing.)
 
         Three callers, all carrying something the USER said: src/sheet.py
-        pulling back what he typed into the sheet, src/marks.py applying an
-        `applied` / `later` / `skip` he sent from the digest email, and
+        pulling back what I typed into the sheet, src/marks.py applying an
+        `applied` / `later` / `skip` I sent from the digest email, and
         tools/mark.py from the terminal. It is deliberately NOT a widening of
         update_computed()'s allowlist -- the pipeline still physically cannot
         touch these columns, and the guarantee in tests/test_store.py holds
@@ -418,7 +418,7 @@ class Store:
         Only non-None arguments are written, so clearing a field is an
         explicit "" rather than an accident of omission.
 
-        `when` is the day he said it (default today) and is written to
+        `when` is the day I said it (default today) and is written to
         `status_date` alongside any status. It only ever moves FORWARD for an
         unchanged status: re-reading a cached `not yet` from last year must
         not restart this year's hold, and must not shorten one either.
@@ -827,14 +827,14 @@ class Store:
         survivor look as stale as its older half, and aging is keyed on
         last_seen.
 
-        What he said about `drop` is carried over only where `keep` has
+        What I said about `drop` is carried over only where `keep` has
         nothing, so a merge can never discard something the user typed -- and
-        a status travels WITH the day he said it. Without `status_date` a
+        a status travels WITH the day I said it. Without `status_date` a
         rescued `not yet` was held for ever (surfacing.is_held reads a missing
         date as "this year"), and a rescued `applied` could not be told from
         an answer to a later round.
 
-        What he has been SHOWN follows the survivor too. `alerts_sent` is
+        What I have been SHOWN follows the survivor too. `alerts_sent` is
         keyed on the job id, so a listing already in a digest, or already
         alerted on, would otherwise come back as never seen.
         """

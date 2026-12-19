@@ -89,7 +89,7 @@ def main(argv=None) -> int:
         if sent and not args.no_watermark:
             store.set_last_digest(today)
             # Same condition as the watermark, for the same reason: this is a
-            # record of what he was actually shown.
+            # record of what I was actually shown.
             record_shown(store, digest)
         return 0
     finally:

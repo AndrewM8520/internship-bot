@@ -1,4 +1,4 @@
-"""Does this listing say it will pay to get him there?
+"""Does this listing say it will pay to get me there?
 
 A fourth question, independent of the other three, and it only matters for one
 kind of listing. Sydney is commutable, so a Sydney role never needs an answer.
@@ -42,7 +42,7 @@ UNCLEAR = "unclear"
 
 #: Word boundaries are not decoration here. A first pass without them matched
 #: "housing" inside "Automated Warehousing" and "camp" inside "campaign", and
-#: a false `provided` is worse than a miss: it promotes a role he cannot
+#: a false `provided` is worse than a miss: it promotes a role I cannot
 #: actually afford to take, which is the exact error this module exists to
 #: prevent.
 _DEFAULT_SIGNALS = [
@@ -116,11 +116,11 @@ _DEFAULT_NEGATORS = [
     r"non[- ]?(?:fifo|dido)\b",
 ]
 
-#: Buckets he can reach from home. Everything else has to pay its own way.
+#: Buckets I can reach from home. Everything else has to pay its own way.
 COMMUTABLE = ("sydney_metro", "nsw_regional")
 
 
-#: Buckets where "would he have to move?" cannot be answered at all.
+#: Buckets where "would I have to move?" cannot be answered at all.
 UNASSESSABLE = ("unknown", "")
 
 

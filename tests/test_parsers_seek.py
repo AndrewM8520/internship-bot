@@ -118,7 +118,7 @@ class TestCrossMessage:
 
 
 class TestOctoberShapes:
-    """Real alerts from October 2026: Seek Recommendations, his casual search,
+    """Real alerts from October 2026: Seek Recommendations, my casual search,
     and a promotional mail from the alert sender."""
 
     FIX = Path(__file__).parent / "fixtures" / "email" / "seek"

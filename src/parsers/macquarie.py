@@ -3,7 +3,7 @@
 The one source PLAN.md s5 ranked above every aggregator, because uni-exclusive
 listings never reach one and are open to all year levels far more often than
 external programs. It reaches the bot only by FORWARD: the newsletter goes to
-his university address, which the bot cannot read (README "Waiting on the
+my university address, which the bot cannot read (README "Waiting on the
 user"), so an Outlook rule sends a copy to the bot's Gmail. Everything below
 is written against two real forwarded copies (2026-09-25), and the fixture is
 the forwarded form -- Outlook's "From: / Sent: / To:" preamble and all --
@@ -36,7 +36,7 @@ The SECTION is listing data here, and it is kept: it is the board's own
 statement of the arrangement. "Production Operators" says nothing about
 casual work in its title; the section it sits under does. It goes into the
 description as "<section> listing from MQ Student Employment", which is where
-src/rolelevel.py's description rescue can see it. He asked (2026-09-25) for
+src/rolelevel.py's description rescue can see it. I asked (2026-09-25) for
 exactly that: the internships section through the usual gates, and the
 casual/part-time section for engineering-adjacent work that pays.
 
@@ -80,7 +80,7 @@ _IGNORED_HEADINGS = ("from:", "sent:", "to:", "subject:")
 
 #: Sections whose listings are not jobs. "Responsible volunteering" first
 #: appeared in the 15 Oct edition: unpaid placements, mostly abroad ("Human
-#: Rights Advocacy Internship -- Art in Tanzania, Africa"). He asked for paid
+#: Rights Advocacy Internship -- Art in Tanzania, Africa"). I asked for paid
 #: work and real internships, and an "Internship" title would pass the role
 #: gate, so these are declined at the door -- source scoping, as offshore
 #: watchlist listings are, not deletion.

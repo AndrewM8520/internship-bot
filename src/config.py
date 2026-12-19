@@ -17,7 +17,7 @@ MAIL_DIR = DATA_DIR / "mail"
 WATCHLIST_DIR = DATA_DIR / "watchlist"
 #: Full listing pages (src/ingest/details.py), one file per listing.
 DETAILS_DIR = DATA_DIR / "details"
-#: His own mark emails, cached before parsing like every other fetch.
+#: My own mark emails, cached before parsing like every other fetch.
 MARKS_DIR = DATA_DIR / "marks"
 DB_PATH = DATA_DIR / "jobs.db"
 

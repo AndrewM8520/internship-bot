@@ -145,7 +145,7 @@ _DESCRIPTION_DEFAULTS = {
         # students" section is the student job board's part-time work, which
         # is all an international student may legally do in term. It does
         # not say "casual", so "Electronics Tester and Assembler" at
-        # FlameStop -- exactly the work he asked for -- was filed. Title
+        # FlameStop -- exactly the work I asked for -- was filed. Title
         # signals still come first: "Graduate Trader", "Account executive"
         # and "Associate, Fund Management" stay graduate / professional.
         r"\bopen to international students listing\b",
@@ -232,7 +232,7 @@ class RoleLevelClassifier:
             if not hit:
                 continue
             if level == PROFESSIONAL and self._casual_technician(title):
-                # DECIDED 2026-10-18 (his "hands-on casual work counts"):
+                # DECIDED 2026-10-18 (my "hands-on casual work counts"):
                 # "Casual Laboratory Technician", "Laboratory Technician,
                 # Part-Time", "Service Technician (Casual)" were filed as
                 # professional on the word technician -- 8 rows in the store.
@@ -254,11 +254,11 @@ class RoleLevelClassifier:
                     from_title=False,
                 )
             if level == ENTRY and self._junior_only(title, description):
-                # DECIDED 2026-11-17, his call. "Junior Network Engineer",
+                # DECIDED 2026-11-17, my call. "Junior Network Engineer",
                 # "Junior Full Stack Engineer", "Graduate / Junior Embedded
                 # Software Engineer": permanent jobs for someone who has
                 # finished the degree. Measured on the mail to 2026-11-13,
-                # they were 20 of the 30 live `entry` rows, and the two he
+                # they were 20 of the 30 live `entry` rows, and the two I
                 # had answered were both `not yet`. Filed as graduate work,
                 # which is what they are. A junior title that ALSO names an
                 # arrangement or a job a first-year can do ("Junior Workshop

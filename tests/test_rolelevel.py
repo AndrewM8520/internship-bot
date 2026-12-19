@@ -270,7 +270,7 @@ class TestFullTimeSection:
 
     def test_the_same_title_elsewhere(self):
         # Was `entry` until 2026-11-17, when full-time junior roles were
-        # filed as graduate work wherever they come from (his call).
+        # filed as graduate work wherever they come from (my call).
         assert level("Junior Project Engineer") == "graduate"
         assert level("Junior Project Engineer",
                      "Casual and part-time listing from MQ Student Employment") == "entry"

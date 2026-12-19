@@ -81,7 +81,7 @@ _NOISE = re.compile(
 #: "1 new job for production operator assembler electronics in Sydney..."
 _SEARCH_NAME = re.compile(r"\bnew\s+jobs?\s+for\s+(.+?)\s+in\s", re.IGNORECASE)
 
-#: Saved searches he set to Casual / Part-time / Vacation work only, by the
+#: Saved searches I set to Casual / Part-time / Vacation work only, by the
 #: name Seek prints in the subject. Set in config.yaml (seek.casual_searches);
 #: the parser reads it through _casual_searches() so tests can inject one.
 _CASUAL_SEARCHES: tuple[str, ...] | None = None
@@ -109,11 +109,11 @@ def _casual_search(subject: str) -> str:
     """The arrangement line for a casual-only saved search, or "".
 
     Seek's alerts do not state a work type per listing, but the SEARCH has
-    one: he set "production operator assembler electronics" to casual /
+    one: I set "production operator assembler electronics" to casual /
     part-time / vacation (2026-10-18). Written in the one form
     src/rolelevel.py trusts from a description -- "casual and part-time
     listing" -- exactly as the Macquarie parser does for its section, so a
-    bare "Electrical Production Assembler" can pass the role gate. His own
+    bare "Electrical Production Assembler" can pass the role gate. My own
     caveat stands: an employer sometimes files full-time work as casual.
     """
     found = _SEARCH_NAME.search(subject or "")

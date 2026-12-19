@@ -1,4 +1,4 @@
-"""Four decisions from the 2026-11-17 review, each his call.
+"""Four decisions from the 2026-11-17 review, each my call.
 
   * full-time junior roles are filed (src/rolelevel.py);
   * an interstate role is shown only if it says it pays for the move

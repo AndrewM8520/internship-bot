@@ -1,9 +1,9 @@
 """The full text of a LinkedIn listing, for the few worth reading.
 
-DECIDED 2026-11-17, his call ("im happy with including linkedin ... if it
+DECIDED 2026-11-17, my call ("im happy with including linkedin ... if it
 could work"). Why it exists, measured on the mail to 2026-11-13:
 
-  * 17 of his 41 marks were `not yet` -- wrong year group -- and the
+  * 17 of my 41 marks were `not yet` -- wrong year group -- and the
     classifier could not have known. Every alert email carries a snippet:
     LinkedIn's average 130 characters, and across 4,288 stored rows the
     eligibility classifier returned a verdict other than `unknown` for 272.

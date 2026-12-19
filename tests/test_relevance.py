@@ -1,4 +1,4 @@
-"""Relevance: is the role in his field?
+"""Relevance: is the role in my field?
 
 Cases are real titles from the live store, including the ones that survived
 the first two gates.
@@ -59,7 +59,7 @@ class TestEscapeHatches:
     def test_a_watchlist_employer_needs_no_discipline_word(self):
         """'Internship (Grid Solutions)' at Siemens names no discipline at
         all. The watchlist exists precisely because those companies do the
-        work he wants."""
+        work I want."""
         assert level("Internship (Grid Solutions)", company="siemens") == "watchlist"
 
     def test_the_watchlist_does_not_rescue_a_title_naming_another_field(self):
@@ -266,7 +266,7 @@ class TestTheWatchlistHatchIsForSilentTitles:
 
 
 class TestTechTitles:
-    """DECIDED 2026-10-05: he wants software / data / AI internships, and
+    """DECIDED 2026-10-05: I want software / data / AI internships, and
     they must not depend on the title happening to say "engineer"."""
 
     @pytest.mark.parametrize("title", [
@@ -323,7 +323,7 @@ class TestHisDisciplines:
         "Summer Internship - Mechanical (Hydraulic Engineering)",
         "Civil Systems Software Developer",
     ])
-    def test_a_title_naming_his_discipline_too_stays(self, title):
+    def test_a_title_naming_my_discipline_too_stays(self, title):
         assert level(title) == "relevant"
 
     @pytest.mark.parametrize("title", [

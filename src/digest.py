@@ -1,8 +1,8 @@
 """The Saturday digest and the urgent alert (PLAN.md s9).
 
 Section order was the plan's -- deadlines first -- until 2026-11-13. It is
-now NEW FIRST, at his request and on his own marks: a listing about to close
-is usually filled, and what he applies to is what he was shown as new. The
+now NEW FIRST, my call and backed by my own marks: a listing about to close
+is usually filled, and what I apply to is what I was shown as new. The
 closing section is still there, below the new ones, because a deadline this
 week is still worth one line.
 
@@ -21,7 +21,7 @@ actually showed:
   "unknown" section is 376 rows long, which is not a digest, it is the
   database with extra steps.
 
-Since 2026-11-17 every email is in two PARTS, at his request: internships and
+Since 2026-11-17 every email is in two PARTS, my call: internships and
 student programs first, then the other work (casual, part-time, junior).
 Each part runs the same sections in the same order. See `PARTS`.
 
@@ -72,7 +72,7 @@ def how_to_look(lines: int) -> str:
     Under systemd that is the journal. In the container there is no
     journalctl; the runner appends to data/logs/<unit>.log in the
     bind-mounted checkout, so the command is a `tail` run from there. The
-    path is given relative to the checkout because he runs it on the NAS,
+    path is given relative to the checkout because I run it on the NAS,
     where the container's /app is somewhere else.
     """
     log_dir = os.environ.get(LOG_DIR_ENV)
@@ -95,9 +95,9 @@ URGENT_KIND = "urgent"
 def back_kind(job: Job, today: date) -> str:
     """alerts_sent.kind for "a digest offered this listing AGAIN".
 
-    DIGEST_KIND cannot answer it: he marked the listing FROM a digest, so it
+    DIGEST_KIND cannot answer it: I marked the listing FROM a digest, so it
     is in that set already and always will be. So the kind names what it is
-    back FOR -- the year, for `not yet`; the round, for one he applied to --
+    back FOR -- the year, for `not yet`; the round, for one I applied to --
     and a position that opens three times is offered three times.
     """
     if job.status != "not_yet" and job.round_started is not None:
@@ -119,7 +119,7 @@ def urgent_already_sent(store: Store, jobs: list[Job]) -> set[str]:
 
 
 def back_note(job: Job) -> str:
-    """Why a listing is in the "open again" section, in his words."""
+    """Why a listing is in the "open again" section, in my words."""
     if job.status == "not_yet":
         when = f" in {job.status_date:%Y}" if job.status_date else ""
         return f'you said "not yet"{when}'
@@ -161,7 +161,7 @@ def verdict_label(job: Job) -> str:
 
 
 #: The two halves of every email, in the order they are shown (DECIDED
-#: 2026-11-17, his request: "sort the digest email into internships and non
+#: 2026-11-17, my request: "sort the digest email into internships and non
 #: internships"). The line is the role-level classifier's own -- `student`
 #: against `entry` (surfacing.is_internship) -- so nothing is classified
 #: twice. Internships lead and keep the full section caps; the other part's
@@ -264,15 +264,15 @@ class Digest:
     #: Ids that some earlier digest already showed. Only the closing section
     #: repeats a listing week to week, so only it says which ones are repeats.
     seen_before: frozenset[str] = frozenset()
-    #: Per-source health (src/health.py). He reads nothing else, so this is
+    #: Per-source health (src/health.py). I read nothing else, so this is
     #: the only place a broken source can be reported.
     health: "Health | None" = None
     #: Where the applied / later / skip links send their mark: the bot's own
     #: inbox (src/marks.py). Empty when unconfigured, and then no links.
     mark_to: str = ""
-    #: What his marks did since the last digest, by word: {"not yet": 3}.
+    #: What my marks did since the last digest, by word: {"not yet": 3}.
     marked: dict[str, int] = field(default_factory=dict)
-    #: Marks he sent that matched no listing, as he wrote them.
+    #: Marks I sent that matched no listing, as I wrote them.
     unmatched_marks: list[str] = field(default_factory=list)
     #: The between-digests "new listings" email (build_fresh): the same rows
     #: and mark links, without the weekly footer.
@@ -297,16 +297,16 @@ class Digest:
 
 
 def _open_and_unacted(job: Job, today: date) -> bool:
-    """Nothing he has said rules it out TODAY. `not yet` rules it out for the
+    """Nothing I have said rules it out TODAY. `not yet` rules it out for the
     year it was said in (surfacing.is_held), which is why this takes a date."""
     return not is_answered(job, today)
 
 
 def marked_since(jobs: list[Job], since: date | None) -> dict[str, int]:
-    """What his marks did since the last digest, by the word he used.
+    """What my marks did since the last digest, by the word I used.
 
-    The confirmation half of marking by email. He sends a mark into a mailbox
-    nothing replies from and reads no run report, so without this the only
+    The confirmation half of marking by email. I send a mark into a mailbox
+    nothing replies from and read no run report, so without this the only
     evidence a mark worked is a listing's absence.
     """
     counts: dict[str, int] = {}
@@ -438,8 +438,8 @@ def build(
     # Everything below is built from `live`, not `surfaced`: a listing whose
     # deadline has passed, or that nothing has seen in weeks, is not news.
     live = [j for j in surfaced if is_live(j, today, hide_after, stretch)]
-    # He reads only these emails and never marks anything in the sheet, so
-    # "has he seen this?" cannot come from `status`. It comes from what the
+    # I read only these emails and never mark anything in the sheet, so
+    # "have I seen this?" cannot come from `status`. It comes from what the
     # digests themselves have shown.
     shown_before = frozenset(store.already_alerted(DIGEST_KIND))
 
@@ -494,9 +494,9 @@ def build(
     ])
 
     # Answered once, and the answer has run out: `not yet` from an earlier
-    # year, or a position he applied to that has opened again. Offered once
+    # year, or a position I applied to that has opened again. Offered once
     # per year / per round; after that it is in the closing section when its
-    # deadline comes up, like anything else he has not answered.
+    # deadline comes up, like anything else I have not answered.
     offered = store.alerted_pairs(BACK_PREFIX)
     back = _rank([
         j for j in live
@@ -597,7 +597,7 @@ def build(
 def record_shown(store: Store, digest: Digest) -> int:
     """Remember what this digest showed. Call only after a real send.
 
-    A dry run must not record: it would mark listings as seen that he never
+    A dry run must not record: it would mark listings as seen that I never
     saw, and they would never be offered again.
     """
     for job_id in digest.rendered_ids:
@@ -683,7 +683,7 @@ def changed_pages(store, config, *, today: date, since: date | None) -> list[Cha
 
 
 def _sheet_url(config=None) -> str:
-    """The sheet's link for the footer -- only while the sync runs. Since he
+    """The sheet's link for the footer -- only while the sync runs. Since I
     turned it off (2026-11-17) the sheet stops at that day, and a link under
     this week's listings would offer a stale copy as if it were current."""
     from src.config import Config
@@ -726,7 +726,7 @@ def _relocation_note(job: Job) -> str:
     A Sydney role needs no note, and neither does the silence that most
     out-of-range rows carry -- flagging "no relocation stated" on 500 listings
     is noise. What is worth a line is the rare ad that says it pays, because
-    that is the difference between a job he can take and one he cannot.
+    that is the difference between a job I can take and one I cannot.
     """
     from src.relocation import PROVIDED, REFUSED, needs_relocation
 
@@ -753,8 +753,8 @@ def _deadline_note(job: Job, today: date) -> str:
 def _age_note(job: Job, today: date) -> str:
     """"listed 2d ago", while that is recent enough to act on.
 
-    The reason he was given for each row never said how long it had been up,
-    which is the thing he now sorts on. Silent past three weeks: an old date
+    The reason given for each row never said how long it had been up,
+    which is the thing I now sort on. Silent past three weeks: an old date
     on every backlog row is noise.
     """
     listed = listed_on(job)
@@ -771,7 +771,7 @@ def _seen_tag(section: Section, entry: Entry, digest: Digest) -> str:
 
     It is the one section that repeats a listing week to week -- correctly, a
     deadline should not be shown once and dropped -- so it is the one place
-    the reader otherwise re-triages what he has already decided about.
+    the reader otherwise re-triages what I have already decided about.
     """
     if section.key == "back":
         return f"  [{back_note(entry.lead)}]"
@@ -1145,11 +1145,11 @@ def fresh_settings(config) -> dict:
 def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
     """The listings that went up this week and that no email has shown yet.
 
-    DECIDED 2026-11-13, his words: "recency is very important for
+    DECIDED 2026-11-13, my words: "recency is very important for
     applications with such high competition". The ranking already put new
     listings first, but only on Saturday: one found by Monday's ingest waited
-    five days to be shown, and of the 10 applications he had made, 8 were to
-    listings he first saw as new. So each ingest now sends what it found.
+    five days to be shown, and of the 10 applications I had made, 8 were to
+    listings I first saw as new. So each ingest now sends what it found.
 
     In the same two parts as the digest (PARTS): internships up to `cap`,
     other work up to its share of it.
@@ -1157,7 +1157,7 @@ def build_fresh(store: Store, config, *, today: date | None = None) -> Digest:
     Same population rules as the digest's "new" sections -- live, unanswered,
     never shown -- narrowed to listings actually listed within
     `max_age_days` (surfacing.listed_on), so the first run does not empty
-    the backlog into his inbox and a rule change that surfaces old rows does
+    the backlog into my inbox and a rule change that surfaces old rows does
     not announce them as new. Best first, and score already favours the
     newest.
 

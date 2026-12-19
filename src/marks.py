@@ -1,8 +1,8 @@
 """Marking a listing from the digest email itself.
 
-He reads the emails and nothing else (README "Marking a job"): the sheet and
-tools/mark.py both exist, and neither is where he is when he decides "applied
-to that one" -- he is on his phone, looking at the digest. So the digest
+I read the emails and nothing else (README "Marking a job"): the sheet and
+tools/mark.py both exist, and neither is where I am when I decide "applied
+to that one" -- I am on my phone, looking at the digest. So the digest
 carries the decision back: every listing gets four mailto: links (applied ·
 later · not yet · skip) whose subject is already filled in, and a reply with
 the same words in the body works too. src/ingest/marks.py reads those messages back
@@ -36,14 +36,14 @@ from urllib.parse import quote
 from src.models import Job
 from src.store import Store
 
-#: What he can write, and the status it means. Short words for a phone; the
+#: What I can write, and the status it means. Short words for a phone; the
 #: real status names are accepted too so the sheet vocabulary carries over.
 ACTIONS: dict[str, str] = {
     "applied": "applied",
     "later": "shortlisted",
     "shortlist": "shortlisted",
     "shortlisted": "shortlisted",
-    # "Not for my year group yet." Most of what he declines is this, not
+    # "Not for my year group yet." Most of what I decline is this, not
     # disinterest: the listing never stated a year, so the classifier said
     # `unknown` and showed it. `skip` would bury next year's round of the same
     # program with it; this hides the listing for the calendar year and then
@@ -59,11 +59,11 @@ ACTIONS: dict[str, str] = {
 }
 
 #: The links shown under every listing, in this order. The word is what the
-#: subject carries and the grammar reads; LINK_LABELS is what he sees.
+#: subject carries and the grammar reads; LINK_LABELS is what I see.
 LINK_ACTIONS: tuple[str, ...] = ("applied", "later", "notyet", "skip")
 LINK_LABELS: dict[str, str] = {"notyet": "not yet"}
 
-#: Two-word spellings he might type in a reply, as the one word the grammar
+#: Two-word spellings I might type in a reply, as the one word the grammar
 #: knows. Matched on word boundaries: "cannot yet" must not become a mark.
 _PHRASES = (
     (re.compile(r"\bnot[ -]interested\b"), "not_interested"),
@@ -76,7 +76,7 @@ def label(action: str) -> str:
 
 
 def word_for(status: str) -> str:
-    """The word he would have used for a status: `not_interested` -> "skip"."""
+    """The word I would have used for a status: `not_interested` -> "skip"."""
     for action in (*LINK_ACTIONS, "undo"):
         if ACTIONS[action] == status:
             return label(action)
@@ -92,7 +92,7 @@ UNMATCHED_KEPT = 20
 def note_unmatched(store: Store, unmatched: list[Mark], when: date) -> None:
     """Remember marks that went nowhere, so the digest can say so.
 
-    The run report prints them, and he never reads the run report. Idempotent
+    The run report prints them, and I never read the run report. Idempotent
     on (mark, date): a replayed cache adds nothing.
     """
     if not unmatched:
@@ -132,7 +132,7 @@ SHORT_ID = 8
 
 _ID = re.compile(r"^[0-9a-f]{6,32}$")
 _WORD = re.compile(r"[0-9a-z_]+")
-#: Where a reply stops being his words and starts being the quoted digest.
+#: Where a reply stops being my words and starts being the quoted digest.
 _QUOTE_START = re.compile(
     r"^(>|On .{0,120} wrote:|-{2,}\s*Original Message|From:|Sent from my|_{5,})",
     re.IGNORECASE,
@@ -195,8 +195,8 @@ class ApplyResult:
     #: Prefixes that matched more than one id -- the digest would have to
     #: print a longer one. Not expected at SHORT_ID.
     ambiguous: list[str] = field(default_factory=list)
-    #: The same two, as the marks themselves, so the digest can tell him what
-    #: he wrote ("skip 1234abcd") rather than only the id that went nowhere.
+    #: The same two, as the marks themselves, so the digest can tell me what
+    #: I wrote ("skip 1234abcd") rather than only the id that went nowhere.
     unmatched: list[Mark] = field(default_factory=list)
 
 
@@ -256,7 +256,7 @@ def mailto(to: str, action: str, jobs: list[Job]) -> str:
     """A mailto: whose subject is the mark itself.
 
     The subject is what gets parsed ("applied 362e2ff7"); the body is for
-    him, so the sent folder reads as "Arup — Vacation Program" and not as a
+    me, so the sent folder reads as "Arup — Vacation Program" and not as a
     hash. Every job in an employer group goes in one link, one subject.
     """
     ids = " ".join(short_id(j) for j in jobs)

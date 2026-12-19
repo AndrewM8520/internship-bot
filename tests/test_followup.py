@@ -193,7 +193,7 @@ class TestSend:
         mailer.dry_run = False
         assert followup.send(store, [j], config, mailer, today=date(2026, 10, 15))
 
-        # The position opens again in March and he applies to that round.
+        # The position opens again in March and I apply to that round.
         reopened = date(2027, 3, 1)
         store.conn.execute("UPDATE jobs SET round_started = ? WHERE id = ?",
                            (reopened.isoformat(), j.id))

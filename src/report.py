@@ -301,7 +301,7 @@ def print_sheet_summary(stats) -> None:
 
 
 def print_marks_summary(stats) -> None:
-    """His mark emails (src/ingest/marks.py). Silent when there were none:
+    """My mark emails (src/ingest/marks.py). Silent when there were none:
     most runs have none, and a heading over nothing is noise."""
     if stats is None or not (stats.messages_seen or stats.error):
         return

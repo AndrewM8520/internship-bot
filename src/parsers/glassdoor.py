@@ -2,7 +2,7 @@
 
 Built 2026-10-18 against 84 real messages. The README's 2026-08-20 verdict was
 "do not build yet": the only alert was a saved search for "Audio Engineer
-Intern", which Glassdoor matched on "Engineer" alone. He re-scoped it, and
+Intern", which Glassdoor matched on "Engineer" alone. I re-scoped it, and
 from 11 Sep the label carries two daily alerts, "Engineering Intern" and
 "Engineering Internship" (Sydney). Glassdoor still matches loosely -- most of
 each alert is senior IT, desktop support and AV work -- but that is what the

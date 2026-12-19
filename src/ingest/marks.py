@@ -1,9 +1,9 @@
-"""Read his mark emails back out of the bot's inbox. Strictly read-only.
+"""Read my mark emails back out of the bot's inbox. Strictly read-only.
 
-The digest's mailto: links and his replies both land in the same mailbox the
+The digest's mailto: links and my replies both land in the same mailbox the
 alerts do -- the bot's own -- and are told apart from everything else by ONE
-thing: they come from him. So this searches INBOX server-side for `FROM
-<his address>` (no Gmail filter to set up, no label to spell right) and
+thing: they come from me. So this searches INBOX server-side for `FROM
+<my address>` (no Gmail filter to set up, no label to spell right) and
 checks the From header again in code, so a replayed or injected message is
 held to the same rule.
 
@@ -112,7 +112,7 @@ def newest_cached_run() -> str | None:
 
 def fetch(config: Config, store, *, replay: bool = False, connection=None,
           today: date | None = None) -> MarkStats:
-    """Fetch (or replay) his mark emails and apply them to the store.
+    """Fetch (or replay) my mark emails and apply them to the store.
 
     Unlike gmail.fetch this WRITES -- through store.set_user_columns(), the
     same door the sheet pull uses -- and so it also commits its own watermark:

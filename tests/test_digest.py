@@ -71,8 +71,8 @@ def add(store, **kw) -> Job:
 
 class TestSections:
     def test_new_listings_come_before_the_ones_about_to_close(self, store, config):
-        """DECIDED 2026-11-13. It was deadlines first; his marks showed that
-        a listing days from closing is one he skips, and usually filled."""
+        """DECIDED 2026-11-13. It was deadlines first; my marks showed that
+        a listing days from closing is one I skip, and usually filled."""
         add(store, title="New this week", score=30.0, eligibility_verdict="open")
         add(store, title="Closing in two days", score=99.0,
             closing_date=TODAY + timedelta(days=2), company="Cochlear",
@@ -607,7 +607,7 @@ class TestStaleData:
     def test_on_the_nas_it_points_at_the_log_file_not_the_journal(
             self, store, monkeypatch):
         """deploy/container-run.sh sets INTERNSHIP_LOG_DIR. There is no
-        journalctl in the container, and he reads the digest on a phone: the
+        journalctl in the container, and I read the digest on a phone: the
         command it prints has to be one that works where the bot runs."""
         from src.config import PROJECT_ROOT
         monkeypatch.setenv("INTERNSHIP_LOG_DIR", str(PROJECT_ROOT / "data" / "logs"))
@@ -692,7 +692,7 @@ class TestOnlyLiveListingsAreShown:
 
 
 class TestWhatHeHasAlreadyBeenShown:
-    """He reads only the emails and never marks the sheet, so "seen" has to
+    """I read only the emails and never mark the sheet, so "seen" has to
     come from what the digests themselves showed."""
 
     def test_a_listing_ingested_after_that_days_digest_is_new_next_week(
@@ -734,7 +734,7 @@ class TestWhatHeHasAlreadyBeenShown:
         assert again.is_empty
 
     def test_building_a_digest_records_nothing(self, store, config):
-        """A dry run must not mark listings as seen that he never saw."""
+        """A dry run must not mark listings as seen that I never saw."""
         add(store, title="Fresh")
         build(store, config, today=TODAY, since=None)
         assert store.already_alerted("digest") == set()
@@ -891,7 +891,7 @@ class TestNewListingsEmail:
 
 
 def test_the_sheet_link_is_left_out_while_the_sync_is_off(monkeypatch):
-    """He turned the sheet off on 2026-11-17; a link to it under this week's
+    """I turned the sheet off on 2026-11-17; a link to it under this week's
     listings would offer a copy that stopped that day."""
     from src.config import Config
     from src.digest import _sheet_url

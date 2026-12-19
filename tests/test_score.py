@@ -353,7 +353,7 @@ def test_recency_steps_down_and_then_says_nothing(scorer, age, points):
 
 
 def test_a_new_listing_outranks_the_same_listing_closing_this_week(scorer):
-    """His point: by the time a deadline is days away the place is usually
+    """My point: by the time a deadline is days away the place is usually
     filled. Found this week beats closes this week."""
     from datetime import timedelta
     fresh = scorer.score(mk(first_seen=TODAY, last_seen=TODAY))
