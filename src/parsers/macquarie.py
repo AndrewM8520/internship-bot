@@ -214,7 +214,7 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
     cursor = 0
     jobs: list[Job] = []
     seen: set[str] = set()
-    for href, anchor_text, block in blocks:
+    for href, _anchor_text, block in blocks:
         position = html.find(block, cursor)
         if position < 0:
             position = cursor

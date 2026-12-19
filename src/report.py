@@ -145,7 +145,7 @@ def print_mail_summary(stats) -> None:
     if stats.per_source:
         print(f"  {'label':<22}{'msgs':>6}{'listings':>10}{'empty':>7}   uids")
         print(f"  {_rule('-')[:60]}")
-    for source, source_stats in sorted(stats.per_source.items()):
+    for _source, source_stats in sorted(stats.per_source.items()):
         empty = str(source_stats.empty_messages)
         if source_stats.empty_messages and not source_stats.listings:
             empty = _c(empty, RED)          # parser produced nothing at all
@@ -191,7 +191,8 @@ def print_details_summary(stats, before: dict, state) -> None:
         was, now = before.get(job.id), state(job)
         if was and was != now:
             moved = ", ".join(f"{label} {a} -> {b}"
-                              for label, a, b in zip(labels, was, now) if a != b)
+                              for label, a, b in zip(labels, was, now, strict=True)
+                              if a != b)
             print(f"    {(job.company or '?')[:24]} — {job.title[:50]}: {moved}")
 
 
@@ -391,9 +392,9 @@ def print_eligibility_diagnostics(jobs: list[Job]) -> None:
         # A watchlist-only run reaches here. Blaming snippets when every
         # description was complete would misread the one case where the
         # classifier had everything it needed and the ad still said nothing.
-        print(_c(f"  Every description was complete, so this is not a data "
-                 f"problem: these\n  listings genuinely state no year level. "
-                 f"`unknown` is the honest answer.", DIM))
+        print(_c("  Every description was complete, so this is not a data "
+                 "problem: these\n  listings genuinely state no year level. "
+                 "`unknown` is the honest answer.", DIM))
 
 
 def print_listings(jobs: list[Job], *, limit: int | None = None) -> None:

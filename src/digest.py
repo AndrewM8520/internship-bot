@@ -1038,7 +1038,7 @@ def render_html(digest: Digest) -> str:
                 + (f'<div style="color:#0a7d33;font-size:13px">'
                    f'{_esc(_relocation_note(job))}</div>'
                    if _relocation_note(job) else '')
-                + f'<div style="color:#666;font-size:13px">'
+                + '<div style="color:#666;font-size:13px">'
                 + f'{_esc(verdict_label(job) if job.eligibility_verdict in VERDICT_LABEL else "")}'
                 + (f' · <span style="color:#0a7d33">{_esc(age)}</span>'
                    if (age := _age_note(job, digest.generated)) else '')

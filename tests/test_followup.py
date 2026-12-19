@@ -157,7 +157,8 @@ class TestSend:
     def test_sends_once(self, store, config):
         j = self._store_job(store)
         today = date(2026, 10, 15)
-        mailer = DryRunMailer(); mailer.dry_run = False      # a "real" send
+        mailer = DryRunMailer()
+        mailer.dry_run = False      # a "real" send
         assert followup.send(store, [j], config, mailer, today=today)
         assert followup.send(store, [j], config, mailer, today=today) == []
         assert len(mailer.sent) == 1
@@ -167,7 +168,8 @@ class TestSend:
         today = date(2026, 10, 15)
         assert followup.send(store, [j], config, DryRunMailer(), today=today)
         assert j.id not in store.already_alerted(followup.KIND)
-        mailer = DryRunMailer(); mailer.dry_run = False
+        mailer = DryRunMailer()
+        mailer.dry_run = False
         assert followup.send(store, [j], config, mailer, today=today)   # still fires
 
     def test_several_due_are_one_email(self, store, config):
@@ -187,7 +189,8 @@ class TestSend:
         """`applied` answers a round. The first round's reminder used to be
         recorded against the listing, and silenced every later application."""
         j = self._store_job(store)
-        mailer = DryRunMailer(); mailer.dry_run = False
+        mailer = DryRunMailer()
+        mailer.dry_run = False
         assert followup.send(store, [j], config, mailer, today=date(2026, 10, 15))
 
         # The position opens again in March and he applies to that round.
