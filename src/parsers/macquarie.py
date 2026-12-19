@@ -1,10 +1,10 @@
 """Macquarie "MQ Student Employment | Jobs of the Week" -- forwarded.
 
-The one source PLAN.md s5 ranked above every aggregator, because uni-exclusive
+The one source docs/plan.md s5 ranked above every aggregator, because uni-exclusive
 listings never reach one and are open to all year levels far more often than
 external programs. It reaches the bot only by FORWARD: the newsletter goes to
-my university address, which the bot cannot read (README "Waiting on the
-user"), so an Outlook rule sends a copy to the bot's Gmail. Everything below
+my university address, which the bot cannot read (docs/design-notes.md
+"Macquarie"), so an Outlook rule sends a copy to the bot's Gmail. Everything below
 is written against two real forwarded copies (2026-09-25), and the fixture is
 the forwarded form -- Outlook's "From: / Sent: / To:" preamble and all --
 because that is the only form this parser will ever see.

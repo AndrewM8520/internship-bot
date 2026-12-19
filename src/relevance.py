@@ -16,7 +16,7 @@ The obvious implementation, "require a discipline keyword", drops real work.
 `Internship (Grid Solutions)` at Siemens Energy contains no discipline word
 at all: the field is implied by the employer. Hence two escape hatches:
 
-  * a listing at a watchlist employer (PLAN.md s6 -- Cochlear, Siemens, ABB,
+  * a listing at a watchlist employer (docs/plan.md s6 -- Cochlear, Siemens, ABB,
     Thales…) is relevant by definition. That list exists precisely because
     those companies do the work I want.
   * only an explicit OFF-topic signal rejects. Silence is `unclear`, which is
@@ -54,7 +54,7 @@ UNCLEAR = "unclear"
 SURFACED_RELEVANCE = (RELEVANT, WATCHLIST)
 
 #: Beyond config's keywords.discipline: the physical-work vocabulary of the
-#: informal market (PLAN.md s2.2), which rarely says "mechatronics".
+#: informal market (docs/plan.md s2.2), which rarely says "mechatronics".
 _EXTRA_INCLUDE = (
     r"workshop", r"\blab\b", r"laborator", r"fabricat", r"machin(?:ing|ist)",
     r"assembly", r"\bdraft", r"\bdrawing", r"technical officer", r"\bmaker\b",
@@ -88,7 +88,7 @@ _EXTRA_INCLUDE = (
 #:                    stays in (DECIDED 2026-08-12).
 #:   sales         -- "Technical Sales Engineering Intern" is a real internship
 #:                    (and \bsales\b is already a title exclude for the rest).
-#:   trade/workshop/lab assistant -- the informal market PLAN.md s2.2 targets.
+#:   trade/workshop/lab assistant -- the informal market docs/plan.md s2.2 targets.
 _TITLE_VETO = (
     r"\badministration\b", r"\badministrative\b", r"\badmin\b",
     r"business administrat", r"\breceptionist\b", r"\bpayroll\b",
@@ -288,7 +288,7 @@ class RelevanceClassifier:
                     f'civil unless it says otherwise',
                 )
 
-        # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
+        # A watchlist employer is relevant whatever the ad says. docs/plan.md s6's
         # list is the answer to "who does the work I want". Matched through
         # src/watchlist.py, so this reader and src/score.py cannot answer the
         # same question differently: raw containment here made "abbott" a

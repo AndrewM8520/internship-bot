@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync SQLite <-> the Google Sheet (PLAN.md s7, Phase 3).
+"""Sync SQLite <-> the Google Sheet (docs/plan.md s7, Phase 3).
 
     python run_sheet.py --dry-run     # print the diff, touch nothing
     python run_sheet.py               # pull user edits, then push computed columns

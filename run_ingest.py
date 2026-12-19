@@ -129,7 +129,7 @@ def _mailer(config, args):
 def _fire_urgent(config, store, args):
     """Send urgent alerts for anything closing inside the window.
 
-    Fires from ingest rather than on a schedule (PLAN.md s4): a deadline four
+    Fires from ingest rather than on a schedule (docs/plan.md s4): a deadline four
     days out cannot wait for Saturday.
 
     Scans the WHOLE store, not just this run's listings. s9 says "if a newly
@@ -230,7 +230,7 @@ def _apply_marks(config, store, args, requested):
 
 
 def _check_watchlist(config, store, args, requested):
-    """Check the employer careers pages (PLAN.md s6, Phase 9).
+    """Check the employer careers pages (docs/plan.md s6, Phase 9).
 
     Twenty HTTP requests to sites nobody here controls. If the pass fails
     every employer keeps its previous hash, so the next run simply picks it

@@ -4,7 +4,7 @@ A fourth question, independent of the other three, and it only matters for one
 kind of listing. Sydney is commutable, so a Sydney role never needs an answer.
 Everywhere else does: 659 of 876 stored rows are outside commuting range
 (measured 2026-08-14), and an unpaid interstate internship is not an
-opportunity, it is a bill. PLAN.md s12 records "interstate relocation: yes" --
+opportunity, it is a bill. docs/plan.md s12 records "interstate relocation: yes" --
 that was about willingness, and willingness is not the same as affordability.
 
 So the question here is narrow and factual: does the ad STATE that it provides

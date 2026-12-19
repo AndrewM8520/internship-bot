@@ -1,6 +1,6 @@
 """Prosple recommendation emails.
 
-`README.md` recorded that Prosple "has never sent a job alert -- only account
+`docs/design-notes.md` recorded that Prosple "has never sent a job alert -- only account
 and marketing mail". That was wrong, and the way it was wrong is the whole
 design of this parser: **Prosple sends listings under marketing subject lines,
 from a marketing sender.** "Hey Andrew, ready to land your dream role?" carries
@@ -20,7 +20,7 @@ The gate is therefore structural, the way `gradconnection.py` hangs off
 a fact about the message rather than a claim by its sender. Checked against all
 eight real messages, it selects exactly the four that carry listings. If the
 template ever changes, the message reports as `empty` in the run summary --
-the parser-rot signal README.md describes -- rather than silently inventing
+the parser-rot signal docs/design-notes.md describes -- rather than silently inventing
 listings out of the footer.
 
 Two things make this the most valuable email source in the project:

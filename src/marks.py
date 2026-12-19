@@ -1,6 +1,6 @@
 """Marking a listing from the digest email itself.
 
-I read the emails and nothing else (README "Marking a job"): the sheet and
+I read the emails and nothing else (docs/design-notes.md "Marking a job"): the sheet and
 tools/mark.py both exist, and neither is where I am when I decide "applied
 to that one" -- I am on my phone, looking at the digest. So the digest
 carries the decision back: every listing gets four mailto: links (applied ·

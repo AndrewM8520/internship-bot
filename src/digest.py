@@ -1,4 +1,4 @@
-"""The Saturday digest and the urgent alert (PLAN.md s9).
+"""The Saturday digest and the urgent alert (docs/plan.md s9).
 
 Section order was the plan's -- deadlines first -- until 2026-11-13. It is
 now NEW FIRST, my call and backed by my own marks: a listing about to close
@@ -6,7 +6,7 @@ is usually filled, and what I apply to is what I was shown as new. The
 closing section is still there, below the new ones, because a deadline this
 week is still worth one line.
 
-Two more departures from PLAN.md s9, both forced by what the first live run
+Two more departures from docs/plan.md s9, both forced by what the first live run
 actually showed:
 
 * s9 has "new and eligible" then "new but unclear". On real data those are
@@ -232,7 +232,7 @@ class Section:
 
 @dataclass
 class ChangedPage:
-    """A watchlist careers page whose hash moved (PLAN.md s6).
+    """A watchlist careers page whose hash moved (docs/plan.md s6).
 
     Deliberately NOT a Section: the payload is a nudge, not a listing. These
     are the employers nothing could be extracted from, so there is no title,
@@ -864,7 +864,7 @@ def render_text(digest: Digest) -> str:
             lines.append(f"  … {section.hidden} more not shown")
         lines.append("")
 
-    # Last, and deliberately so. PLAN.md s9 orders the digest by urgency and
+    # Last, and deliberately so. docs/plan.md s9 orders the digest by urgency and
     # this is reconnaissance: a careers page that changed is a lead, not a
     # deadline.
     if digest.changed_pages:
@@ -921,7 +921,7 @@ def _esc(value: str) -> str:
 
 
 def render_html(digest: Digest) -> str:
-    """Plain HTML, no images, no external CSS (PLAN.md s9).
+    """Plain HTML, no images, no external CSS (docs/plan.md s9).
 
     Inline styles only: Gmail strips <style> blocks in some clients, and this
     has to be readable on a phone on a Saturday morning.
@@ -1233,7 +1233,7 @@ def urgent_candidates(
 ) -> list[Job]:
     """Listings worth interrupting for: surfaced, unacted, closing very soon.
 
-    PLAN.md s9 says `eligible` or `unclear`; here that is SURFACED_VERDICTS,
+    docs/plan.md s9 says `eligible` or `unclear`; here that is SURFACED_VERDICTS,
     which additionally covers `unknown`. That is deliberate given the data --
     excluding `unknown` would mean the urgent path never fires at all.
     """
@@ -1281,7 +1281,7 @@ def group_urgent(jobs: list[Job]) -> list[UrgentAlert]:
 
 
 def _urgent_one(job: Job, note: str, mark_to: str = "") -> tuple[str, str]:
-    """The original three-line body (PLAN.md s9), unchanged."""
+    """The original three-line body (docs/plan.md s9), unchanged."""
     text = "\n".join([
         f"{job.title}",
         f"{job.company or '?'} · {job.location or 'location unknown'} · {note}",
@@ -1332,7 +1332,7 @@ def _urgent_many(alert: UrgentAlert, note: str, mark_to: str = "") -> tuple[str,
 
 
 def urgent_message(alert: UrgentAlert, today: date, mark_to: str | None = None) -> Message:
-    """Subject carries the whole point (PLAN.md s9)."""
+    """Subject carries the whole point (docs/plan.md s9)."""
     first = alert.jobs[0]
     note = _deadline_note(first, today)
     company = alert.company or "unknown"

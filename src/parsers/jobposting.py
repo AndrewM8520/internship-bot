@@ -1,7 +1,7 @@
 """Careers-page extraction. Pure functions, no I/O -- src/ingest/watchlist.py
 does the fetching.
 
-PLAN.md s6 says to hash each careers page and not parse it: "something changed
+docs/plan.md s6 says to hash each careers page and not parse it: "something changed
 at Cochlear, go look" is enough, and writing ~19 bespoke page parsers is the
 cost it warns against. That warning is about PER-EMPLOYER parsers, and it is
 right. Nothing here is per-employer.

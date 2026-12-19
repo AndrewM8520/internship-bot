@@ -3,7 +3,7 @@
 
 profile:
   # Drives eligibility year comparisons. Update if the expected finish date
-  # changes (PLAN.md s13).
+  # changes (docs/plan.md s13).
   graduation_year: 2029
   penultimate_year: 2028
   # Signs the draft in follow-up reminders (src/followup.py).
@@ -28,7 +28,7 @@ adzuna:
   # Between pages. Was a hard-coded 0.3s; the 503s came in bursts after the
   # first few calls, so this is wider on a guess that bursts are part of it.
   pause_seconds: 1.0
-  # No `where` filter: the AU endpoint is already country-scoped and PLAN.md s12
+  # No `where` filter: the AU endpoint is already country-scoped and docs/plan.md s12
   # says relocation is acceptable. Location preference is applied in scoring
   # instead, which costs zero extra API calls. (The two casual-work queries
   # at the bottom are the exception, and say why.)
@@ -91,7 +91,7 @@ adzuna:
       params: {what_or: "cadetship cadet trainee",
                what_and: "engineering", what_exclude: *exclude}
       max_pages: 2
-    # Informal market (PLAN.md s2.2) -- these employers rarely say
+    # Informal market (docs/plan.md s2.2) -- these employers rarely say
     # "internship", so the role constraint here is junior/casual, not intern.
     - name: cad-drafting-junior
       params: {what_or: "cad drafter drafting solidworks", what_and: "junior",
@@ -102,7 +102,7 @@ adzuna:
                what_exclude: *exclude}
       max_pages: 2
     # ADDED 2026-10-05, I asked for it: paid hands-on work that relates to
-    # the degree (README "Macquarie" -- the HUBER+SUHNER production operator
+    # the degree (docs/design-notes.md "Macquarie" -- the HUBER+SUHNER production operator
     # I called "perfect"). The only two queries WITH a `where`: nobody
     # relocates for a casual job, so the "no where filter" rule above does
     # not apply to them.
@@ -138,7 +138,7 @@ gmail:
   # reads only what arrived since last time.
   lookback_days: 14
   max_messages_per_label: 200
-  # Queried by LABEL, not sender (PLAN.md s5) -- when a sender changes their
+  # Queried by LABEL, not sender (docs/plan.md s5) -- when a sender changes their
   # From address the Gmail-side filter is the only thing that needs touching.
   # A label whose `source` has no parser registered in src/parsers/__init__.py
   # is skipped entirely rather than downloaded and thrown away.
@@ -279,7 +279,7 @@ relevance:
   #   titles naming an admin / clinical / teaching job, filed whatever
   #   discipline word sits beside them (37 surfaced rows, 2026-09-19). Do not
   #   add `administrator` (IT roles stay in) or the trade/workshop/lab
-  #   assistant family (PLAN.md s2.2's informal market).
+  #   assistant family (docs/plan.md s2.2's informal market).
   #
   # DECIDED 2026-09-25, my words: "Production Operators" at HUBER+SUHNER
   # (casual, Frenchs Forest -- assembling and testing cable and fibre-optic
@@ -289,7 +289,7 @@ relevance:
   # title, so the title shapes of that work are named here: a production
   # operator/worker, an assembler. NOT a bare `operator` (forklift, call
   # centre) and NOT `production assistant` (media). Measured that day on
-  # the store copy before keeping: see README "Macquarie".
+  # the store copy before keeping: see docs/design-notes.md "Macquarie".
   include:
     - "production (?:operator|worker|technician)s?"
     - "\\bassembl"
@@ -322,7 +322,7 @@ relevance:
     - "\\bdeveloper\\b"
 
 digest:
-  # Weekly, Saturday 9:00 AM (PLAN.md s4) -- scheduling itself is Phase 8.
+  # Weekly, Saturday 9:00 AM (docs/plan.md s4) -- scheduling itself is Phase 8.
   closing_within_days: 7
   # An empty digest arriving every Saturday is how a weekly email becomes
   # something you stop opening.
@@ -670,7 +670,7 @@ scoring:
     # only orders the filed rows in the sheet.
     offshore: 0.00
 
-  # DECIDED 2026-08-13. PLAN.md s12's "interstate relocation: yes" was about
+  # DECIDED 2026-08-13. docs/plan.md s12's "interstate relocation: yes" was about
   # willingness; this is about affordability. 551 of 731 stored rows are
   # outside commuting range, and an unpaid interstate internship is a bill.
   #
@@ -717,7 +717,7 @@ scoring:
     watchlist: 0.90
     # Uni-exclusive listings that never reach an aggregator, and the one
     # source whose casual/part-time section is student work by construction
-    # (PLAN.md s5 ranked it first). Every listing states a deadline.
+    # (docs/plan.md s5 ranked it first). Every listing states a deadline.
     macquarie: 1.00
     # Same pool as Indeed (both Recruit Holdings) and the same loose matching.
     glassdoor: 0.40
@@ -780,7 +780,7 @@ relocation:
 
 keywords:
   # Role-type terms matter MORE than discipline terms for a first year
-  # (PLAN.md s8.3), hence the higher weight.
+  # (docs/plan.md s8.3), hence the higher weight.
   role_type_weight: 2.0
   discipline_weight: 1.0
   domain_weight: 0.5
@@ -857,9 +857,9 @@ keywords:
     - postdoc
     - chartered
 
-# PLAN.md s6. Matched against company_norm.
-# src/ingest/watchlist.py -- Phase 9, the careers-page checker (PLAN.md s6).
-# PLAN.md s3 makes this the only component allowed to fetch a web page, so it
+# docs/plan.md s6. Matched against company_norm.
+# src/ingest/watchlist.py -- Phase 9, the careers-page checker (docs/plan.md s6).
+# docs/plan.md s3 makes this the only component allowed to fetch a web page, so it
 # stays deliberately small and polite.
 # src/ingest/details.py -- read the full text of a LinkedIn listing that
 # already passes the gates. DECIDED 2026-11-17, my call; the module docstring
@@ -903,7 +903,7 @@ watchlist_check:
   # Bosch 4800. An unfiltered pass put 172 of 190 new rows in Pretoria,
   # Petaling Jaya and Beijing and buried the one in Sydney. Every other source
   # here is already country-scoped (Adzuna's AU endpoint, Australian saved
-  # searches), so this one is too. PLAN.md s12's "relocation: yes" means
+  # searches), so this one is too. docs/plan.md s12's "relocation: yes" means
   # Perth, not Pretoria.
   australia_only: true
   # Workday only. When a search response's own facets say some of its matches
@@ -952,7 +952,7 @@ watchlist_check:
   # does not nag, short enough that a broken search is noticed.
   zero_streak_warn: 6
 
-# PLAN.md s6. Three uses, one list, read through src/watchlist.py:
+# docs/plan.md s6. Three uses, one list, read through src/watchlist.py:
 #   - a flat scoring bonus            (scoring.weights.watchlist)
 #   - relevant by definition          (src/relevance.py)
 #   - a careers page to check         (Phase 9, entries with a careers_url)
@@ -995,7 +995,7 @@ watchlist:
     # an Australian board: careers.smartrecruiters.com/BAESystemsAustralia
     # does not exist (redirects to SmartRecruiters' generic search), and
     # baesystems.com/en-aus/careers/job-search answers 403 from an Incapsula
-    # bot wall. PLAN.md s3: not fought. It stays on the watchlist for scoring
+    # bot wall. docs/plan.md s3: not fought. It stays on the watchlist for scoring
     # and relevance; BAE's Australian roles arrive through the aggregators.
     - name: bae systems
       careers_url: https://careers.smartrecruiters.com/BAESystems3
@@ -1034,8 +1034,8 @@ watchlist:
     #   /sitemap-seo          102 entries, no locations in them
     #   a job page            no schema.org/JobPosting, so no JSON-LD rung
     # The filter form's location ids are filled in by script. Reaching them
-    # means driving a browser, which PLAN.md s3 rules out. Arup still matters
-    # more than any other employer here (PLAN.md s2.1), so its roles keep
+    # means driving a browser, which docs/plan.md s3 rules out. Arup still matters
+    # more than any other employer here (docs/plan.md s2.1), so its roles keep
     # arriving through Adzuna, LinkedIn and Prosple -- as snippets, which is
     # why "tailored for students in their penultimate year" is all the
     # classifier ever gets to read.
@@ -1043,7 +1043,7 @@ watchlist:
       careers_url: https://jobs.arup.com/latest-jobs
       mode: skip
     # wsp (403) and jacobs (202, empty body) both answer scripted requests
-    # with a bot wall. PLAN.md s3: not what this project does.
+    # with a bot wall. docs/plan.md s3: not what this project does.
     - wsp
     - jacobs
     - ghd
@@ -1053,7 +1053,7 @@ watchlist:
     - downer
   tier3:
     # iworkfor.nsw.gov.au sits behind a bot wall (403 + a JS challenge) and
-    # PLAN.md s3 is explicit that fighting bot detection is not what this
+    # docs/plan.md s3 is explicit that fighting bot detection is not what this
     # project does. TfNSW and Sydney Trains both advertise through it.
     - transport for nsw
     - sydney water

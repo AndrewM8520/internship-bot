@@ -8,7 +8,7 @@
 # at /app at runtime, so a `git pull` on the host updates the code with no
 # rebuild. Rebuild only when requirements.txt changes.
 #
-# README "Running on the NAS" has the run command and the one-host rule.
+# docs/design-notes.md "Running on the NAS" has the run command and the one-host rule.
 FROM python:3.12-slim
 
 # Pinned. The release page publishes SHA1 only; this SHA256 was computed from

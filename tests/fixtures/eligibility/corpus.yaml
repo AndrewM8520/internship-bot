@@ -7,7 +7,7 @@
 #
 # Wording is modelled on real Australian vacation-program and casual
 # engineering listings. Replace/extend with verbatim text as real listings
-# come in -- PLAN.md s10: fixture everything from day one.
+# come in -- docs/plan.md s10: fixture everything from day one.
 
 cases:
 
@@ -143,7 +143,7 @@ cases:
     complete: true
     expected: open
     note: >-
-      The informal market (PLAN.md s2.2). No eligibility section at all, and
+      The informal market (docs/plan.md s2.2). No eligibility section at all, and
       a student-level title. Only licensed because the text is COMPLETE.
     text: >-
       Small structural consultancy in Alexandria seeking a junior drafter for
@@ -186,7 +186,7 @@ cases:
     complete: true
     expected: soft_penultimate
     note: >-
-      The single highest-value listing class in the system. PLAN.md s9 excludes
+      The single highest-value listing class in the system. docs/plan.md s9 excludes
       penultimate_only from the digest entirely, so misfiling this loses it.
     text: >-
       We are primarily looking for penultimate year students for our 2027

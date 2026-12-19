@@ -1,6 +1,6 @@
 """Deduplication, in three stages.
 
-Deliberately NOT a content hash. PLAN.md s7 proposed
+Deliberately NOT a content hash. docs/plan.md s7 proposed
 `id = hash(company + title + location)`, which makes the identity, the match
 rule and the join key for the user's hand-typed columns all the same thing.
 Improving normalisation then changes every hash, forks every row, and orphans
@@ -70,7 +70,7 @@ def titles_match(a: Job, b: Job, threshold: float) -> bool:
 #: under two ids (`test_cross_posted_variant_folds_into_one_row`), and Indeed's
 #: activation mail has no usable link at all so its row falls back to a content
 #: hash and merges with the daily alert's real `jk` later
-#: (`test_indeeds_two_templates_collapse_to_one_row`, README "Prosple and
+#: (`test_indeeds_two_templates_collapse_to_one_row`, docs/design-notes.md "Prosple and
 #: Indeed"). Both of those merges are the intended behaviour.
 _AUTHORITATIVE_ID_SOURCES = ("watchlist",)
 
@@ -135,7 +135,7 @@ def absorb(target: Job, other: Job) -> None:
         target.closing_date = other.closing_date
 
     # A STATED salary always beats an ESTIMATED one, whichever source arrived
-    # first. PLAN.md s5/s8.2: never rank a predicted figure as if the employer
+    # first. docs/plan.md s5/s8.2: never rank a predicted figure as if the employer
     # had published it. Adzuna predicts; an alert email quotes. Without this,
     # merge order decides which number survives, and Adzuna is fetched first.
     _absorb_salary(target, other)

@@ -5,7 +5,7 @@ __pycache__/
 *.pyc
 data/
 .pytest_cache/
-# A scratch copy of the store made outside data/ -- the README recommends
+# A scratch copy of the store made outside data/ -- the design notes recommend
 # copying jobs.db before working against it -- would otherwise be committable.
 *.db
 *.db-wal

@@ -10,7 +10,7 @@
 #     09:00 and the digest never contends with it for jobs.db.
 #   - no Persistent=. If the container is down at 07:30 the run is skipped;
 #     the next one is at most two days away, and the digest prints its own
-#     staleness warning (README "Scheduling").
+#     staleness warning (docs/design-notes.md "Scheduling").
 #
 # supercronic never overlaps a job with itself (no -overlapping flag), so a
 # run that outlives its slot cannot stack up behind it. Timeouts, logging and

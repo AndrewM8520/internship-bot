@@ -1,6 +1,6 @@
 """Seek job alert emails.
 
-PLAN.md s5 recommends several NARROW saved searches over one broad alert, and
+docs/plan.md s5 recommends several NARROW saved searches over one broad alert, and
 the fixtures bear that out: the subject names the saved search
 ("1 new job for engineering internship in Sydney CBD…"), so the alert itself
 is already the filter.

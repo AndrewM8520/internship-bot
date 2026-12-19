@@ -8,7 +8,7 @@ That number is what decides whether snippet-based classification is worth
 keeping or whether eligibility has to wait for the GradConnection and Prosple
 email sources in Phase 4.
 
-The listing sections mirror PLAN.md s9's digest structure so that Phase 7 is a
+The listing sections mirror docs/plan.md s9's digest structure so that Phase 7 is a
 formatting change rather than a redesign.
 """
 
@@ -124,7 +124,7 @@ def print_mail_summary(stats) -> None:
 
     The column that matters is `empty` -- messages that arrived and parsed to
     zero listings. Email templates are the part of this system guaranteed to
-    break eventually (PLAN.md s14), and when one does it does not raise: the
+    break eventually (docs/plan.md s14), and when one does it does not raise: the
     parser just quietly finds nothing. A non-zero `empty` count against a
     label that used to produce listings is the early warning.
     """
@@ -197,7 +197,7 @@ def print_details_summary(stats, before: dict, state) -> None:
 
 
 def print_watchlist_summary(stats) -> None:
-    """Per-employer careers-page check (PLAN.md s6).
+    """Per-employer careers-page check (docs/plan.md s6).
 
     Two columns carry the signal and they are not the same question:
 
@@ -429,7 +429,7 @@ def print_listings(jobs: list[Job], *, limit: int | None = None) -> None:
         }
         detail = ", ".join(f"{n} {v}" for v, n in by_verdict.items() if n)
         print(_c(f"  FILED FOR 2028  ({len(filed)}) — {detail}", GREY))
-        print(_c("  Kept in the store as the reconnaissance calendar (PLAN.md s2.3), "
+        print(_c("  Kept in the store as the reconnaissance calendar (docs/plan.md s2.3), "
                  "excluded from the digest.", DIM))
 
 

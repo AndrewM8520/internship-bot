@@ -1,6 +1,6 @@
 """Glassdoor job alert emails.
 
-Built 2026-10-18 against 84 real messages. The README's 2026-08-20 verdict was
+Built 2026-10-18 against 84 real messages. The design notes' 2026-08-20 verdict was
 "do not build yet": the only alert was a saved search for "Audio Engineer
 Intern", which Glassdoor matched on "Engineer" alone. I re-scoped it, and
 from 11 Sep the label carries two daily alerts, "Engineering Intern" and
@@ -31,7 +31,7 @@ rebuilt form could not be checked from a script (Glassdoor answers 403 to
 anything that is not a browser).
 
 Salary: Glassdoor marks each figure "Employer Est." or "Glassdoor Est.". Only
-the employer's is stored. The other is Glassdoor's prediction, and PLAN.md
+the employer's is stored. The other is Glassdoor's prediction, and docs/plan.md
 s8.2 forbids ranking a predicted salary as if it were stated.
 """
 

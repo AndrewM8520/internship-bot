@@ -2,7 +2,7 @@
 
 The mailbox is the one irreplaceable thing in this project -- a bug that marks
 a hundred alerts as read, or worse, is not recoverable, and it destroys the
-fixture archive that PLAN.md s10 says is the difference between a ten-minute
+fixture archive that docs/plan.md s10 says is the difference between a ten-minute
 parser fix and an afternoon. So read-only is enforced structurally, not by
 being careful:
 
@@ -17,7 +17,7 @@ cached to disk BEFORE parsing, and --replay-mail re-parses the newest cached
 run with zero network. Parser iteration has to be free, because email
 templates are the part of this system guaranteed to break eventually.
 
-Queries are by LABEL, not sender (PLAN.md s5): Gmail exposes each label as an
+Queries are by LABEL, not sender (docs/plan.md s5): Gmail exposes each label as an
 IMAP folder, so `src/gradconnection` is a real folder name. When a sender
 changes their From address the Gmail-side filter is the only thing that needs
 touching.

@@ -1,6 +1,6 @@
 """Google Sheet projection.
 
-PLAN.md s7 made the sheet the store. This build inverts that: SQLite is the
+docs/plan.md s7 made the sheet the store. This build inverts that: SQLite is the
 source of truth and the sheet is a projection of it, with exactly one
 exception -- the three columns the user types into.
 
@@ -257,7 +257,7 @@ class SheetSync:
 
         An empty cell is "no opinion", not "clear this field" -- and so is a
         status of `new`. That second rule exists because the sheet is not the
-        only way to mark a job: README documents
+        only way to mark a job: the design notes document
 
             sqlite3 data/jobs.db "UPDATE jobs SET status='applied' WHERE ..."
 
@@ -388,7 +388,7 @@ class SheetSync:
         kept as-is. The exception is the mirror of the rule in _changes(): a
         blank cell, or a status of `new`, is "no opinion" rather than an
         instruction. When SQLite holds a real value against one of those --
-        which is what a `sqlite3 UPDATE` from the README produces -- the
+        which is what a `sqlite3 UPDATE` from the design notes produces -- the
         store's value is written out, so the two sides converge instead of
         disagreeing forever.
 
@@ -415,7 +415,7 @@ class SheetSync:
         between runs -- they open the sheet on a phone, start typing into row
         14, and row 14 is a different job than it was yesterday. Ranking is
         what a sheet filter view is for, including the "2028 watchlist" view
-        from PLAN.md s8.1.
+        from docs/plan.md s8.1.
         """
         return sorted(
             self.store.all_jobs(),
@@ -501,7 +501,7 @@ class TopView:
                      and is_answered(j, today))
             and not is_held(j, today)
         ]
-        # Deadline first, then score -- the digest's order (PLAN.md s9), for
+        # Deadline first, then score -- the digest's order (docs/plan.md s9), for
         # the same reason: a deadline outranks a better role closing next
         # month. Anything without a stated closing date sorts after everything
         # that has one, rather than being treated as "closes never".

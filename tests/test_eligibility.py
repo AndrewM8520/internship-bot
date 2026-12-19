@@ -55,7 +55,7 @@ def test_each_case(clf, case):
 
 def test_recall_on_surfaced_verdicts_is_perfect(clf, cases):
     """The gate. A listing the user is eligible for must never be filed into a
-    class that PLAN.md s9 excludes from the digest.
+    class that docs/plan.md s9 excludes from the digest.
     """
     missed = []
     for case in cases:

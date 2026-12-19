@@ -1,7 +1,7 @@
 """SQLite store. The source of truth from day one.
 
 The Google Sheet in Phase 3 becomes a projection synced from this, not the
-store itself. That inversion is what makes PLAN.md s7's "must never clobber"
+store itself. That inversion is what makes docs/plan.md s7's "must never clobber"
 rule structural instead of a matter of discipline:
 
   * `id` is a surrogate uuid assigned on first sight, never a content hash.
@@ -25,7 +25,7 @@ from src.models import Job
 #: Hand-typed by the user. The pipeline never writes these.
 USER_COLUMNS = frozenset({"status", "applied_date", "notes", "status_date"})
 
-#: PLAN.md s7. Enforced on the way in from the sheet, where a human can type
+#: docs/plan.md s7. Enforced on the way in from the sheet, where a human can type
 #: anything at all into the cell.
 VALID_STATUSES = frozenset({
     "new", "shortlisted", "applied", "interviewing", "rejected", "not_interested",
@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS sheet_mirror (
     notes         TEXT NOT NULL DEFAULT ''
 );
 
--- Per-employer careers-page state (PLAN.md s6). content_hash is what makes
+-- Per-employer careers-page state (docs/plan.md s6). content_hash is what makes
 -- "something changed at Cochlear" answerable without parsing the page.
 --
 -- consecutive_errors is the rot detector, and the direct analogue of the

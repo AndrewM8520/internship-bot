@@ -1,6 +1,6 @@
 """SEEK Grad / GradConnection alert emails.
 
-PLAN.md s5 calls this the highest-value source: the alerts are already
+docs/plan.md s5 calls this the highest-value source: the alerts are already
 filtered by degree and expected graduation year on their side, which is work
 the classifier would otherwise have to do from prose.
 

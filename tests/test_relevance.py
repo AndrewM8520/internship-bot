@@ -31,7 +31,7 @@ class TestInField:
         assert level(title) == "relevant"
 
     def test_the_informal_market_vocabulary_counts(self):
-        """PLAN.md s2.2: fabrication shops and prototyping labs rarely say
+        """docs/plan.md s2.2: fabrication shops and prototyping labs rarely say
         'mechatronics'."""
         for title in ("Workshop Hand", "Laboratory Assistant",
                       "Machining Assistant", "Maintenance Assistant"):
@@ -230,7 +230,7 @@ class TestATitleThatNamesAnotherJob:
         # IT stays in (DECIDED 2026-08-12), so `administrator` is not vetoed.
         "Network Administrator Intern",
         "Systems Administrator - Graduate Intern",
-        # The informal market PLAN.md s2.2 targets on purpose.
+        # The informal market docs/plan.md s2.2 targets on purpose.
         "Laboratory Assistant",
         "Workshop Assistant",
         "Trade Assistant - Fabrication",

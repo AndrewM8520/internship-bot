@@ -22,7 +22,7 @@ to skim past the digest. Wrongly filing a student role costs one listing,
 which is still in the sheet and still findable.
 
 Nothing is ever deleted. `professional` and `unclear` rows stay in the store
-with their scores, exactly like the `penultimate_only` rows PLAN.md s2.3 keeps
+with their scores, exactly like the `penultimate_only` rows docs/plan.md s2.3 keeps
 as the 2028 calendar -- they are the record of what the market looks like.
 """
 
@@ -80,7 +80,7 @@ _DEFAULTS = {
         r"\bjunior\b", r"\bjnr\b", r"\bassistants?\b", r"\bcasual\b",
         r"entry[- ]level", r"\bdrafter\b", r"draftsperson", r"draughts(?:man|person)",
         r"no experience", r"\bstarter\b", r"\bwork ?ready\b",
-        # PLAN.md s2.2's informal market: "Lab Operations Associate
+        # docs/plan.md s2.2's informal market: "Lab Operations Associate
         # (Part-Time)" is the shape of work a first year actually gets, and
         # it says neither intern nor junior.
         r"part[- ]?time", r"\bweekend\b", r"\bvacation work\b",
@@ -111,7 +111,7 @@ _DESCRIPTION_TRUSTED = ("student", "entry")
 #: about the role at all: "casual dress code" -> entry, "we offer scholarship
 #: opportunities to staff" -> student, "flexible part-time options" -> entry.
 #: Each of those is a role-gate pass for a possibly professional listing,
-#: which is the expensive direction (README "Three gates").
+#: which is the expensive direction (docs/design-notes.md "Three gates").
 #:
 #: So a description has to name the ARRANGEMENT -- an internship, a
 #: cadetship, an apprenticeship, work experience -- not merely use a word

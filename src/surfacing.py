@@ -39,7 +39,7 @@ def needs_unpaid_move(job: Job) -> bool:
     """In another state, and the listing does not say they pay to get me
     there (DECIDED 2026-11-17, my call: "only if they pay relocation").
 
-    Until then relocation only moved the score (README "Can I afford to be
+    Until then relocation only moved the score (docs/design-notes.md "Can I afford to be
     there?"); it now also files. Measured on the mail to 2026-11-13: 33 of
     the 119 current listings were interstate, none stated support, and every
     application of mine that could be traced was in Sydney.

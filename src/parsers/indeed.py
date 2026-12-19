@@ -1,6 +1,6 @@
 """Indeed job alert emails.
 
-`PLAN.md` s5: alerts only, never scrape. Nothing here makes a network request.
+`docs/plan.md` s5: alerts only, never scrape. Nothing here makes a network request.
 
 Two templates share the `src/indeed` label and both carry real listings, so
 both are parsed:

@@ -116,7 +116,7 @@ def _row_count_after_first_run(output: str) -> int:
 
 
 def test_user_status_survives_a_rerun(cached_run):
-    """PLAN.md s7's critical rule, exercised through the real entrypoint."""
+    """docs/plan.md s7's critical rule, exercised through the real entrypoint."""
     db = str(cached_run / "jobs.db")
     run_ingest.main(["--replay", "--db", db, "--no-watchlist"])
 
@@ -284,7 +284,7 @@ def test_email_supplies_the_closing_date_the_api_never_has(cached_run, cached_ma
 def test_a_stated_salary_from_email_overrides_an_estimated_one(
     cached_run, cached_mail
 ):
-    """PLAN.md s5: never rank an estimated figure as if it were stated.
+    """docs/plan.md s5: never rank an estimated figure as if it were stated.
     Adzuna predicts this one; SEEK Grad prints what the employer published."""
     db = run_both(cached_run)
     store = Store(db)

@@ -95,7 +95,7 @@ def _clean_text(value: str | None) -> str:
 def _coerce_bool(value: Any) -> bool:
     """Adzuna's docs show salary_is_predicted as 0/1, but the live API has
     returned the STRING "0" -- which is truthy in Python. Getting this wrong
-    ranks estimated salary as if it were stated (PLAN.md s5 warns against
+    ranks estimated salary as if it were stated (docs/plan.md s5 warns against
     exactly that), so coerce explicitly rather than relying on truthiness.
     """
     if value is None:

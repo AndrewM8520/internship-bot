@@ -25,7 +25,7 @@ each, with the bot's own User-Agent:
 So this is LinkedIn only, and it is LinkedIn's unauthenticated page -- the
 one a search engine or a logged-out browser gets. No account is involved.
 
-What it costs, said plainly. `PLAN.md` s3 made the watchlist the only thing
+What it costs, said plainly. `docs/plan.md` s3 made the watchlist the only thing
 allowed to fetch a page, and the watchlist honours robots.txt; LinkedIn's
 robots.txt and terms forbid automated reading, so this departs from both.
 The exposure is the NAS's address being throttled, which is why the pass is

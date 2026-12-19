@@ -5,7 +5,7 @@
     ./venv/bin/python tools/watchlist_probe.py --url https://... --name cochlear
     ./venv/bin/python tools/watchlist_probe.py --all --stability
 
-This is the same rule the README applies to Glassdoor -- *test it before
+This is the same rule the design notes apply to Glassdoor -- *test it before
 building it*. Two questions decide whether an employer is worth checking, and
 neither can be answered by looking at the URL:
 

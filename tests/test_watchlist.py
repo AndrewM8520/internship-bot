@@ -724,7 +724,7 @@ class TestFetch:
 
     def test_an_unparseable_page_falls_back_to_hash_mode(self, store, tmp_path,
                                                          monkeypatch):
-        """PLAN.md s6's original design, and still the right answer for a
+        """docs/plan.md s6's original design, and still the right answer for a
         JavaScript-only careers page."""
         from src.ingest import watchlist as wl
 

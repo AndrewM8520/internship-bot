@@ -19,7 +19,7 @@ cost a job rank.
 
 Both halves exist because of what Adzuna does not return. It provides no
 closing date at all, so closing_urgency -- the second-heaviest weight in
-PLAN.md s8.2 -- has no data on 100% of Phase 1 rows. As a bonus factor that
+docs/plan.md s8.2 -- has no data on 100% of Phase 1 rows. As a bonus factor that
 costs those rows nothing; as a plain weighted term scored zero it would put
 every Adzuna row at a permanent 20-point deficit to every GradConnection row
 once email sources arrive in Phase 4.
@@ -204,7 +204,7 @@ class Scorer:
     def _relocation(self, job: Job) -> Factor:
         """Can I afford to be there? Separate from whether I want to be.
 
-        PLAN.md s12 records "interstate relocation: yes", and that was about
+        docs/plan.md s12 records "interstate relocation: yes", and that was about
         WILLINGNESS. 659 of 876 stored rows are outside commuting range
         (measured 2026-08-14), and an unpaid interstate internship is a bill
         rather than an opportunity.
@@ -345,7 +345,7 @@ class Scorer:
         if job.salary_min is None and job.salary_max is None:
             return Factor("salary", 0.0, weight, False, "no salary stated")
         if job.salary_is_estimated:
-            # PLAN.md s5: never rank an estimate as if it were stated.
+            # docs/plan.md s5: never rank an estimate as if it were stated.
             return Factor("salary", 0.0, weight, False, "salary is an Adzuna estimate")
         if job.salary_period == "hour":
             # Prosple states some rates hourly ("AUD 38 / hourly"). Scoring

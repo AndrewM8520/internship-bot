@@ -59,7 +59,7 @@ def test_volunteering_information_never_costs_rank(scorer):
 
 
 def test_an_expired_listing_sinks_but_is_not_deleted(scorer):
-    """PLAN.md s8.2: a great role whose deadline passed is worth zero."""
+    """docs/plan.md s8.2: a great role whose deadline passed is worth zero."""
     open_role = scorer.score(mk(closing_date=date(2026, 8, 20)))
     closed = scorer.score(mk(closing_date=date(2026, 7, 1)))
     assert closed.score < open_role.score
@@ -84,7 +84,7 @@ def test_eligibility_is_the_dominant_factor(scorer):
 
 
 def test_estimated_salary_contributes_nothing(scorer):
-    """PLAN.md s5: never rank an estimate as if it were stated."""
+    """docs/plan.md s5: never rank an estimate as if it were stated."""
     estimated = scorer.score(mk(salary_min=90000, salary_max=90000,
                                 salary_is_estimated=True))
     factor = next(f for f in estimated.factors if f.name == "salary")
@@ -126,7 +126,7 @@ def test_an_unqualified_salary_keeps_its_old_behaviour(scorer):
 
 
 def test_unpaid_role_is_not_filtered_out(scorer):
-    """PLAN.md s12: unpaid internships are acceptable, so salary is a
+    """docs/plan.md s12: unpaid internships are acceptable, so salary is a
     tiebreaker and never a gate.
     """
     unpaid = scorer.score(mk(salary_min=None, salary_max=None))

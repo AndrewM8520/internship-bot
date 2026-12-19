@@ -1,6 +1,6 @@
 """LinkedIn job alert emails.
 
-PLAN.md s5: alerts only, never scrape. Nothing in this module makes a network
+docs/plan.md s5: alerts only, never scrape. Nothing in this module makes a network
 request; it reads mail that LinkedIn sent, which carries no account risk.
 
 Structurally the best of the email sources, for one reason: **the links are

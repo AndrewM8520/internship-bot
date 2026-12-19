@@ -1,6 +1,6 @@
 """Sheet sync. No network: the worksheet is a fake that records writes.
 
-The property under test throughout is the one PLAN.md s7 calls critical --
+The property under test throughout is the one docs/plan.md s7 calls critical --
 a re-run must never clobber status, applied_date or notes.
 """
 
@@ -217,7 +217,7 @@ class TestPull:
         assert store.get(job.id).notes == "mine"
 
     def test_a_sqlite_edit_is_not_reverted_by_a_default_sheet_cell(self, store):
-        """README documents marking a job with the sqlite3 CLI. The sheet row
+        """The design notes document marking a job with the sqlite3 CLI. The sheet row
         still reads 'new' afterwards; acting on that would silently undo it."""
         job = _job(store)
         sheet = _sheet_with(store, job)

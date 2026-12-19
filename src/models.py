@@ -1,6 +1,6 @@
 """The Job record.
 
-Two invariants encoded here, both from PLAN.md s7:
+Two invariants encoded here, both from docs/plan.md s7:
 
 1. `id` is a SURROGATE key assigned on first sight. It is never derived from
    content. A content hash would change every time normalisation improves,

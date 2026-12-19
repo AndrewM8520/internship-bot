@@ -56,7 +56,7 @@ def test_insert_and_read_roundtrip(store):
 
 
 def test_rerun_never_clobbers_user_owned_columns(store):
-    """The core guarantee of PLAN.md s7."""
+    """The core guarantee of docs/plan.md s7."""
     job = _job()
     store.insert(job)
     store.conn.commit()

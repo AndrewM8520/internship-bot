@@ -1,6 +1,6 @@
-"""Employer careers-page checker (PLAN.md s6, Phase 9).
+"""Employer careers-page checker (docs/plan.md s6, Phase 9).
 
-PLAN.md s3 makes this the ONE component allowed to fetch a web page: everything
+docs/plan.md s3 makes this the ONE component allowed to fetch a web page: everything
 else in the project is an aggregator over email and one real API. That licence
 is narrow and this module keeps it narrow -- robots.txt is honoured, the
 User-Agent identifies the bot, there is a delay between employers, and the
@@ -51,7 +51,7 @@ from src.watchlist import Employer, employers as all_employers, fetchable
 
 SOURCE = "watchlist"
 
-#: Identifies the bot and points at a human. PLAN.md s3's whole argument for
+#: Identifies the bot and points at a human. docs/plan.md s3's whole argument for
 #: being an aggregator is that we are not pretending to be a browser.
 USER_AGENT = (
     "internship-bot/1.0 (personal job-alert aggregator; "
@@ -413,7 +413,7 @@ class _Checker:
 
         This is scoping a source, not deleting data: the rows are declined at
         the door and never stored, exactly as Adzuna's non-AU results are
-        never fetched. PLAN.md s12's "interstate relocation: yes" is about
+        never fetched. docs/plan.md s12's "interstate relocation: yes" is about
         Perth and Brisbane, not Pretoria.
 
         The test is src/normalise.py's location bucket, which is `unknown`

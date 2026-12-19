@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the systemd user timers (PLAN.md s11 phase 8).
+# Install the systemd user timers (docs/plan.md s11 phase 8).
 #
 #   ./deploy/install.sh            install and enable
 #   ./deploy/install.sh --status   show when things will next run

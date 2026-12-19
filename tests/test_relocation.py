@@ -1,6 +1,6 @@
 """Can I actually afford to take it?
 
-PLAN.md s12 says "interstate relocation: yes", which was about willingness.
+docs/plan.md s12 says "interstate relocation: yes", which was about willingness.
 This is about affordability: 551 of 731 stored rows are outside commuting
 range, and an unpaid interstate internship is a bill rather than an
 opportunity.
@@ -130,7 +130,7 @@ class TestNeedsRelocation:
         # Changed 2026-09-19. "Could not parse the location" is not "outside
         # Sydney": 19 surfaced rows paid the silence penalty under a reason
         # that asserted something nobody knew. The silence decision itself
-        # (README, 2026-08-13) is about roles KNOWN to be out of range.
+        # (design notes, 2026-08-13) is about roles KNOWN to be out of range.
         ("unknown", False),
         ("", False),
         ("offshore", True),
