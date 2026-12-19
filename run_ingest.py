@@ -12,7 +12,7 @@ then my email marks, urgent alerts, follow-up reminders and the sheet sync.
     python run_ingest.py --limit 10           # cap listings shown per section
     python run_ingest.py --json               # machine-readable, for eyeballing dedup
 
-The order of the steps in main() is load-bearing; CLAUDE.md "The pipeline"
+The order of the steps in main() is load-bearing; the comment at each step
 says why. The weekly digest is a separate entrypoint (run_digest.py) so a
 broken ingest cannot take it down.
 """

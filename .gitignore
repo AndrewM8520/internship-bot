@@ -10,3 +10,6 @@ data/
 *.db
 *.db-wal
 *.db-shm
+
+# Notes for the AI coding assistant I use. Kept locally, not published.
+CLAUDE.md

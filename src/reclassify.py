@@ -9,9 +9,9 @@ which is "never classified", not "classified by older rules" -- and
 Whether to re-run is decided by a fingerprint of everything a verdict depends
 on: a RULES_VERSION constant per classifier module (bumped when the code's
 rules change meaning) AND the config subtrees the classifiers read. The config
-half is not optional. CLAUDE.md promises that retuning needs no code change,
-so a lexicon edit in config.yaml has to trigger this too, and a bare version
-constant would miss it.
+half is not optional. Retuning is meant to need no code change, only an
+edit to config.yaml, so a lexicon edit there has to trigger this too, and a
+bare version constant would miss it.
 
 The transition table this returns is the before/after measurement for any
 rule change: run it against a COPY of the store (--db) and read every flip.
