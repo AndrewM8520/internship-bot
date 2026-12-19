@@ -22,7 +22,10 @@ import re
 #: when a suburb in it shares a name with one in NSW; and a company's regional
 #: tail ("ANZ", "Asia Pacific", "Industries") no longer splits one employer
 #: into two.
-NORM_VERSION = 4
+#: 5 (2026-12-19, issue #5): known aliases of one employer share a name
+#: ("AGL Energy" is "agl"), and a program's spelled-out name matches its
+#: acronym in a title ("Industrial Work Experience" is "iwe").
+NORM_VERSION = 5
 
 _PUNCT = re.compile(r"[^\w\s&+/-]")
 _WS = re.compile(r"\s+")
@@ -39,6 +42,14 @@ _COMPANY_SUFFIXES = {
     # / "Anduril Industries", "Cummins Inc." / "Cummins Asia Pacific" did the
     # same. The region or the legal style is not part of who the employer is.
     "anz", "apac", "asia", "pacific", "industries",
+}
+
+# One employer under two names, by the name left after the suffixes go.
+# 2026-12-19 (issue #5): "AGL" and "AGL Energy" posted one internship and
+# the digest showed it twice. Listed by hand, never a general rule: dropping
+# "energy" everywhere would merge companies that really are different.
+_COMPANY_ALIASES = {
+    "agl energy": "agl",
 }
 
 # Collapsed to a single token so that "Engineering Internship" and
@@ -71,6 +82,16 @@ _TITLE_SYNONYMS = {
     "drafters": "drafter",
     "draftsperson": "drafter",
     "draughtsman": "drafter",
+}
+
+# A program's full name, collapsed to the short form employers also use, so
+# the two survive a token-set comparison. 2026-12-19 (issue #5): AGL posted
+# "IWE - Engineering Intern" and "Industrial Work Experience - Engineering
+# Internship" for one program, and the digest showed both. Phrase to
+# acronym, not the reverse: one token is one idea, and three would outweigh
+# the rest of a short title.
+_TITLE_PHRASES = {
+    "industrial work experience": "iwe",
 }
 
 _TITLE_FILLER = {
@@ -167,7 +188,8 @@ def normalise_company(company: str) -> str:
         tokens.pop()
     if tokens and tokens[0] == "the" and len(tokens) > 1:
         tokens.pop(0)
-    return " ".join(tokens)
+    name = " ".join(tokens)
+    return _COMPANY_ALIASES.get(name, name)
 
 
 def normalise_title(title: str) -> str:
@@ -177,6 +199,9 @@ def normalise_title(title: str) -> str:
     text = _basic_clean(text)
     if not text:
         return ""
+
+    for phrase, short in _TITLE_PHRASES.items():
+        text = re.sub(rf"\b{re.escape(phrase)}\b", short, text)
 
     # Strip multi-word location phrases before tokenising.
     for phrase in _longest_first(_LOCATION_WORDS):

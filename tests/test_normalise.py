@@ -241,3 +241,19 @@ def test_a_named_state_outranks_a_suburb_that_shares_a_name(text, expected):
 ])
 def test_a_regional_tail_does_not_split_one_employer(a, b):
     assert normalise_company(a) == normalise_company(b)
+
+
+# Issue #5: the digest of 12 December showed one AGL internship three times.
+@pytest.mark.parametrize("raw", ["AGL", "AGL Energy", "AGL Energy Limited", "AGL Energy Pty Ltd"])
+def test_a_known_alias_is_one_employer(raw):
+    assert normalise_company(raw) == "agl"
+
+
+def test_an_alias_is_listed_not_inferred():
+    # Dropping "energy" in general would merge employers that really differ.
+    assert normalise_company("Origin Energy") == "origin energy"
+
+
+def test_a_programs_full_name_matches_its_acronym():
+    assert normalise_title("Industrial Work Experience - Engineering Internship") == \
+        normalise_title("IWE - Engineering Intern") == "iwe engineering intern"
