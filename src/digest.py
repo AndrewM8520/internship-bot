@@ -703,19 +703,18 @@ def _mark_links_html(mark_to: str, jobs: list[Job]) -> str:
     """applied · later · not yet · skip, each a mailto: with the mark
     pre-filled.
 
-    Several jobs make ONE link per action covering all of them, labelled so:
-    an employer's twelve disciplines are one decision, and one tap.
+    Drawn as buttons (marks.button_html), because these are tapped on a
+    phone. Several jobs make ONE button per action covering all of them,
+    labelled so: an employer's twelve disciplines are one decision, and one
+    tap. The label sits on its own line so the four buttons keep one row.
     """
     if not mark_to:
         return ""
-    links = " · ".join(
-        f'<a href="{_esc(marks.mailto(mark_to, action, jobs))}" '
-        f'style="color:#0b57d0;text-decoration:none">{marks.label(action)}</a>'
-        for action in marks.LINK_ACTIONS
-    )
-    label = (f'<span style="color:#888">all {len(jobs)} roles: </span>'
-             if len(jobs) > 1 else "")
-    return f'<div style="font-size:12px;margin-top:3px">{label}{links}</div>'
+    buttons = "".join(marks.button_html(mark_to, action, jobs)
+                      for action in marks.LINK_ACTIONS)
+    label = (f'<div style="color:#888;font-size:12px;margin-bottom:4px">'
+             f'all {len(jobs)} roles:</div>' if len(jobs) > 1 else "")
+    return f'<div style="margin-top:8px">{label}{buttons}</div>'
 
 
 # -- rendering ---------------------------------------------------------------

@@ -31,6 +31,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from html import escape
 from urllib.parse import quote
 
 from src.models import Job
@@ -272,3 +273,34 @@ def mailto(to: str, action: str, jobs: list[Job]) -> str:
         f"mailto:{quote(to, safe='@')}"
         f"?subject={quote(subject, safe='')}&body={quote(body, safe='')}"
     )
+
+
+#: The marks whose button is drawn quieter and set further apart: the ones
+#: that hide a listing for good, where a slipped thumb costs the most.
+FINAL_ACTIONS = frozenset({"skip"})
+
+#: A mark link drawn as a button. It is all inline style because most mail
+#: clients drop a <style> block. The 12px text links this replaced, a dot
+#: apart, were easy to miss on a phone, and the miss could be a `skip`.
+#: About 36px tall with 8px between buttons; inline-block, so a narrow
+#: screen wraps them onto a second row and the bottom margin keeps the rows
+#: apart. No background fill, so a client's dark mode has only a border and
+#: text to recolour.
+_BUTTON = ("display:inline-block;padding:8px 14px;margin:0 8px 8px 0;"
+           "border:1px solid {border};border-radius:18px;color:{color};"
+           "font-size:14px;line-height:18px;text-decoration:none;"
+           "white-space:nowrap")
+_BUTTON_COLOURS = {False: ("#0b57d0", "#0b57d0"), True: ("#999", "#555")}
+#: Room to the left of a final mark: 20px, where the others have 8px.
+_FINAL_GAP = ";margin-left:20px"
+
+
+def button_html(to: str, action: str, jobs: list[Job]) -> str:
+    """One mark as a tappable button: a mailto: with the mark pre-filled."""
+    final = action in FINAL_ACTIONS
+    border, color = _BUTTON_COLOURS[final]
+    # The gap goes AFTER the style: its `margin:` shorthand would reset an
+    # earlier margin-left to 0.
+    style = _BUTTON.format(border=border, color=color) + (_FINAL_GAP if final else "")
+    return (f'<a href="{escape(mailto(to, action, jobs))}" '
+            f'style="{style}">{escape(label(action))}</a>')
