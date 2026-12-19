@@ -7,10 +7,22 @@ from pathlib import Path
 
 import pytest
 
+from dotenv import dotenv_values
+
 from src.parsers.links import native_id, unwrap
 from src.parsers.redact import PLACEHOLDER_ADDRESS, find_leaks, redact
 
+#: A made-up inbox for the constructed message below. Gmail does not allow a
+#: hyphen in a username, so this address cannot belong to anyone.
 INBOX = "bot-inbox@gmail.com"
+
+#: The committed fixtures are checked against the REAL inbox, read from the
+#: gitignored .env so the address itself never enters the repo. dotenv_values
+#: only reads the file; it does not load anything into os.environ, so the
+#: no-credentials guarantee in conftest.py still holds. Without a .env (CI)
+#: the made-up address stands in and only the generic checks have teeth.
+RECIPIENT = (dotenv_values(Path(__file__).resolve().parent.parent / ".env")
+             .get("GMAIL_ADDRESS") or INBOX)
 
 
 def body_of(raw: bytes) -> str:
@@ -48,7 +60,7 @@ RAW = (
     f"Content-Type: text/html; charset=utf-8\r\n"
     f"\r\n"
     f"<html><body>"
-    f"<p>Hi bot-inbox, here are your jobs</p>"
+    f"<p>Hi {INBOX.split('@')[0]}, here are your jobs</p>"
     f"<a href=\"{WRAPPED}\">Engineering Vacation Program</a>"
     f"<a href=\"https://gradconnection.com/manage?e={quote(INBOX, safe='')}\">Settings</a>"
     f"</body></html>"
@@ -63,7 +75,7 @@ class TestRedact:
         out = redact(RAW, INBOX)
         assert INBOX.encode() not in out
         assert quote(INBOX, safe="").encode() not in out
-        assert b"bot-inbox" not in out
+        assert INBOX.split("@")[0].encode() not in out
 
     def test_routing_headers_are_dropped(self):
         out = redact(RAW, INBOX)
@@ -144,10 +156,10 @@ class TestCommittedFixtures:
 
     @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: f"{p.parent.name}/{p.name}")
     def test_no_leaks(self, path):
-        assert find_leaks(path.read_bytes(), INBOX) == []
+        assert find_leaks(path.read_bytes(), RECIPIENT) == []
 
     @pytest.mark.parametrize("path", FIXTURES, ids=lambda p: f"{p.parent.name}/{p.name}")
     def test_no_recipient_address_anywhere(self, path):
         raw = path.read_bytes()
-        assert INBOX.encode() not in raw
-        assert b"bot-inbox" not in raw
+        assert RECIPIENT.encode() not in raw
+        assert RECIPIENT.split("@")[0].encode() not in raw

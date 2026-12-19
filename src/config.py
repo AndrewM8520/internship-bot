@@ -26,7 +26,7 @@ DB_PATH = DATA_DIR / "jobs.db"
 ENV_KEYS = (
     ("ADZUNA_APP_ID", "Adzuna application id"),
     ("ADZUNA_APP_KEY", "Adzuna application key"),
-    ("GMAIL_ADDRESS", "the alert inbox, e.g. bot-inbox@gmail.com"),
+    ("GMAIL_ADDRESS", "the Gmail address of the bot's own alert inbox"),
     ("GMAIL_APP_PASSWORD", "16-char app password, NOT the account password"),
     ("SHEET_ID", "Google Sheet id from its URL (Phase 3)"),
     ("GOOGLE_SHEETS_CREDENTIALS", "./service-account.json (Phase 3)"),
