@@ -259,6 +259,22 @@ class TestYearLevelLabel:
         assert row_verdict_label(said, "read") == "open to your year level"
 
 
+class TestScoreWhy:
+    """Issue #4: "score 56" alone means nothing; each row says why."""
+
+    def test_each_row_says_why_in_both_emails(self, store, config):
+        add(store, closing_date=TODAY + timedelta(days=2))     # a Friday
+        digest = build(store, config, today=TODAY, since=None)
+        assert "closes Fri" in next(iter(digest.why.values()))
+        assert "why: " in render_text(digest) and "closes Fri" in render_text(digest)
+        assert "score 50: " in render_html(digest)
+
+    def test_the_new_listings_email_says_why_too(self, store, config):
+        add(store, first_seen=TODAY)
+        digest = build_fresh(store, config, today=TODAY)
+        assert digest.why and "why: Sydney" in render_text(digest)
+
+
 class TestUrgent:
     def test_fires_only_inside_the_window(self, store, config):
         soon = add(store, title="2 days", closing_date=TODAY + timedelta(days=2))

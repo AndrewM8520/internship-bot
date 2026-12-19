@@ -383,3 +383,56 @@ def test_a_reopened_position_is_as_new_as_its_round(scorer):
 def test_a_closed_listing_earns_no_recency(scorer):
     factor = _recency(scorer, first_seen=TODAY, closing_date=_days_ago(1))
     assert factor.applicable is False
+
+
+# -- the short reason the emails show (issue #4) ------------------------------
+
+def test_brief_names_the_field_word_not_the_role_word(scorer):
+    # "intern" is on every internship; "mechatronics" is what differs.
+    brief = scorer.brief(mk(first_seen=TODAY))
+    assert set(brief.split(", ")) == {"new", "mechatronics"}
+
+
+def test_brief_leaves_eligibility_out(scorer):
+    # The biggest factor on every row, and the section or row label says it.
+    for verdict in ("open", "unknown"):
+        brief = scorer.brief(mk(eligibility_verdict=verdict))
+        assert "open" not in brief and "unknown" not in brief
+
+
+def test_brief_names_at_most_two_helps(scorer):
+    job = mk(first_seen=TODAY, closing_date=date(2026, 8, 13), company_norm="arup")
+    assert len(scorer.brief(job).split(", ")) == 2
+
+
+def test_every_penalty_comes_first_with_its_points(scorer):
+    # A low score must always have a visible cause (score_reason's rule).
+    job = mk(location_bucket="other_state", closing_date=date(2026, 8, 1))
+    parts = scorer.brief(job).split(", ")
+    assert parts[0].startswith("closed -") and parts[1].startswith("no paid move -")
+    assert len(parts) == 4                       # two penalties, then two helps
+
+
+def test_a_paid_move_is_said_plainly():
+    # Worth only +4 in config.yaml, so rarely one of the two named; tilted
+    # here so it is.
+    from src.config import Config
+    scorer = Scorer(Config({"scoring": {"weights": {"relocation": 1.0},
+                                        "relocation": {"supported_value": 1.0}}}),
+                    today=TODAY)
+    job = mk(location_bucket="other_state", relocation_support="provided")
+    assert "pays to move" in scorer.brief(job)
+
+
+@pytest.mark.parametrize("days, words", [
+    (0, "closes today"),
+    (3, "closes Fri"),                           # TODAY is a Tuesday
+    (10, "closes 21 Aug"),
+])
+def test_a_deadline_is_said_as_a_day(days, words):
+    # Weights tilted so the deadline is always one of the two named.
+    from src.config import Config
+    scorer = Scorer(Config({"scoring": {"weights": {"closing_urgency": 1.0}}}),
+                    today=TODAY)
+    job = mk(closing_date=date.fromordinal(TODAY.toordinal() + days))
+    assert words in scorer.brief(job)
