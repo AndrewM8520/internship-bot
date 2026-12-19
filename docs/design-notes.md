@@ -1,9 +1,13 @@
-# internship-bot
+# Design notes
+
+The long version of the README: every source, gate and decision, with the
+measurements behind it, written up as the project went. Sections are dated
+where the numbers are.
 
 Adzuna + Gmail alert mail + employer careers pages → SQLite → Google Sheet →
 a weekly digest email, with urgent alerts for anything closing inside five days.
 
-See `PLAN.md` for the full design, and `src/eligibility.py`, `src/rolelevel.py`,
+See `plan.md` for the original design, and `src/eligibility.py`, `src/rolelevel.py`,
 `src/dedupe.py`, `src/sheet.py`, `src/parsers/jobposting.py` for where this
 build deliberately departs from it.
 
@@ -83,7 +87,7 @@ delivery headers and per-send tracking tokens all go — and the tool verifies
 its own output. Redaction preserves click-wrapper *shape*, so fixtures still
 exercise `src/parsers/links.py`.
 
-`PLAN.md` §10: save fixtures from day one. When a parser breaks in four months
+`plan.md` §10: save fixtures from day one. When a parser breaks in four months
 they are the difference between a ten-minute fix and an afternoon.
 
 ## Three gates
@@ -111,7 +115,7 @@ description rescue moved the last figure from 304 to 294, and widening
 
 The store tripled and the surfaced list became mostly noise: **1,053 surfaced,
 of which about 75 were unexpired engineering internships in NSW.** Three
-rules, each decided with him, took it to **539**:
+rules, each one my decision, took it to **539**:
 
 | rule | rows it files | how |
 |---|---|---|
@@ -131,7 +135,7 @@ and *GHD Summer Internship Program* while keeping the admin assistants, whose
 snippets say electrical, mechanic **and** mechanical.
 
 Deliberately **not** vetoed: `administrator` (IT roles stay in, decided
-2026-08-12), and the trade/workshop/lab-assistant family — `PLAN.md` §2.2's
+2026-08-12), and the trade/workshop/lab-assistant family — `plan.md` §2.2's
 informal market, which the `workshop-lab-assistant` query exists to find.
 
 **And what eligibility was wrongly filing.** After those three rules, 42
@@ -175,8 +179,8 @@ word is now `off_topic` even at a watchlist employer — 7 live rows: Legal
 Counsel, Consumer Marketing, Customer Service ×2, Finance Intern ×2, and
 Cochlear's *Clinical Trial Assistant*, which at 65.8 had been the
 best-scoring listing in the store. This reverses a previously tested
-behaviour ("Marketing Intern at Cochlear is relevant"); say so if he wants
-it back.
+behaviour ("Marketing Intern at Cochlear is relevant"); it can come back if I
+want it.
 
 **Rule changes reach stored rows.** The classifiers only ever ran on rows an
 ingest touched, so a fix reached a few hundred listings and left the rest
@@ -242,9 +246,9 @@ matches it against the description too, so a first attempt that also excluded
 results to 10 — internship ads say "work with our specialist team" all the
 time. The minimal list scored better on **both** recall and precision.
 
-## Can he afford to be there?
+## Can I afford to be there?
 
-`PLAN.md` §12 records "interstate relocation: yes". That was about
+`plan.md` §12 records "interstate relocation: yes". That was about
 **willingness**. Affordability is a different question, and it turns out to be
 the bigger one: **659 of 876 rows are outside commuting range**
 (2026-08-14). An unpaid
@@ -292,7 +296,7 @@ Two design notes worth not undoing:
 
 Word boundaries in the lexicon are load-bearing: a first pass matched
 "housing" inside "Automated Warehousing" and "camp" inside "campaign". A false
-`provided` promotes a role he cannot actually afford to take, which is the
+`provided` promotes a role I cannot actually afford to take, which is the
 exact error the module exists to prevent.
 
 **A refusal the negators miss becomes a false `provided`, not an `unclear`** —
@@ -350,9 +354,9 @@ added to `keywords`. Retune it against that list, not against a number.
 ## The digest
 
 Weekly, Saturday 9:00 AM. **New listings first, since 2026-11-13** — see
-"New first" below. Until then the sections ran in `PLAN.md` §9 order,
+"New first" below. Until then the sections ran in `plan.md` §9 order,
 deadlines at the top, on the reasoning that a deadline outranks a better role
-closing next month. Six weeks of his marks said otherwise.
+closing next month. Six weeks of my marks said otherwise.
 
 Two departures from §9, both forced by real data:
 
@@ -401,8 +405,8 @@ Three causes, one per row of that table's top half:
   states a deadline is never aged, so stating one never costs rank. Stepped
   rather than smooth so scores hold still between steps.
 
-**"New" means new to him, not new to the store.** He reads only these emails
-and never marks the sheet (2026-09-19), so `status` cannot say what he has
+**"New" means new to me, not new to the store.** I read only these emails
+and never mark the sheet (2026-09-19), so `status` cannot say what I have
 seen. Every listing a *sent* digest shows is recorded in `alerts_sent` under
 `kind='digest'` — never on a dry run — and:
 
@@ -469,7 +473,7 @@ programs closing on different days are two decisions, and one is more urgent.
 
 ## The employer watchlist
 
-Phase 9. `PLAN.md` §6 asked for a hash per careers page — "something changed at
+Phase 9. `plan.md` §6 asked for a hash per careers page — "something changed at
 Cochlear, go look". This does that *and* extracts listings where it can,
 because the extraction turned out to be the more valuable half.
 
@@ -541,7 +545,7 @@ The other nine are blocked rather than pending, and each for a stated reason:
   a plain request. GHD's own careers page tells you to search SEEK or LinkedIn,
   which the pipeline already covers.
 
-`PLAN.md` §3 is explicit that fighting bot detection is not what this project
+`plan.md` §3 is explicit that fighting bot detection is not what this project
 does, so the walled ones stay unfetched rather than being worked around.
 
 ### Three things learned the hard way
@@ -615,7 +619,7 @@ These are multinationals: Boeing lists 730 roles worldwide, ABB 2000, Bosch
 4800. An unfiltered pass put **172 of 190** new rows in Pretoria, Petaling Jaya
 and Beijing and buried the one in Sydney. Every other source here is already
 country-scoped — Adzuna's AU endpoint, Australian saved searches — so this one
-is too. `PLAN.md` §12's "relocation: yes" means Perth, not Pretoria.
+is too. `plan.md` §12's "relocation: yes" means Perth, not Pretoria.
 
 Offshore listings are declined at the door rather than stored and filtered,
 exactly as Adzuna's non-AU results are never fetched. Set
@@ -623,7 +627,7 @@ exactly as Adzuna's non-AU results are never fetched. Set
 
 ### Being a good citizen
 
-`PLAN.md` §3 makes this the one component allowed to fetch a web page. It stays
+`plan.md` §3 makes this the one component allowed to fetch a web page. It stays
 narrow: `robots.txt` honoured, an identifying User-Agent, a delay between
 employers, a per-request timeout and a wall-clock cap on the whole pass. A
 partial pass is a normal outcome — unchecked employers keep their previous hash
@@ -644,7 +648,7 @@ no location, and about half its listings undated. See "Sweep of 2026-12-19".*
 
 ### Prosple was never silent — it was misread
 
-`README.md` used to say Prosple "has never sent a job alert — only account and
+These notes used to say Prosple "has never sent a job alert — only account and
 marketing mail". It had sent four. The mistake is worth keeping on the record
 because it is what the parser is shaped around: **Prosple sends listings under
 marketing subject lines, from a marketing sender.**
@@ -767,17 +771,17 @@ and `base.parse_closing_date` would read that posting date as a deadline.
 
 ## Macquarie (2026-09-25)
 
-`PLAN.md` §5 ranked the uni careers portal above every aggregator, and the
+`plan.md` §5 ranked the uni careers portal above every aggregator, and the
 first two editions bear that out on one axis at least: **every listing states
 a closing date** — 91 and 92 of them — where the whole store had 54.
 
 It arrives **forwarded**. The "MQ Student Employment | Jobs of the Week"
-newsletter goes to his university Outlook, which the bot cannot read (SSO,
+newsletter goes to my university Outlook, which the bot cannot read (SSO,
 and password IMAP is gone); an Outlook rule forwards a copy to the bot's
 Gmail. `src/parsers/macquarie.py` is written against that forwarded form —
 Outlook's `From: / Sent: / To:` preamble, its re-wrapped HTML, the works —
 because that is the only form it will ever see. The fixtures are the two
-real forwards, with his name and uni address scrubbed on top of the usual
+real forwards, with my name and uni address scrubbed on top of the usual
 redaction (`tests/fixtures/email/macquarie/`).
 
 The layout: a heading, then one bullet per listing —
@@ -812,7 +816,7 @@ Operators" can ever pass the role-level gate — the title says nothing. So
 The wider form — `casual/part-time (position|role|job)` — was tried first and
 promoted a clinical nurse, a TAFE lecturer and an RPEQ engineer on prose about
 part-time *senior* work (3 noise rows of 4); the narrow one moves **0** of
-3,378 stored rows. He asked for the casual section specifically — "any
+3,378 stored rows. I asked for the casual section specifically — "any
 engineering kind of related job that I can make money from" — and with the
 role gate satisfied by the section, relevance alone decides, which is the
 right shape for that question.
@@ -826,11 +830,11 @@ borderline row was *Production Operators* at HUBER+SUHNER (an RF-connector
 manufacturer, Frenchs Forest), filed `unclear` on relevance because the
 title names no discipline.
 
-**DECIDED 2026-09-25, his words: that one is "perfect".** The ad (behind
+**DECIDED 2026-09-25, my words: that one is "perfect".** The ad (behind
 the CareerHub login, so the bot never sees it) says ideal for mechatronics
 students — hands-on assembling and testing of cable and fibre-optic products
 for defence, aerospace and communications. That is exactly the paid,
-degree-adjacent casual work he meant. So `relevance.include` now names the
+degree-adjacent casual work I meant. So `relevance.include` now names the
 title shapes: `production (operator|worker|technician)` and `assembl`. Not a
 bare `operator` (forklift, call centre) and not `production assistant`
 (media). Measured on the store: 2 of 3,378 rows move `unclear → relevant`
@@ -861,11 +865,11 @@ were not, and both are **decided**:
   untouched. 3 rows move, 1 leaves the digest.
 
 The casual section that week (17 listings: tutors, bookkeepers, paralegals,
-allied health) held nothing for him, and all 17 were filed correctly.
+allied health) held nothing for me, and all 17 were filed correctly.
 
 ### Looking for that work elsewhere (2026-10-05)
 
-He set up casual/part-time saved searches on Seek and Indeed the same day
+I set up casual/part-time saved searches on Seek and Indeed the same day
 (production operator, assembler, workshop assistant, lab technician; near
 Macquarie Park). The first alerts arrived 5-6 Oct; see "October review"
 below for what they held and what was built against them.
@@ -877,7 +881,7 @@ rejected -- it is set on 21% of all results, senior roles included.
 
 ## October review: Seek, Indeed, Glassdoor, Macquarie (2026-10-18)
 
-He asked for every mail source to be checked against what had actually
+I asked for every mail source to be checked against what had actually
 arrived since the casual searches went live. Measured on everything in the
 four labels since 1 Sep: Seek 89 messages, Indeed 57, Glassdoor 84,
 Macquarie 5. Each parser was run over all of it and every verdict read.
@@ -903,23 +907,23 @@ Macquarie 5. Each parser was run over all of it and every verdict read.
 
 **SEEK Recommendations are worth having**: 238 distinct listings, 17
 surfacing, including council cadetships and Resmed's student roles. They are
-Seek's guesses from his activity, not a saved search.
+Seek's guesses from my activity, not a saved search.
 
-**His casual search vouches for its listings** (DECIDED 2026-10-18). He set
+**My casual search vouches for its listings** (DECIDED 2026-10-18). I set
 "production operator assembler electronics" to Casual / Part-time /
 Vacation. Seek prints no work type per listing, so the parser writes the
 search's arrangement into the description, in the one form rolelevel trusts
 -- "casual and part-time listing" -- and `seek.casual_searches` names which
 searches qualify. Electrical Production Assembler (Mascot), Production
 Workers/Assemblers - Electronics (Alexandria) and Assembly Operator (Mascot)
-now surface. His caveat, kept here: an employer sometimes files full-time
+now surface. My caveat, kept here: an employer sometimes files full-time
 work as casual. **The search's NAME is not written**: it contains
 "electronics", which relevance then read into every listing ("Machine
 Operator" at Dari's Kitchen surfaced).
 
 ### Indeed: no parser change, one filter decision
 
-Both templates parse. His casual search cannot be trusted the way Seek's
+Both templates parse. My casual search cannot be trusted the way Seek's
 is: Indeed alerts carry no job-type filter, and the results included a
 $120k Navy role and "Temp to Perm" plant work. It also caught furniture
 assembly, flat-pack installers and pharmaceutical packing, which passed on
@@ -930,7 +934,7 @@ bakery, meat and hygiene titles are vetoed. "Packaging" is not "packing".
 ### Glassdoor: parsed at last
 
 The 2026-08-20 verdict ("do not build") was against an "Audio Engineer
-Intern" search. He re-scoped it to "Engineering Intern" and "Engineering
+Intern" search. I re-scoped it to "Engineering Intern" and "Engineering
 Internship". `src/parsers/glassdoor.py`: 84 messages, 701 listings, 90
 distinct, 0 empty messages, **7 surfacing** (Anduril, Resmed, Zimmer Biomet
 Data & AI intern, Munich Re data science...). Glassdoor still matches
@@ -957,23 +961,23 @@ Advocacy Internship, Art in Tanzania") is declined at the door.
 **The international-students section is student work** (DECIDED). It is the
 student job board's part-time work and does not say "casual", so
 "**Electronics Tester and Assembler**" at FlameStop (Lane Cove) -- exactly
-what he is looking for -- was filed. rolelevel now trusts "open to
+what I am looking for -- was filed. rolelevel now trusts "open to
 international students listing" as an entry signal; title signals still win
 ("Graduate Trader", "Account executive").
 
-### Two filter changes from his answers
+### Two filter changes from my answers
 
 - **Casual technicians are student work.** "Casual Laboratory Technician",
   "Laboratory Technician, Part-Time", "Service Technician (Casual)" were
   `professional` on the word technician (8 rows). A casual title now
   outranks `technician` alone -- not a licensed trade (electrician, fitter,
   mechanic), and not any seniority word.
-- **Fewer civil roles** (DECIDED, his words: "mechanical, electrical /
+- **Fewer civil roles** (DECIDED, my words: "mechanical, electrical /
   electronic and software / computer science"). A title naming the civil
   family -- civil, structural, geotechnical, environmental, surveying, roads,
   traffic, water resources, construction -- is filed unless it also names
-  one of his. Measured: **79 of 616 surfaced rows leave the digest**, every
-  one read. **Disciplines, never industries**: he clarified "I'd still like
+  one of mine. Measured: **79 of 616 surfaced rows leave the digest**, every
+  one read. **Disciplines, never industries**: I clarified "I'd still like
   roles in mining or energy... that's more the industry than the role", so
   mining, energy, chemical and petroleum are not on the list, and neither
   are `hydraulic` or `rail` (both are mechanical as often as not). A
@@ -983,10 +987,10 @@ international students listing" as an entry signal; title signals still win
 
 ## Following up on an application (added 2026-10-18)
 
-When he marks a listing `applied`, `src/followup.py` reminds him to follow
+When I mark a listing `applied`, `src/followup.py` reminds me to follow
 up at the right time, as its own email from the morning ingest (one email
 for everything due, sent once per application -- applying again when the
-position reopens is a second application, with its own reminder). He asked
+position reopens is a second application, with its own reminder). I asked
 that it not be
 "too early" and that it use the closing date when there is one, so the date
 comes from the listing:
@@ -999,7 +1003,7 @@ comes from the listing:
 | anything else | 14 days (ten business days) after applying |
 
 Nobody screens before applications close, so a follow-up then reads as not
-having read the ad. Each entry carries a short draft he can copy, the
+having read the ad. Each entry carries a short draft I can copy, the
 listing's contact address when it printed a real one (41 of 3,561 do; the
 "WorkplaceAdjustment@" accessibility inboxes on Aurecon's pages are
 deliberately skipped), and interviewing / rejected mark links. Without an
@@ -1011,7 +1015,7 @@ shipped does not fire every old mark at once. Timings live in
 
 ## Source health, in the digest
 
-He reads the emails and nothing else, so that is where a broken source has to
+I read the emails and nothing else, so that is where a broken source has to
 be reported. It was not reported anywhere. Every partial failure in the
 ingest is caught so one broken source cannot cost the others — an IMAP login
 failure, an Adzuna 401, a parser raising on every message — and then the
@@ -1083,7 +1087,7 @@ booted, even sitting at the login screen. Without it, nothing runs until you
 log in.
 
 What you *do* need is the machine powered on and booted into **Linux** at some
-point. If this partition ends up rarely booted, `PLAN.md` §13's fallback
+point. If this partition ends up rarely booted, `plan.md` §13's fallback
 applies: move to an always-on host and the timers come along unchanged.
 
 Ingest is deliberately not daily: at ~14 Adzuna calls a run, four runs a week
@@ -1253,7 +1257,7 @@ The first week of marks, read back from the inbox:
 | of which `skip` | 4 |
 | eligibility verdict on all 5 | `unknown`, from an incomplete description |
 
-He was skipping listings because they wanted a later year, not because he did
+I was skipping listings because they wanted a later year, not because I did
 not want them. The classifier cannot see a year requirement in a teaser, so
 silence is `unknown` and `unknown` is shown. And `skip` hides a listing **for
 good** — including next year's round of the same program, because the same
@@ -1263,7 +1267,7 @@ employer and title match the stored row.
 year group":
 
 - **Hidden for the calendar year it was sent in**, from the digest, the urgent
-  alerts and the `top` tab. His year group changes with the calendar year, so
+  alerts and the `top` tab. My year group changes with the calendar year, so
   that is how long the answer is good for. It is a year and not a day count
   because a hold long enough to cover the rest of one recruiting season also
   swallows the start of the next for anything marked late in the year.
@@ -1276,7 +1280,7 @@ year group":
 
 Three things had to change for that to work:
 
-- **`status_date`**, a fourth user column: the day he said the status (the
+- **`status_date`**, a fourth user column: the day I said the status (the
   mark's sent date). Written only by `store.set_user_columns()`, excluded
   from `COMPUTED_COLUMNS` like the other three, not projected to the sheet.
   For an unchanged status it only moves forward, so re-reading a cached mark
@@ -1286,20 +1290,20 @@ Three things had to change for that to work:
   for ever, so a recurring program that matched its own row from last year
   stayed expired and could never be shown twice. An earlier date never
   overwrites, and an absent one never erases.
-- **"Has he seen it?" is per year for these.** He marks a listing *from* a
+- **"Have I seen it?" is per year for these.** I mark a listing *from* a
   digest, so it is already in `alerts_sent` as shown. The "open again"
   section records its own kind, `back-<year>`.
 
-`skip` still means never. The four skips already sent are his decision and
+`skip` still means never. The four skips already sent are my decision and
 were left as they are; sending `not yet <id>` for one converts it.
 
-**"Applied" answers a round, not a listing (added 2026-09-29).** He applies,
-does not get it, and the employer opens the same position again — same
-employer, same title, so it lands on the row he marked, and `applied` used to
+**"Applied" answers a round, not a listing (added 2026-09-29).** I apply,
+do not get it, and the employer opens the same position again — same
+employer, same title, so it lands on the row I marked, and `applied` used to
 hide that row for good. Now `applied`, `interviewing` and `rejected` answer
-the round that was open when he said it:
+the round that was open when I said it:
 
-- No reminder for the round he applied to: not in the digest, not as an
+- No reminder for the round I applied to: not in the digest, not as an
   urgent alert.
 - When the position opens again, it is offered once in the "Open again"
   section, tagged `[you applied 26 Sep 2026]`, and its new deadline gets its
@@ -1324,13 +1328,13 @@ those rows still pick up their later deadline and stay live.
 |---|---|
 | A reopening inside the silence window | not detected; 10 days with deadlines, 21 without |
 | Next year's ad under a different title | a new row, shown as new, with no "you applied" tag |
-| He applies before the bot first sees the new round | offered once anyway; tap `applied` again |
+| I apply before the bot first sees the new round | offered once anyway; tap `applied` again |
 
 **The digest now confirms marks.** A mark goes to a mailbox nothing replies
-from, and the run report that lists what was written is something he never
-reads. The footer carries `marks received since the last digest: 1 applied ·
+from, and the run report that lists what was written is something I never
+read. The footer carries `marks received since the last digest: 1 applied ·
 4 skip`, and a mark whose id matched no listing gets a box at the top saying
-so, with the mark as he wrote it.
+so, with the mark as I wrote it.
 
 ### From the sheet or the terminal
 
@@ -1371,7 +1375,7 @@ Adding a new email source means a module in `src/parsers/`, one line in
 
 ## Phase status
 
-Numbering follows `PLAN.md` §11.
+Numbering follows `plan.md` §11.
 
 - [x] **1** Adzuna → SQLite → console
 - [x] **2** Eligibility classifier (built into Phase 1)
@@ -1388,10 +1392,10 @@ Numbering follows `PLAN.md` §11.
       is the phase that produced the project's first `open` verdicts.
 - [ ] **10** *(optional)* LLM scoring pass — needs `profile.md`, still unwritten
 
-Plus one addition not in `PLAN.md`: the **role-level gate** (`src/rolelevel.py`),
+Plus one addition not in `plan.md`: the **role-level gate** (`src/rolelevel.py`),
 added after the sheet filled with senior engineers. See "Three gates".
 
-## Handoff — where to pick up
+## Status and history
 
 **Where it runs:** the NAS container is the live host ("Running on the
 NAS"); a checkout anywhere else holds an older copy of `data/jobs.db`.
@@ -1400,17 +1404,17 @@ NAS"); a checkout anywhere else holds an older copy of `data/jobs.db`.
 live** (surfaced, deadline not passed, seen recently), 1,050 tests green.
 Measured on a copy of the live store with `--replay --replay-mail
 --replay-watchlist`; a second run over the result changes nothing. Timers
-Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled. The README's older
+Mon/Wed/Fri/Sat 07:30 + Sat 09:00, lingering enabled. These notes' older
 figures are dated where they appear, and so is this paragraph: the sections
 dated after it (Macquarie, the October review, follow-ups, the 2026-11-13
 maintenance pass below) are newer.
 
 ### New first (2026-11-13)
 
-His words: *"getting the notification about ones that are about to end
+My words: *"getting the notification about ones that are about to end
 doesn't work too great as by then the positions are usually filled so it's
 better to apply when they just come out."* Checked against the bot's own
-sent mail and the 61 marks he had sent since 26 September:
+sent mail and the 61 marks I had sent since 26 September:
 
 | | |
 |---|---|
@@ -1419,7 +1423,7 @@ sent mail and the 61 marks he had sent since 26 September:
 | skipped, "not yet" or "later" | 16 (2 not answered yet) |
 | applications in total | 10, eight of them first shown in a digest's "new" sections |
 | marks that matched no listing, or failed to parse | 0 |
-| listings shown again after he had answered them | 0 |
+| listings shown again after I had answered them | 0 |
 
 So the ranking and the digest now lead with what is new:
 
@@ -1435,11 +1439,11 @@ So the ranking and the digest now lead with what is new:
   shortlisted**, the subject reads "41 new · 1 closing soon", and each row
   says "listed 2d ago" while that is under three weeks.
 
-**The urgent alert is switched off** (`digest.urgent_enabled: false`, his
+**The urgent alert is switched off** (`digest.urgent_enabled: false`, my
 call the same day). The code is untouched; a deadline inside seven days
 still shows in Saturday's "closing" section.
 
-**And each ingest now emails what it found** (his answer the same day:
+**And each ingest now emails what it found** (my answer the same day:
 "recency is very important for applications with such high competition").
 The weekly digest made a listing found on Monday wait until Saturday.
 `digest.build_fresh` sends one email per ingest — Mon/Wed/Fri, not Saturday,
@@ -1476,17 +1480,17 @@ numbers and the off switch.
   Store-wide on the copy: 35 rows change, **3 of 676 leave the surfaced
   set**, all read.
 
-Not changed, though he skipped them: on-field listings that arrived as
+Not changed, though I skipped them: on-field listings that arrived as
 urgent alerts (BT Imaging's electrical internship, Resmed's Student
 Mechanical Engineer). Those say the alert was late, not that the filter was
 wrong. **Ace Talent Recruitment** posts a generic internship in every
 discipline and city (8 surfaced), the shape of the pay-to-intern brokers. It
-could not be confirmed from outside; he confirmed it ("it is a broker and
+could not be confirmed from outside; I confirmed it ("it is a broker and
 I'm pretty sure they charge candidates"), so it is on `brokers.names`.
 
 ### Sweep of 2026-12-19: three sources had drifted
 
-He asked for a sweep for parsers that no longer work and filters that new
+I asked for a sweep for parsers that no longer work and filters that new
 data could improve. Few marks came in over this stretch (3 between 7 Nov and
 19 Dec) for reasons that have nothing to do with the filters, so sparse marks
 are not read as a verdict on them here.
@@ -1506,7 +1510,7 @@ how often it left a field empty, against the October and November caches.
 Prosple no longer dates every listing: in December about half state no
 deadline, and most of what it sends is from the brokers already filed
 (Readygrad, Gradability, Premium Graduate Placements). The "only source with
-a deadline on every listing" claim elsewhere in this README is history now.
+a deadline on every listing" claim elsewhere in these notes is history now.
 
 **Robustness, found along the way:**
 
@@ -1543,33 +1547,33 @@ will say how it fares there, and the footer note fires after 3 failed runs.
 
 ### Review of 2026-11-17: four decisions and one new reader
 
-He asked what would make the app better. The local store was last written on
+I asked what would make the app better. The local store was last written on
 2026-09-26, so the measurements below are from a copy of it with the cached
-mail to 2026-11-13 replayed in; the NAS holds the real one, and his marks
+mail to 2026-11-13 replayed in; the NAS holds the real one, and my marks
 could only be matched to 18 of 41 listings there.
 
 What the data said: 119 listings were live and seen in the last three weeks.
-His 41 marks were 17 `not yet`, 17 `skip`, 7 `applied`. All 119 had the year
+My 41 marks were 17 `not yet`, 17 `skip`, 7 `applied`. All 119 had the year
 verdict `unknown`, because every source but the watchlist ships a snippet.
 
 1. **Full-time junior roles are filed** (`src/rolelevel.py`, rules v6).
    "Junior Network Engineer", "Graduate / Junior Embedded Software Engineer":
-   20 of the 30 live `entry` rows, and both he had answered were `not yet`.
+   20 of the 30 live `entry` rows, and both I had answered were `not yet`.
    Filed as `graduate`. A junior title that also says assistant, drafter,
    casual or part-time, or that a board vouches for as casual, is untouched.
    Store-wide: 95 rows changed level, 48 left the surfaced set.
 2. **Interstate only if they pay for the move** (`surfacing.needs_unpaid_move`).
    33 of the 119 were in another state, none stated support, and every
    application that could be traced was in Sydney. This makes relocation a
-   gate for `other_state`, which "Can he afford to be there?" had left as a
+   gate for `other_state`, which "Can I afford to be there?" had left as a
    score penalty; `national` and `unknown` are not touched.
-3. **The sheet sync is off** (`sheets.enabled: false`). He never opens it.
+3. **The sheet sync is off** (`sheets.enabled: false`). I never open it.
 4. **LinkedIn listings are read in full** (`src/ingest/details.py`). Eight
    sites were probed with one request each; only LinkedIn's logged-out page
    answers a script (Prosple 403, Indeed 401, Adzuna 403, Glassdoor 403,
    CareerHub wants the university login; Seek and GradConnection links are
    per-recipient tracking links and were not followed). The cost is stated in
-   the module docstring: it departs from `PLAN.md` §3 and from robots.txt, no
+   the module docstring: it departs from `plan.md` §3 and from robots.txt, no
    account is used, and the risk is the NAS's address being throttled.
    LinkedIn answered 429 on the ninth request at 2 seconds apart, so the pass
    is 8 a run, 6 seconds apart, and stops at the first refusal.
@@ -1581,7 +1585,7 @@ verdict `unknown`, because every source but the watchlist ships a snippet.
    read as graduates-only, and "at least third year" was not read at all.
 
    Those 6 are `open` by inference from silence, with `low` confidence. One of
-   them (TikTok ML intern) is a listing he had marked `not yet`, so the
+   them (TikTok ML intern) is a listing I had marked `not yet`, so the
    inference is not proof. The emails therefore show them under **"read in
    full: no year requirement"** and keep "open to your year level" for
    listings that say so (`digest.inferred_open`).
@@ -1597,7 +1601,7 @@ The four classifiers were re-run in memory under the new rules:
 | applied / rejected / shortlisted (12) | 12 | 0 |
 | `not yet` (22) | 17 | 5 |
 | `skip` (21) | 13 | 8 |
-| every listing an email had shown (186) | 131 | 55, none of which he applied to |
+| every listing an email had shown (186) | 131 | 55, none of which I applied to |
 
 Listings seen in the last three weeks go from 201 to 83. All 10 applications
 were in Sydney. By source, Adzuna drew 2 applications against 17 declines;
@@ -1616,7 +1620,7 @@ backlog is read as alerts repeat. Eight is a small sample for a lexicon.
 
 ### Internships first, and for longer (2026-11-17)
 
-His request: "sort the digest email into internships and non internships, and
+My request: "sort the digest email into internships and non internships, and
 add some slight priority to the internships (they could stay longer or
 something like that)".
 
@@ -1656,7 +1660,7 @@ A read of the whole codebase rather than a feature. No rule, lexicon or
 weight changed -- `RULES_VERSION` and `NORM_VERSION` are where they were --
 but six things behaved wrongly and now do not:
 
-- **A merge of two stored rows lost what he had said and seen.**
+- **A merge of two stored rows lost what I had said and seen.**
   `Store.merge` carried a status across without its `status_date`, so a
   merged `not yet` was held for ever and a merged `applied` could not be
   told from an answer to a later round. It left the dropped row's
@@ -1694,7 +1698,7 @@ case in 3,881), it lands on the older and the two rows stay separate,
 sharing an id. Merging them there is the real fix and wants its own
 measurement against a copy of the store.
 
-### Waiting on the user
+### Open questions
 
 - [ ] **A Seek search for what GradConnection carried** (2026-12-19). Grad
       programs and internships moved to seek.com.au when GradConnection
@@ -1719,34 +1723,34 @@ measurement against a copy of the store.
 - [x] ~~Indeed and Prosple parsers~~ — **done 2026-08-14.** Both had real mail
       waiting. See "Prosple and Indeed" below.
 - [x] ~~**Glassdoor: fix the saved search, then re-measure.**~~ — **done
-      2026-10-18.** He re-scoped it to "Engineering Intern(ship)"; the parser
+      2026-10-18.** I re-scoped it to "Engineering Intern(ship)"; the parser
       is built. See "October review". Still loose (senior IT/AV dominates),
       but 7 student roles surface that nothing else carried.
 - [ ] **Tap one Glassdoor link from the digest.** The rebuilt URL form could
       not be checked from a script (403).
 
-### Candidate sources, ranked — do not add these in this order by accident
+### Candidate sources, ranked
 
 More aggregators do not fix either real gap: they carry no year-level signal
 (0 `open` verdicts in 704 rows), and they miss the programs that fill before
 they are posted. Ranked by actual value to a first-year:
 
-1. ~~**Macquarie careers portal** (`PLAN.md` §5).~~ **Done 2026-09-25**, by
-   the route that needs no login: the weekly newsletter, forwarded from his
+1. ~~**Macquarie careers portal** (`plan.md` §5).~~ **Done 2026-09-25**, by
+   the route that needs no login: the weekly newsletter, forwarded from my
    Outlook. See "Macquarie". The portal itself is still not scraped.
-2. **Employer watchlist** (Phase 9, §6). The roles he actually wants.
+2. **Employer watchlist** (Phase 9, §6). The roles I actually want.
 3. **Engineers Australia jobs board** (§5). Check for an RSS feed *first* —
    if one exists this is cheap and stable, unlike an email parser.
 4. ~~**Glassdoor**~~ — **built 2026-10-18** ("October review"); what follows
-   is the record of why it waited. *He asked about this on 2026-08-13; the
+   is the record of why it waited. *I asked about this on 2026-08-13; the
    answer was "test it before building it".* Same parent company as Indeed (Recruit Holdings) and
    its listings draw largely on Indeed's pool, so expect heavy duplication
-   with a source he already has. Its self-serve API is long closed, so it
+   with a source I already have. Its self-serve API is long closed, so it
    would be another email parser to maintain.
    **Before writing `src/parsers/glassdoor.py`:** capture fixtures, then
    measure what share of its listings already exist in the store from
    Indeed/Seek/LinkedIn. Build only if the new-listing rate justifies another
-   template that will eventually break. He has been told to set up the alert
+   template that will eventually break. I still need to set up the alert
    and the `src/glassdoor` Gmail label so the data exists to decide on.
 
    **Measured 2026-08-20 — the answer is "not yet", and the duplication test
@@ -1771,10 +1775,10 @@ they are posted. Ranked by actual value to a first-year:
    Modern Workplace" appears as both `1010219034084` and `1010219034085`), so
    the id alone will not dedupe it — content matching has to carry that.
 5. **GradAustralia** — student-specific and Australian, so structurally closer
-   to SEEK Grad than Glassdoor is. Worth a look before Glassdoor if he wants
+   to SEEK Grad than Glassdoor is. Worth a look before Glassdoor if I want
    another aggregator at all.
 
-### Next phase when he says go
+### Next phase
 
 **Engineers Australia** — the last untouched §5 source. Check for an RSS feed
 *first*; a feed is cheap and stable where an email parser is neither.
@@ -1783,25 +1787,25 @@ After that, the honest answer is that the ingest side is close to done and the
 remaining wins are in **tuning against real data**: the relocation lexicon will
 miss phrasings until real FIFO and vacation-program ads come through, and the
 `role_level` gate is what decides whether the watchlist's full descriptions
-turn into anything he actually applies to.
+turn into anything I actually apply to.
 
 One concrete follow-up from Phase 5: **the relocation classifier now has
 something to chew on.** Prosple's 31 listings are the first batch that is
 mostly `national` rather than `other_state`, and none of them state relocation
 support, so they all take the −9 silence penalty. If that turns out to bury
-genuinely national programs he can actually do from Sydney, the fix is in
+genuinely national programs I can actually do from Sydney, the fix is in
 `src/relocation.py`'s treatment of `national` — not in re-litigating the
 silence decision for `other_state`.
 
 **Do not automate Macquarie by scraping CareerHub.** It redirects to MQ's SAML
-SSO, and those credentials unlock his entire student account — email,
+SSO, and those credentials unlock my entire student account — email,
 enrolment, results. It also breaks the project's founding decision (§3:
-aggregate alerts, never scrape behind a login). He is subscribed to CareerHub
-alerts, they go to his uni address, and he checks them by hand. If that ever
+aggregate alerts, never scrape behind a login). I am subscribed to CareerHub
+alerts, they go to my uni address, and I check them by hand. If that ever
 needs automating, the route is a forwarding rule into the bot inbox, not a
 credential in `.env`.
 
-### Known limits, do not treat as bugs
+### Known limits
 
 - **Almost no `open` eligibility verdicts.** Adzuna returns a description
   *snippet* and alert emails carry a teaser, so year-level language is usually
@@ -1815,22 +1819,22 @@ credential in `.env`.
 - The Adzuna trial quota is still unmeasured; the API returns no rate-limit
   headers, so the only evidence will be a run that starts failing.
 
-### Decisions already made — do not silently reverse
+### Decisions
 
 - **An interstate role is filed unless it says it pays for the move**
-  (2026-11-17, his call). Do not turn it back into a score penalty alone.
+  (2026-11-17, my call). Not a score penalty alone.
 - **Full-time junior titles are filed as graduate work** (2026-11-17).
 - **LinkedIn's full text is fetched, 8 a run, and nothing else is** (2026-11-17,
-  his call, with the terms-of-use cost stated to him). Do not raise the pace
-  or add a board without probing it and asking him.
+  my call, with the terms-of-use cost understood). No faster pace and no
+  other board without probing it first.
 - **The sheet sync is off** (2026-11-17). SQLite was always the store.
 - **Emails are split into internships, then other work, and internships age
-  1.5x slower** (2026-11-17, his request). Do not merge the parts back or
-  turn the stretch into a flat score bonus. See "Internships first, and for
+  1.5x slower** (2026-11-17, my request). The parts stay separate, and the
+  stretch is not a flat score bonus. See "Internships first, and for
   longer".
-- **New listings rank and read before closing ones** (2026-11-13, his
-  request, on his marks). Do not restore deadline-first ordering or the 0.20
-  `closing_urgency` weight without asking him. See "New first".
+- **New listings rank and read before closing ones** (2026-11-13, my
+  request, on my marks). Not deadline-first ordering, and not the old 0.20
+  `closing_urgency` weight. See "New first".
 - **Each ingest emails its new listings** (2026-11-13), and what that email
   shows counts as shown. Do not fold it back into the weekly digest.
 - **`recency` is dated from the earlier of posted date and first sight.**
@@ -1839,7 +1843,7 @@ credential in `.env`.
 - **Macquarie's international-students asterisk is not the old section**
   and must not be written as "open to international students listing".
 
-- **His field is mechanical, electrical / electronic and software; the
+- **My field is mechanical, electrical / electronic and software; the
   civil family is filed — but industries are never disciplines**
   (2026-10-18). Mining, energy, resources, chemical, petroleum, hydraulic
   and rail must not be added to `relevance.other_disciplines`. See "October
@@ -1852,7 +1856,7 @@ credential in `.env`.
 
 - **Software / IT / data internships stay in** (2026-08-12). They pass the
   relevance gate on the word "engineer" — TikTok ML, Apple Information
-  Systems, Data Analyst Intern — and he was asked directly and said keep
+  Systems, Data Analyst Intern — and I chose to keep
   them: a mechatronics degree overlaps with software. Do not add web/ML/data
   terms to `relevance.exclude`.
 - ~~**Prosple is not worth more effort** until an actual job alert arrives.~~
@@ -1894,7 +1898,7 @@ credential in `.env`.
   no listing having changed. An `unknown` result is now read as "could not
   recompute" and the existing bucket stands.
 - **Macquarie CareerHub is not scraped** (2026-08-13). It sits behind MQ's
-  SAML SSO, and those credentials unlock his whole student account. An email
+  SAML SSO, and those credentials unlock my whole student account. An email
   alert into a `src/macquarie` label is the sanctioned route. Do not put
   university credentials in `.env`.
 - **The `top` sheet tab is read-only and `jobs` is never re-sorted.** Two
@@ -1902,7 +1906,7 @@ credential in `.env`.
   "improve" this by sorting `jobs`.
 - **Silence about relocation is penalised** (2026-08-13). This contradicts
   the "absence is not evidence" rule the rest of the project follows, and it
-  was chosen deliberately with that stated. See "Can he afford to be there?".
+  was chosen deliberately with that stated. See "Can I afford to be there?".
 - **The digest waits for the ingest, but does not start one.**
   `internship-digest.service` has `After=internship-ingest.service` plus a
   15-minute `ExecStartPre` sleep, because after a catch-up boot both
@@ -1927,8 +1931,8 @@ credential in `.env`.
   real fix is Arup's full ad text, which needs the watchlist to fetch it.
 - **Pay-to-intern brokers are filed** (2026-09-19), as `relevance = broker`,
   from `brokers.names`. Gradability is on the list on the same evidence as
-  the others; remove it there if he says it is a real employer.
-- **He reads the emails, not the sheet** (2026-09-19). All 3,055 rows were
+  the others; remove it there if it turns out to be a real employer.
+- **I read the emails, not the sheet** (2026-09-19). All 3,055 rows were
   still `status = new` after five weeks. Every user-visible improvement and
   every health signal has to land in the digest or an alert; nothing may
   depend on `status`, `applied_date` or `notes` being filled in.
@@ -1948,9 +1952,9 @@ credential in `.env`.
 - Nothing is ever deleted. Failing a gate files a row, it does not remove it.
   (`Store.merge` removes the duplicate half of two rows that are one job,
   after folding everything on it into the survivor.)
-- `status` / `applied_date` / `notes` / `status_date` are the user's. The
+- `status` / `applied_date` / `notes` / `status_date` are mine. The
   pipeline cannot write them; `store.set_user_columns()` is the only
-  sanctioned path, and its three callers each carry something he said: the
+  sanctioned path, and its three callers each carry something I said: the
   sheet pull, a mark sent from an email, `tools/mark.py`.
 - Every parser is written against **real captured mail**, never a
   reconstruction — an earlier synthetic fixture produced a parser that found
