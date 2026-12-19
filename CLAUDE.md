@@ -16,7 +16,7 @@ Read both before changing behaviour.
 ## Commands
 
 ```bash
-./venv/bin/python -m pytest -q                     # 1499 tests, ~45s
+./venv/bin/python -m pytest -q                     # 1566 tests, ~50s
 ./venv/bin/python -m pytest tests/test_score.py -q # one file
 ./venv/bin/python -m pytest -q -k relocation       # one topic
 ./venv/bin/python -m pytest -q -x -p no:cacheprovider   # stop at first failure
@@ -83,7 +83,10 @@ broken ingest cannot silently kill the digest.
 
 Each **live** fetch records a row per source in `source_runs` (`src/health.py`);
 the digest turns those into a "source is down" box, a parser-rot alarm, or a
-footer note for an employer that answers and lists nothing. A replay records
+footer note for an employer that answers and lists nothing, or a mail source
+that has received no email for 21 days. `store.ingest_dates()` (the days
+with a live fetch) is also what `dedupe.starts_new_round` measures silence
+against, so the bot's own downtime never starts a new round. A replay records
 nothing. `run_ingest.py` exits 1 when a whole source is down — after storing
 everything else — so systemd's `OnFailure=` mail can fire; one employer or a
 Sheets 503 is not that.
@@ -212,12 +215,17 @@ no stated cause cannot be argued with.
 
 **Gmail** (`src/ingest/gmail.py` + `src/parsers/`) — queried by **label**, not
 sender. One module per source, registered in `src/parsers/__init__._MODULES`; a
-source with no registered parser is never fetched. Adding a source is: write
+source with no registered parser is never fetched. GradConnection closed in
+November 2026 (moved into SEEK); its label is retired, and `health.py` does
+not report a source whose label is gone. Adding a source is: write
 the module, add to `_MODULES`, add the label to `config.yaml`.
 
-**Prosple is the only email source that states a closing date on every
-listing** — it took the store from 23 rows with a deadline to 54, and the
-digest's "closing within 7 days" section from 2 to 28. It is also the one
+**Prosple states a closing date on most listings** — it took the store from
+23 rows with a deadline to 54, and the digest's "closing within 7 days"
+section from 2 to 28. Since 15 Nov 2026 its template says "Apply by …"
+instead of "Applications close …", states no location, and leaves about half
+its listings undated; most of its cards are now brokers (README "Sweep of
+2026-12-19"). It is also the one
 source that **cannot be gated on sender or subject**: the listings and the
 marketing share one From address, and the most alert-sounding subjects carry no
 jobs. `src/parsers/prosple.py` gates on structure instead (a link to a

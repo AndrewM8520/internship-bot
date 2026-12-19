@@ -37,7 +37,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1499 tests, ~45s
+./venv/bin/python -m pytest -q                     # 1566 tests, ~50s
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes
@@ -638,6 +638,9 @@ requests.
 Phase 5's last two sources, built 2026-08-14. Both had real mail sitting in the
 mailbox; the reason neither had been built is recorded below, and in Prosple's
 case it was wrong.
+
+*Since 15 Nov 2026 Prosple sends a different template: "Apply by …" deadlines,
+no location, and about half its listings undated. See "Sweep of 2026-12-19".*
 
 ### Prosple was never silent — it was misread
 
@@ -1481,6 +1484,64 @@ discipline and city (8 surfaced), the shape of the pay-to-intern brokers. It
 could not be confirmed from outside; he confirmed it ("it is a broker and
 I'm pretty sure they charge candidates"), so it is on `brokers.names`.
 
+### Sweep of 2026-12-19: three sources had drifted
+
+He asked for a sweep for parsers that no longer work and filters that new
+data could improve. He also said he currently has an internship and an
+engineering job, which is why he sends few marks (3 between 7 Nov and 19
+Dec), but still wants to see what is out there, and expects to apply for his
+next internship in 2027. Sparse marks are about his time, not the filters.
+
+**How it was measured.** The NAS copy at `data/jobs-nas.db` (16 Nov) plus a
+read-only fetch of every alert email since then: 313 messages, about 1,600
+listings, cached at `data/mail/20261219T020022Z/`. Each parser was scored on
+how often it left a field empty, against the October and November caches.
+
+| Source | What had happened | Fix |
+|---|---|---|
+| GradConnection | **Closed.** Last listings 9 Nov; on 27 Nov: "Grad opportunities have moved to SEEK!" Its notice then raised a false "parser has probably rotted" alarm in every digest. | Label retired in `config.yaml`; the parser and rows stay |
+| Prosple | **Template changed 15 Nov.** "Applications close …" became "Apply by 31 December 2026" and cards dropped their location. 0 of 138 listings had a deadline (97% in November), and the deadline line was stored as the location. | `_CLOSING_LINE` takes both wordings; the employer line is no longer read as a location |
+| Indeed | The casual alert sent only **sponsored** cards from 16 to 29 Nov (`/pagead/clk`, no `jk`): 10 messages parsed to zero. | Sponsored cards are grouped by `camk`, identified by content hash, linked to an Indeed search |
+| Adzuna | 11 runs from 30 Sep to 14 Nov hit a 503 page after the first query and lost the rest of the run (31 listings kept of ~470 on 14 Nov). | Two retries per page with backoff, six a run, not charged to the budget |
+
+Prosple no longer dates every listing: in December about half state no
+deadline, and most of what it sends is from the brokers already filed
+(Readygrad, Gradability, Premium Graduate Placements). The "only source with
+a deadline on every listing" claim elsewhere in this README is history now.
+
+**Robustness, found along the way:**
+
+- **The bot's downtime was read as a listing's silence.** A new round is
+  "silence, then a sighting"; with the store a month behind, 148 listings
+  came back as new rounds. Silence now leaves out any gap in the bot's own
+  runs beyond `dedupe.OUTAGE_GRACE_DAYS` (7), from `store.ingest_dates()`.
+  The same replay gives 68, each one absent for weeks while the bot ran.
+- **A mail source that stops receiving mail was invisible.** Nothing fails
+  and nothing is left to parse. `health.report` now adds a footer note after
+  `digest.mail_silent_after_days` (21) without mail, and ignores a source
+  whose label is retired.
+- **A norm migration moved interstate Adzuna rows into NSW.** Adzuna stores
+  the display text without the state its area array gave; "Ulverstone,
+  Central Coast" (Tasmania) became the NSW Central Coast in the v4 migration
+  and reached the digest. 4 of 662 display names do this. A migration no
+  longer changes an Adzuna row's state; a fresh fetch still corrects it.
+- **Year-less deadlines are read against the send date** (Prosple,
+  Macquarie). Read a month late, "Closes 27 Nov" became 27 Nov 2027.
+- `links.clean()` re-encodes the query values it decodes (no stored URL
+  changes). The digest no longer links to the Google Sheet while the sync is
+  off. "Future student" and communications-coordinator titles are filed
+  (relevance rules v7); ambassador roles are not, because MathWorks' "MATLAB
+  Student Ambassador" is engineering work.
+
+**Checked and left alone:** Seek, LinkedIn, Glassdoor and Macquarie parse as
+before. Seek's stored links are still raw `email.s.seek.com.au` trackers;
+the real job id never appears in the mail, and resolving the redirect would
+be a fetch this project does not make. A LinkedIn listing whose own location
+field contradicts its title ("Laboratory Assistant – Mackay", location "New
+South Wales") is not caught; it is rare. The LinkedIn full-text pass got a
+429 on its 4th request from the laptop; the NAS's `details:linkedin` rows
+will say how it fares there, and the footer note fires after 3 failed runs.
+
 ### Review of 2026-11-17: four decisions and one new reader
 
 He asked what would make the app better. The local store was last written on
@@ -1636,6 +1697,17 @@ measurement against a copy of the store.
 
 ### Waiting on the user
 
+- [ ] **A Seek search for what GradConnection carried** (2026-12-19). Grad
+      programs and internships moved to seek.com.au when GradConnection
+      closed. The existing Seek saved searches may already cover them; if
+      not, a saved search for engineering internships / graduate programs in
+      Sydney, emailed daily to the bot inbox, lands under `src/seek` with no
+      code change.
+- [ ] **Prosple's recommendations are mostly brokers now** (2026-12-19).
+      Its "based on your profile" mails are Readygrad / Gradability /
+      Premium Graduate Placements four cards in five. Updating the Prosple
+      profile's study area and locations may bring back the employer
+      programs it used to send.
 - [x] ~~`sudo loginctl enable-linger aj`~~ — **done.** `Linger=yes`; the timers
       no longer need a login session.
 - [x] ~~**Macquarie: the Gmail side.**~~ — **done.** The `src/macquarie`
