@@ -47,7 +47,6 @@ _SAFE_NAME = re.compile(r"[^A-Za-z0-9_.-]")
 class SourceStats:
     folder: str = ""
     messages_seen: int = 0
-    messages_parsed: int = 0
     listings: int = 0
     empty_messages: int = 0      # parsed to zero listings: the parser-rot signal
     #: A message the server would not hand over this run. It holds the
@@ -238,7 +237,6 @@ def _parse_raw(raw: bytes, source: str, today: date, stats: SourceStats) -> list
     except Exception as exc:                      # malformed MIME, keep going
         stats.error = f"unparseable message: {exc}"
         return []
-    stats.messages_parsed += 1
     try:
         jobs = parse_message(source, msg, today)
     except Exception as exc:

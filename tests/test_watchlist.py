@@ -16,11 +16,10 @@ from pathlib import Path
 import pytest
 
 from src.config import Config
-from src.digest import ChangedPage, changed_pages
+from src.digest import changed_pages
 from src.parsers import jobposting as jp
 from src.store import Store
 from src.watchlist import (
-    Employer,
     employers,
     fetchable,
     matches,

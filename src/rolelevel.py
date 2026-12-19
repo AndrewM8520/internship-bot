@@ -55,8 +55,6 @@ PROFESSIONAL = "professional"
 APPRENTICE = "apprentice"
 UNCLEAR = "unclear"
 
-LEVELS = (STUDENT, ENTRY, GRADUATE, PROFESSIONAL, APPRENTICE, UNCLEAR)
-
 #: The levels a first-year should actually be shown. Everything else stays in
 #: the sheet and out of the digest.
 SURFACED_LEVELS = (STUDENT, ENTRY)

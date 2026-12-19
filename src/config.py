@@ -51,13 +51,6 @@ class Config:
             node = node[part]
         return node
 
-    def require(self, path: str) -> Any:
-        sentinel = object()
-        value = self.get(path, sentinel)
-        if value is sentinel:
-            raise KeyError(f"config.yaml is missing required key: {path}")
-        return value
-
     @property
     def raw(self) -> dict[str, Any]:
         return self._data

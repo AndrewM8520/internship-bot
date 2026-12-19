@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
-from src.surfacing import age_stretch, aged, days_unseen, is_internship, listed_on
+from src.surfacing import age_stretch, aged, days_unseen, listed_on
 from src.textmatch import word_present as _word_present
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
@@ -88,10 +88,6 @@ class ScoreResult:
     @property
     def applicable(self) -> list[Factor]:
         return [f for f in self.factors if f.applicable]
-
-    @property
-    def inapplicable(self) -> list[Factor]:
-        return [f for f in self.factors if not f.applicable]
 
 
 class Scorer:

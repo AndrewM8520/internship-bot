@@ -63,9 +63,6 @@ TALEO = "taleo"
 SUCCESSFACTORS = "successfactors"
 IWORKFORNSW = "iworkfornsw"
 
-#: Only these four have adapters below.
-API_FAMILIES = (WORKDAY, GREENHOUSE, LEVER, SMARTRECRUITERS)
-
 _HOST_PATTERNS: tuple[tuple[str, str], ...] = (
     (r"\.myworkdayjobs\.com$", WORKDAY),
     (r"(^|\.)(job-boards|boards)\.greenhouse\.io$", GREENHOUSE),

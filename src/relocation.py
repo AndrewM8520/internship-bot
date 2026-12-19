@@ -40,8 +40,6 @@ PROVIDED = "provided"
 REFUSED = "refused"
 UNCLEAR = "unclear"
 
-LEVELS = (PROVIDED, REFUSED, UNCLEAR)
-
 #: Word boundaries are not decoration here. A first pass without them matched
 #: "housing" inside "Automated Warehousing" and "camp" inside "campaign", and
 #: a false `provided` is worse than a miss: it promotes a role he cannot

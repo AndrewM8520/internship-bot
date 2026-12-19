@@ -49,8 +49,6 @@ OFF_TOPIC = "off_topic"
 BROKER = "broker"
 UNCLEAR = "unclear"
 
-LEVELS = (RELEVANT, WATCHLIST, OFF_TOPIC, BROKER, UNCLEAR)
-
 #: Surfaced to the reader. `unclear` is filed: he asked for precision, and a
 #: listing that names neither his field nor a known employer usually is not.
 SURFACED_RELEVANCE = (RELEVANT, WATCHLIST)
