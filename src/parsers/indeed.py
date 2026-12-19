@@ -85,7 +85,7 @@ _POSTED_AGE = re.compile(
 #: Badges and calls to action, not listing fields.
 _BADGE = re.compile(
     r"^(?:easily\s+apply|responsive\s+employer|hiring\s+multiple\s+candidates|"
-    r"urgently\s+hiring|new|promoted|sponsored|apply\s+now|​|‌)$",
+    r"urgently\s+hiring|new|promoted|sponsored|apply\s+now|\u200b|\u200c)$",
     re.IGNORECASE,
 )
 #: Everything from here on is chrome. The last listing's block runs to the end
@@ -137,7 +137,7 @@ def _useful(lines: list[str]) -> list[str]:
     for line in lines:
         if _CHROME.match(line):
             break
-        if _BADGE.match(line) or not line.strip("​‌ "):
+        if _BADGE.match(line) or not line.strip("\u200b\u200c "):
             continue
         out.append(line)
     return out
