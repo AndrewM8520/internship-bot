@@ -40,7 +40,9 @@ from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 7
+#: 8 (2026-12-19, issue #7): the stored reason for an unclear listing says
+#: "my field", like the rest of the repo; bumped so stored rows get it too.
+RULES_VERSION = 8
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -328,7 +330,7 @@ class RelevanceClassifier:
         # traineeship on the word "financial" appearing in boilerplate, and
         # an unmatched listing lands in `unclear` anyway -- which is filed
         # too, but honestly labelled rather than confidently wrong.
-        return RelevanceResult(UNCLEAR, "names neither his field nor a known employer")
+        return RelevanceResult(UNCLEAR, "names neither my field nor a known employer")
 
 
 def classify_job(job, classifier: RelevanceClassifier) -> RelevanceResult:
