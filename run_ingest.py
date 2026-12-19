@@ -382,6 +382,7 @@ def main(argv=None) -> int:
                 "dedupe.new_round_gap_days", DEFAULT_ROUND_GAP_DAYS)),
             round_gap_days_dated=int(config.get(
                 "dedupe.new_round_gap_days_dated", DEFAULT_ROUND_GAP_DAYS_DATED)),
+            run_dates=store.ingest_dates(),
         )
 
         touched = result.to_insert + result.to_update

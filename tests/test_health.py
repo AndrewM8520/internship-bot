@@ -204,3 +204,11 @@ class TestSilentMailbox:
         run(store, "seek", 60, messages=3, listings=20)
         run(store, "seek", 1, messages=0)
         assert health.report(store, config, today=TODAY).notes == []
+
+
+def test_ingest_dates_are_the_distinct_days_with_a_live_fetch(store):
+    """What dedupe measures a listing's silence against."""
+    run(store, "seek", 3, messages=1)
+    run(store, "adzuna", 3, listings=10)
+    run(store, "seek", 1, messages=0)
+    assert store.ingest_dates() == [TODAY - timedelta(days=3), TODAY - timedelta(days=1)]

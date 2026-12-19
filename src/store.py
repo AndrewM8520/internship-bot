@@ -357,6 +357,15 @@ class Store:
         )
         return [dict(row) for row in cur.fetchall()]
 
+    def ingest_dates(self) -> list[date]:
+        """Every day a live fetch was recorded, oldest first. A replay
+        records none, so these are the days the bot was actually looking --
+        what dedupe.starts_new_round measures a listing's silence against."""
+        cur = self.conn.execute(
+            "SELECT DISTINCT substr(run_at, 1, 10) FROM source_runs ORDER BY 1"
+        )
+        return [date.fromisoformat(row[0]) for row in cur.fetchall()]
+
     def get_meta(self, key: str) -> str | None:
         row = self.conn.execute(
             "SELECT value FROM meta WHERE key = ?", (key,)

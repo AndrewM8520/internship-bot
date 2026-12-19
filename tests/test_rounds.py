@@ -115,6 +115,45 @@ class TestWhatCountsAsANewRound:
         assert not self.new(stored, fresh(APPLIED))
 
 
+class TestTheBotsOwnDowntimeIsNotSilence:
+    """Silence is measured while the bot was looking. Replayed on a store
+    last run 16 Nov, a 19 Dec ingest turned 148 listings into new rounds --
+    they had not gone quiet, the NAS had."""
+
+    LAST_RUN = date(2026, 11, 16)
+    BACK = date(2026, 12, 19)
+
+    def test_a_listing_seen_on_the_last_run_before_an_outage_is_the_same_round(self):
+        stored = job(first_seen=date(2026, 9, 1), last_seen=self.LAST_RUN)
+        assert not starts_new_round(stored, fresh(self.BACK), 21,
+                                    previous_run=self.LAST_RUN)
+
+    def test_without_run_history_the_old_rule_stands(self):
+        stored = job(first_seen=date(2026, 9, 1), last_seen=self.LAST_RUN)
+        assert starts_new_round(stored, fresh(self.BACK), 21)
+
+    def test_real_silence_before_the_outage_still_counts(self):
+        """Gone for 25 days while the bot ran, then the bot was off: still a
+        listing that came down and went back up."""
+        stored = job(first_seen=date(2026, 9, 1), last_seen=date(2026, 10, 22))
+        assert starts_new_round(stored, fresh(self.BACK), 21,
+                                previous_run=self.LAST_RUN)
+
+    def test_the_normal_cadence_changes_nothing(self):
+        """A run two days before this one is no outage: the full gap counts."""
+        stored = job(last_seen=APPLIED)
+        seen = APPLIED + timedelta(days=21)
+        assert starts_new_round(stored, fresh(seen), 21,
+                                previous_run=seen - timedelta(days=2))
+
+    def test_reconcile_reads_the_previous_run_from_the_run_dates(self):
+        stored = job(first_seen=date(2026, 9, 1), last_seen=self.LAST_RUN)
+        runs = [date(2026, 11, 14), self.LAST_RUN, self.BACK]
+        (merged,) = reconcile([fresh(self.BACK)], [stored], threshold=0.85,
+                              run_dates=runs).to_update
+        assert merged.round_started is None
+
+
 class TestTheMerge:
     def merge(self, stored, incoming):
         (merged,) = reconcile([incoming], [stored], threshold=0.85).to_update

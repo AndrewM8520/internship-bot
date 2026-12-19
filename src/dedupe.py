@@ -19,6 +19,8 @@ specifically to show cross-posting.
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -239,10 +241,16 @@ def find_duplicate_pairs(
 
 DEFAULT_ROUND_GAP_DAYS = 21
 DEFAULT_ROUND_GAP_DAYS_DATED = 10
+#: The longest break between the bot's own runs that is still its normal
+#: cadence (Mon/Wed/Fri/Sat, plus a missed run or two). Any longer and the
+#: excess is downtime, which is not the listing's silence. See
+#: starts_new_round.
+OUTAGE_GRACE_DAYS = 7
 
 
 def starts_new_round(existing: Job, fresh: Job, gap_days: int,
-                     dated_gap_days: int = DEFAULT_ROUND_GAP_DAYS_DATED) -> bool:
+                     dated_gap_days: int = DEFAULT_ROUND_GAP_DAYS_DATED,
+                     previous_run: date | None = None) -> bool:
     """Is `fresh` the same position OPENED AGAIN, rather than the same ad?
 
     Same employer, same title, so it lands on the stored row -- and what he
@@ -268,12 +276,21 @@ def starts_new_round(existing: Job, fresh: Job, gap_days: int,
     While the stored deadline is still ahead it is the same round whatever
     else is true, and a fresh listing repeating a deadline that has passed is
     a stale alert. 0 for either gap switches that signal off.
+
+    Silence only counts while the bot was looking. `previous_run` is the
+    newest ingest before this sighting; a break longer than the normal
+    cadence (`OUTAGE_GRACE_DAYS`) is the bot's downtime, not the listing's,
+    and is taken off. Without that, a month with the NAS off turned every
+    listing seen again into a new round: replayed on a store last run 16 Nov,
+    148 old listings came back as new on 19 Dec.
     """
     seen = fresh.last_seen or fresh.first_seen
     last = existing.last_seen or existing.first_seen
     if seen is None or last is None:
         return False
     silence = (seen - last).days
+    if previous_run is not None and last <= previous_run < seen:
+        silence -= max(0, (seen - previous_run).days - OUTAGE_GRACE_DAYS)
     old = existing.closing_date
     if old is not None:
         if old >= seen:
@@ -292,9 +309,15 @@ def reconcile(
     threshold: float = 0.85,
     round_gap_days: int = DEFAULT_ROUND_GAP_DAYS,
     round_gap_days_dated: int = DEFAULT_ROUND_GAP_DAYS_DATED,
+    run_dates: Iterable[date] = (),
 ) -> DedupeResult:
-    """Stages 0-2. Returns rows to insert and rows to update in place."""
+    """Stages 0-2. Returns rows to insert and rows to update in place.
+
+    `run_dates` are the days the bot has fetched live (store.ingest_dates),
+    so a new round is not read into the bot's own downtime.
+    """
     survivors, stats = collapse_intra_run(incoming, threshold)
+    runs = sorted(set(run_dates))
 
     source_index: dict[str, Job] = {}
     company_index: dict[str, list[Job]] = {}
@@ -337,7 +360,8 @@ def reconcile(
 
         target = claimed.get(match.id, match)
         merged = _merge_onto_existing(target, job, round_gap_days,
-                                      round_gap_days_dated)
+                                      round_gap_days_dated,
+                                      _previous_run(runs, job))
         claimed[match.id] = merged
         for sid in merged.source_id_set:
             source_index[sid] = merged
@@ -346,9 +370,19 @@ def reconcile(
     return result
 
 
+def _previous_run(runs: list[date], fresh: Job) -> date | None:
+    """The newest run strictly before `fresh` was seen, from sorted dates."""
+    seen = fresh.last_seen or fresh.first_seen
+    if seen is None or not runs:
+        return None
+    i = bisect_left(runs, seen)
+    return runs[i - 1] if i else None
+
+
 def _merge_onto_existing(existing: Job, fresh: Job,
                          round_gap_days: int = DEFAULT_ROUND_GAP_DAYS,
                          round_gap_days_dated: int = DEFAULT_ROUND_GAP_DAYS_DATED,
+                         previous_run: date | None = None,
                          ) -> Job:
     """Refresh computed fields from `fresh` while keeping the stored identity.
 
@@ -376,7 +410,8 @@ def _merge_onto_existing(existing: Job, fresh: Job,
     # position opened again? If so the round's facts are the fresh listing's.
     # The old deadline described a round that is over, and keeping it would
     # leave the row expired; a new round that states none has none.
-    if starts_new_round(existing, fresh, round_gap_days, round_gap_days_dated):
+    if starts_new_round(existing, fresh, round_gap_days, round_gap_days_dated,
+                        previous_run):
         existing.round_started = fresh.last_seen or fresh.first_seen
         existing.closing_date = fresh.closing_date
 
