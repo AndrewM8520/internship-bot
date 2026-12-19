@@ -1,6 +1,6 @@
 """Internships first, and for longer (DECIDED 2026-11-17).
 
-His request: "sort the digest email into internships and non internships,
+My request: "sort the digest email into internships and non internships,
 and add some slight priority to the internships (they could stay longer or
 something like that)". Two things follow from it and both are tested here:
 
@@ -193,7 +193,7 @@ def test_an_internship_is_new_for_longer_in_the_new_listings_email(store):
 
 
 def _factor(name: str, **kw):
-    """Against the real config.yaml: the steps are his, and so is the 1.5."""
+    """Against the real config.yaml: the steps are mine, and so is the 1.5."""
     scorer = Scorer(load_config(), today=TODAY)
     base = dict(title="Engineering Intern", company="Arup", company_norm="arup",
                 location_bucket="sydney_metro", source="adzuna",

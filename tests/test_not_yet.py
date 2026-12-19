@@ -2,7 +2,7 @@
 
 Measured on the first week of marks (2026-09-26..28): five marks, four of
 them skips, every one on a listing the eligibility classifier had called
-`unknown` from a teaser. He was declining them because they wanted a later
+`unknown` from a teaser. I was declining them because they wanted a later
 year -- and `skip` hides a listing for good, next year's round of the same
 program included. `not yet` hides it for the calendar year it was said in and
 then offers it again.
@@ -86,7 +86,7 @@ class TestTheWord:
         assert f"subject=notyet%20{job.id[:8]}" in link
         assert marks.parse(f"notyet {job.id[:8]}")[0].status == "not_yet"
 
-    def test_he_sees_two_words_and_the_subject_carries_one(self):
+    def test_i_see_two_words_and_the_subject_carries_one(self):
         assert marks.label("notyet") == "not yet"
         assert marks.word_for("not_yet") == "not yet"
         assert marks.word_for("not_interested") == "skip"
@@ -106,7 +106,7 @@ class TestTheDate:
 
     def test_rereading_an_old_mark_does_not_move_the_date_back(self, store):
         """A replayed cache re-applies last year's message. The hold must
-        still be timed from the newest thing he said."""
+        still be timed from the newest thing I said."""
         job = add(store)
         mark(store, job, when=NEXT_YEAR)
         mark(store, job, when=MARKED)
@@ -172,7 +172,7 @@ class TestComingBack:
 
     def test_offered_again_next_year_in_its_own_section(self, store, config):
         job = self._returned(store)
-        # He marked it from a digest, so the digest has shown it before. That
+        # I marked it from a digest, so the digest has shown it before. That
         # must not be what keeps it out.
         store.record_alert(job.id, MARKED, "digest")
         digest = build(store, config, today=NEXT_YEAR, since=NEXT_YEAR - timedelta(days=7))
@@ -234,7 +234,7 @@ class TestNextYearsRoundLandsOnLastYearsRow:
         merged = self._pair(date(2026, 10, 3), date(2027, 4, 1))
         assert merged.closing_date == date(2027, 4, 1)
         assert merged.last_seen == NEXT_YEAR
-        # And what he said about it is untouched.
+        # And what I said about it is untouched.
         assert (merged.status, merged.status_date) == ("not_yet", MARKED)
 
     def test_an_earlier_one_never_does(self):
@@ -248,7 +248,7 @@ class TestNextYearsRoundLandsOnLastYearsRow:
 
 
 class TestHeIsToldWhatHisMarksDid:
-    """He reads the emails and nothing else, and a mark is sent to a mailbox
+    """I read the emails and nothing else, and a mark is sent to a mailbox
     nothing replies from."""
 
     def test_the_digest_counts_marks_since_the_last_one(self, store, config):

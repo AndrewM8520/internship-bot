@@ -1,9 +1,9 @@
 """`applied` answers a ROUND, not a listing.
 
-He applied, did not get it, and the employer opens the same position again
--- same employer, same title, so it lands on the row he marked. He wants to
-hear about that, whether it is six weeks or a year later, and he does not
-want to be reminded of the round he has already applied to.
+I applied, did not get it, and the employer opens the same position again
+-- same employer, same title, so it lands on the row I marked. I want to
+hear about that, whether it is six weeks or a year later, and I do not
+want to be reminded of the round I have already applied to.
 """
 
 from datetime import date, timedelta
@@ -68,7 +68,7 @@ class TestWhatCountsAsANewRound:
 
     def test_a_rolling_deadline_on_a_running_ad_is_not_a_round(self):
         """EY's vacationer program, from the store: deadline 17 Aug, still
-        advertised every week, and on 26 Sep the listing said 16 Oct. He has
+        advertised every week, and on 26 Sep the listing said 16 Oct. I have
         applied; nothing reopened."""
         stored = job(closing_date=date(2026, 8, 17), last_seen=date(2026, 9, 23))
         incoming = fresh(date(2026, 9, 26), closing_date=date(2026, 10, 16))
@@ -159,7 +159,7 @@ class TestTheMerge:
         (merged,) = reconcile([incoming], [stored], threshold=0.85).to_update
         return merged
 
-    def test_the_row_takes_the_new_rounds_facts_and_keeps_what_he_said(self):
+    def test_the_row_takes_the_new_rounds_facts_and_keeps_what_i_said(self):
         stored = job(closing_date=DEADLINE, status="applied",
                      applied_date=APPLIED, status_date=APPLIED)
         merged = self.merge(stored, fresh(REOPENED, closing_date=date(2027, 3, 1)))
@@ -253,7 +253,7 @@ class TestEndToEnd:
     def _applied_then_reopened(self, store, new_deadline):
         mine = job(closing_date=DEADLINE)
         store.insert(mine)
-        store.record_alert(mine.id, APPLIED, "digest")      # he saw it...
+        store.record_alert(mine.id, APPLIED, "digest")      # I saw it...
         store.record_alert(mine.id, APPLIED, "urgent")      # ...and was alerted
         marks.apply(store, marks.parse(f"applied {mine.id[:8]}"), when=APPLIED)
         store.conn.commit()
@@ -263,7 +263,7 @@ class TestEndToEnd:
         store.conn.commit()
         return store.get(mine.id)
 
-    def test_no_reminder_for_the_round_he_applied_to(self, store, config):
+    def test_no_reminder_for_the_round_i_applied_to(self, store, config):
         mine = job(closing_date=DEADLINE)
         store.insert(mine)
         marks.apply(store, marks.parse(f"applied {mine.id[:8]}"), when=APPLIED)

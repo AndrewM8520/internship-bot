@@ -1,4 +1,4 @@
-"""Is this role in his field?
+"""Is this role in my field?
 
 The third gate, and the last one. There are three independent ways a listing
 can be wrong for this reader, and each gate alone lets the others through:
@@ -16,9 +16,9 @@ The obvious implementation, "require a discipline keyword", drops real work.
 `Internship (Grid Solutions)` at Siemens Energy contains no discipline word
 at all: the field is implied by the employer. Hence two escape hatches:
 
-  * a listing at a watchlist employer (PLAN.md s6 -- Cochlear, Siemens, ABB,
+  * a listing at a watchlist employer (docs/plan.md s6 -- Cochlear, Siemens, ABB,
     Thales…) is relevant by definition. That list exists precisely because
-    those companies do the work he wants.
+    those companies do the work I want.
   * only an explicit OFF-topic signal rejects. Silence is `unclear`, which is
     filed rather than surfaced, but is a separate verdict in the sheet so the
     cost of the gate stays visible instead of vanishing.
@@ -49,14 +49,12 @@ OFF_TOPIC = "off_topic"
 BROKER = "broker"
 UNCLEAR = "unclear"
 
-LEVELS = (RELEVANT, WATCHLIST, OFF_TOPIC, BROKER, UNCLEAR)
-
-#: Surfaced to the reader. `unclear` is filed: he asked for precision, and a
-#: listing that names neither his field nor a known employer usually is not.
+#: Surfaced to the reader. `unclear` is filed: I want precision, and a
+#: listing that names neither my field nor a known employer usually is not.
 SURFACED_RELEVANCE = (RELEVANT, WATCHLIST)
 
 #: Beyond config's keywords.discipline: the physical-work vocabulary of the
-#: informal market (PLAN.md s2.2), which rarely says "mechatronics".
+#: informal market (docs/plan.md s2.2), which rarely says "mechatronics".
 _EXTRA_INCLUDE = (
     r"workshop", r"\blab\b", r"laborator", r"fabricat", r"machin(?:ing|ist)",
     r"assembly", r"\bdraft", r"\bdrawing", r"technical officer", r"\bmaker\b",
@@ -90,14 +88,14 @@ _EXTRA_INCLUDE = (
 #:                    stays in (DECIDED 2026-08-12).
 #:   sales         -- "Technical Sales Engineering Intern" is a real internship
 #:                    (and \bsales\b is already a title exclude for the rest).
-#:   trade/workshop/lab assistant -- the informal market PLAN.md s2.2 targets.
+#:   trade/workshop/lab assistant -- the informal market docs/plan.md s2.2 targets.
 _TITLE_VETO = (
     r"\badministration\b", r"\badministrative\b", r"\badmin\b",
     r"business administrat", r"\breceptionist\b", r"\bpayroll\b",
     r"phlebotom", r"\bpathology\b", r"patient care", r"\bdental\b",
     r"\bteacher\b", r"\bassessor\b", r"specimen reception", r"data entry",
     # DECIDED 2026-10-18: production/assembly work counts only when it is
-    # technical. His casual searches also caught furniture assembly, flat-pack
+    # technical. My casual searches also caught furniture assembly, flat-pack
     # installers and factory packing lines, each of which passed on
     # `assembl` / `production operator`. Whole words: `packaging` (a machine
     # technician's line) is not `packing`.
@@ -123,7 +121,7 @@ _TITLE_VETO = (
 #: Not the workshop a facilitator runs.
 _VETO_OVERRIDE = (r"\bworkshop\b(?!\s+facilitator)",)
 
-#: Explicitly NOT his field. Matched against the title first, because a
+#: Explicitly NOT my field. Matched against the title first, because a
 #: description can mention "our engineering team" on a hospitality ad.
 _DEFAULT_EXCLUDE = (
     r"\bchef\b", r"\bcuisine\b", r"barista", r"waiter", r"waitress",
@@ -133,7 +131,7 @@ _DEFAULT_EXCLUDE = (
     r"\bteacher\b", r"teaching", r"\btutor\b", r"childcare", r"\bnanny\b",
     r"\baccount(?:ant|ing)\b", r"\baudit", r"\btax\b", r"\bbanking\b",
     r"\bfinance\b", r"\bfinancial\b", r"\binvestment\b", r"\bactuar",
-    # `lawyers?`: "Junior Wills & Estate Lawyers" was shown to him, and
+    # `lawyers?`: "Junior Wills & Estate Lawyers" was shown to me, and
     # skipped, in October -- `\blaw\b` does not match it, and the snippet
     # said "engineer".
     r"\blaw\b", r"\blawyers?\b", r"\blegal\b", r"paralegal", r"\bsolicitor\b",
@@ -146,16 +144,16 @@ _DEFAULT_EXCLUDE = (
 )
 
 
-#: DECIDED 2026-10-18, his words: "less civil roles as that isn't my focus...
+#: DECIDED 2026-10-18, my words: "less civil roles as that isn't my focus...
 #: mechanical, electrical / electronic and software / computer science". So a
 #: title that names the CIVIL family of disciplines is filed, even though it
 #: says "engineer". Checked before the watchlist hatch, like the veto above:
 #: WSP's "Summer Internship - Civil - Geotechnical" is not silent about field.
 #:
-#: Disciplines, never industries. He clarified the same day: "I'd still like
+#: Disciplines, never industries. I clarified the same day: "I'd still like
 #: roles in mining or energy... that's more the industry than the role". So
 #: mining, energy, resources, chemical and petroleum are NOT here -- "Field
-#: Service Engineer - Mining" is his. `hydraulic` and `rail` are out too:
+#: Service Engineer - Mining" is mine. `hydraulic` and `rail` are out too:
 #: both are mechanical as often as civil ("Hydraulic Trades Assistant" at a
 #: vehicle workshop).
 _OTHER_DISCIPLINES = (
@@ -290,7 +288,7 @@ class RelevanceClassifier:
                     f'civil unless it says otherwise',
                 )
 
-        # A watchlist employer is relevant whatever the ad says. PLAN.md s6's
+        # A watchlist employer is relevant whatever the ad says. docs/plan.md s6's
         # list is the answer to "who does the work I want". Matched through
         # src/watchlist.py, so this reader and src/score.py cannot answer the
         # same question differently: raw containment here made "abbott" a

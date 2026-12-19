@@ -2,7 +2,7 @@
 Description=internship-bot weekly digest (Saturday 09:00)
 
 [Timer]
-# PLAN.md s12: Saturday 9:00 AM, so it can be acted on Sunday.
+# docs/plan.md s12: Saturday 9:00 AM, so it can be acted on Sunday.
 OnCalendar=Sat *-*-* 09:00
 
 # If the PC was off on Saturday, the digest arrives when you next boot --

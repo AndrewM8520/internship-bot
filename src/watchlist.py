@@ -1,6 +1,6 @@
 """The employer watchlist, read once and shared by everything that needs it.
 
-PLAN.md s6's list of ~19 employers is consumed by three unrelated things, and
+docs/plan.md s6's list of ~19 employers is consumed by three unrelated things, and
 before Phase 9 two of them read config.yaml directly and independently:
 
   * src/score.py    -- a flat scoring bonus for a watchlist employer

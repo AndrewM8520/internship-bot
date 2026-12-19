@@ -8,7 +8,7 @@ That number is what decides whether snippet-based classification is worth
 keeping or whether eligibility has to wait for the GradConnection and Prosple
 email sources in Phase 4.
 
-The listing sections mirror PLAN.md s9's digest structure so that Phase 7 is a
+The listing sections mirror docs/plan.md s9's digest structure so that Phase 7 is a
 formatting change rather than a redesign.
 """
 
@@ -124,7 +124,7 @@ def print_mail_summary(stats) -> None:
 
     The column that matters is `empty` -- messages that arrived and parsed to
     zero listings. Email templates are the part of this system guaranteed to
-    break eventually (PLAN.md s14), and when one does it does not raise: the
+    break eventually (docs/plan.md s14), and when one does it does not raise: the
     parser just quietly finds nothing. A non-zero `empty` count against a
     label that used to produce listings is the early warning.
     """
@@ -145,7 +145,7 @@ def print_mail_summary(stats) -> None:
     if stats.per_source:
         print(f"  {'label':<22}{'msgs':>6}{'listings':>10}{'empty':>7}   uids")
         print(f"  {_rule('-')[:60]}")
-    for source, source_stats in sorted(stats.per_source.items()):
+    for _source, source_stats in sorted(stats.per_source.items()):
         empty = str(source_stats.empty_messages)
         if source_stats.empty_messages and not source_stats.listings:
             empty = _c(empty, RED)          # parser produced nothing at all
@@ -191,12 +191,13 @@ def print_details_summary(stats, before: dict, state) -> None:
         was, now = before.get(job.id), state(job)
         if was and was != now:
             moved = ", ".join(f"{label} {a} -> {b}"
-                              for label, a, b in zip(labels, was, now) if a != b)
+                              for label, a, b in zip(labels, was, now, strict=True)
+                              if a != b)
             print(f"    {(job.company or '?')[:24]} — {job.title[:50]}: {moved}")
 
 
 def print_watchlist_summary(stats) -> None:
-    """Per-employer careers-page check (PLAN.md s6).
+    """Per-employer careers-page check (docs/plan.md s6).
 
     Two columns carry the signal and they are not the same question:
 
@@ -300,7 +301,7 @@ def print_sheet_summary(stats) -> None:
 
 
 def print_marks_summary(stats) -> None:
-    """His mark emails (src/ingest/marks.py). Silent when there were none:
+    """My mark emails (src/ingest/marks.py). Silent when there were none:
     most runs have none, and a heading over nothing is noise."""
     if stats is None or not (stats.messages_seen or stats.error):
         return
@@ -391,9 +392,9 @@ def print_eligibility_diagnostics(jobs: list[Job]) -> None:
         # A watchlist-only run reaches here. Blaming snippets when every
         # description was complete would misread the one case where the
         # classifier had everything it needed and the ad still said nothing.
-        print(_c(f"  Every description was complete, so this is not a data "
-                 f"problem: these\n  listings genuinely state no year level. "
-                 f"`unknown` is the honest answer.", DIM))
+        print(_c("  Every description was complete, so this is not a data "
+                 "problem: these\n  listings genuinely state no year level. "
+                 "`unknown` is the honest answer.", DIM))
 
 
 def print_listings(jobs: list[Job], *, limit: int | None = None) -> None:
@@ -428,7 +429,7 @@ def print_listings(jobs: list[Job], *, limit: int | None = None) -> None:
         }
         detail = ", ".join(f"{n} {v}" for v, n in by_verdict.items() if n)
         print(_c(f"  FILED FOR 2028  ({len(filed)}) — {detail}", GREY))
-        print(_c("  Kept in the store as the reconnaissance calendar (PLAN.md s2.3), "
+        print(_c("  Kept in the store as the reconnaissance calendar (docs/plan.md s2.3), "
                  "excluded from the digest.", DIM))
 
 

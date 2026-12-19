@@ -1,6 +1,6 @@
 """Year-level eligibility classification.
 
-The heaviest single component in the system (PLAN.md s2), and the one where
+The heaviest single component in the system (docs/plan.md s2), and the one where
 the obvious implementation is actively harmful. All three of these contain the
 literal string "penultimate year":
 
@@ -8,12 +8,12 @@ literal string "penultimate year":
     "not restricted to penultimate year students"               -> open
     "if you are beyond your penultimate year, see our graduate"  -> open
 
-Naive substring matching labels all three `penultimate_only`, and PLAN.md s9
+Naive substring matching labels all three `penultimate_only`, and docs/plan.md s9
 excludes that class from the digest entirely -- so the single most valuable
 listing type is exactly the one a naive classifier destroys. Hence the
 sentence-scoped negation pass in _match_signals().
 
-Two further departures from PLAN.md s8.1, both deliberate:
+Two further departures from docs/plan.md s8.1, both deliberate:
 
 * `final_year` is its own verdict rather than being folded into
   `penultimate_only`. They are different cohorts reachable in different years
@@ -24,7 +24,7 @@ Two further departures from PLAN.md s8.1, both deliberate:
   go stale, and they silently miss "graduating in 2029 or 2030" -- a listing
   the user IS eligible for.
 
-Output is a verdict plus a separate confidence, because PLAN.md's single
+Output is a verdict plus a separate confidence, because docs/plan.md's single
 `unclear` value was conflating "genuinely soft-gated, go read it" (rare, high
 value) with "I could not tell" (common, low value).
 """

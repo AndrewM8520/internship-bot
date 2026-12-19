@@ -5,7 +5,7 @@
     ./venv/bin/python tools/watchlist_probe.py --url https://... --name cochlear
     ./venv/bin/python tools/watchlist_probe.py --all --stability
 
-This is the same rule the README applies to Glassdoor -- *test it before
+This is the same rule the design notes apply to Glassdoor -- *test it before
 building it*. Two questions decide whether an employer is worth checking, and
 neither can be answered by looking at the URL:
 
@@ -37,15 +37,8 @@ import requests
 from src.config import load_config
 from src.ingest.watchlist import USER_AGENT, RobotsCache
 from src.parsers import jobposting
+from src.report import BOLD, DIM, GREEN, RED, YELLOW, _c
 from src.watchlist import Employer, employers
-
-GREEN, YELLOW, RED, DIM, BOLD, RESET = (
-    "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
-)
-
-
-def _c(text, colour):
-    return f"{colour}{text}{RESET}" if sys.stdout.isatty() else str(text)
 
 
 def _get(session, url, *, method="GET", json_body=None, params=None, timeout=20):

@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from src.parsers import glassdoor, parse_message
-from src.parsers.redact import find_leaks
 
 FIXTURES = Path(__file__).parent / "fixtures" / "email" / "glassdoor"
 ALL = sorted(FIXTURES.glob("*.eml"))

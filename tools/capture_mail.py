@@ -5,7 +5,7 @@
     python tools/capture_mail.py --list            # show every folder Gmail exposes
     python tools/capture_mail.py --label src/seek --limit 5 --out tests/fixtures/email
 
-PLAN.md s10: "Save real alert emails as fixtures from day one. When a parser
+docs/plan.md s10: "Save real alert emails as fixtures from day one. When a parser
 breaks in four months, a fixture directory is the difference between a
 ten-minute fix and an afternoon re-deriving what the email used to look like."
 

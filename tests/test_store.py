@@ -56,7 +56,7 @@ def test_insert_and_read_roundtrip(store):
 
 
 def test_rerun_never_clobbers_user_owned_columns(store):
-    """The core guarantee of PLAN.md s7."""
+    """The core guarantee of docs/plan.md s7."""
     job = _job()
     store.insert(job)
     store.conn.commit()
@@ -236,7 +236,7 @@ def test_merge_does_not_overwrite_existing_user_data(store):
     assert got.notes == "mine"
 
 
-def test_a_merged_status_keeps_the_day_he_said_it(store):
+def test_a_merged_status_keeps_the_day_i_said_it(store):
     """`not yet` is timed from status_date, and a missing date reads as "this
     year" -- so a status rescued WITHOUT its date was held for ever."""
     from src.surfacing import is_held
@@ -256,7 +256,7 @@ def test_a_merged_status_keeps_the_day_he_said_it(store):
     assert not is_held(got, date(2027, 1, 1))       # the hold ends with the year
 
 
-def test_a_merge_carries_what_he_has_already_been_shown(store):
+def test_a_merge_carries_what_i_have_already_been_shown(store):
     """alerts_sent is keyed on the job id. Left behind on the dropped row,
     a listing a digest had shown came back as never seen."""
     keep = _job(source_ids="adzuna:1")

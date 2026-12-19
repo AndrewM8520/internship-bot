@@ -1,8 +1,8 @@
 """Marking a listing from the digest email (src/marks.py, src/ingest/marks.py).
 
-He reads only the emails, so the emails have to carry the decision back.
+I read only the emails, so the emails have to carry the decision back.
 Three properties matter: a reply that quotes the whole digest must not mark
-anything the quote contains; nobody but him can mark; and a mark set by
+anything the quote contains; nobody but me can mark; and a mark set by
 email must survive the next sheet sync.
 """
 
@@ -438,7 +438,7 @@ class TestSheetDoesNotRevertAMark:
         SheetSync(sheet, store).sync()
         marks.apply(store, marks.parse(f"later {job.id[:8]}"))
         SheetSync(sheet, store).sync()
-        # He types over it on the phone.
+        # I type over it on the phone.
         row = next(r for r in sheet.grid[1:] if r[0] == job.id)
         row[HEADERS.index("status")] = "rejected"
         row[HEADERS.index("notes")] = "no reply"
@@ -460,7 +460,7 @@ class TestSheetDoesNotRevertAMark:
         assert _cell(sheet, job.id, "applied_date") == ""
 
     def test_rows_the_push_never_recorded_behave_as_before(self, store):
-        # A sheet that predates the mirror table: its cells are still his.
+        # A sheet that predates the mirror table: its cells are still mine.
         job = add(store)
         grid = [list(HEADERS), [str(v) for v in job_row(job)]]
         grid[1][HEADERS.index("status")] = "applied"

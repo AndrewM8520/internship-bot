@@ -1,0 +1,8 @@
+[tool.ruff]
+target-version = "py312"
+extend-exclude = ["venv"]
+
+[tool.ruff.lint]
+# pyflakes, pycodestyle's error checks and bugbear: the rules that find real
+# mistakes. Style is left alone; the code is formatted by hand.
+select = ["E4", "E7", "E9", "F", "B"]

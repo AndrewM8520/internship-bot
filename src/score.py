@@ -19,7 +19,7 @@ cost a job rank.
 
 Both halves exist because of what Adzuna does not return. It provides no
 closing date at all, so closing_urgency -- the second-heaviest weight in
-PLAN.md s8.2 -- has no data on 100% of Phase 1 rows. As a bonus factor that
+docs/plan.md s8.2 -- has no data on 100% of Phase 1 rows. As a bonus factor that
 costs those rows nothing; as a plain weighted term scored zero it would put
 every Adzuna row at a permanent 20-point deficit to every GradConnection row
 once email sources arrive in Phase 4.
@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from src.models import Job
-from src.surfacing import age_stretch, aged, days_unseen, is_internship, listed_on
+from src.surfacing import age_stretch, aged, days_unseen, listed_on
 from src.textmatch import word_present as _word_present
 from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
@@ -88,10 +88,6 @@ class ScoreResult:
     @property
     def applicable(self) -> list[Factor]:
         return [f for f in self.factors if f.applicable]
-
-    @property
-    def inapplicable(self) -> list[Factor]:
-        return [f for f in self.factors if not f.applicable]
 
 
 class Scorer:
@@ -206,9 +202,9 @@ class Scorer:
         )
 
     def _relocation(self, job: Job) -> Factor:
-        """Can he afford to be there? Separate from whether he wants to be.
+        """Can I afford to be there? Separate from whether I want to be.
 
-        PLAN.md s12 records "interstate relocation: yes", and that was about
+        docs/plan.md s12 records "interstate relocation: yes", and that was about
         WILLINGNESS. 659 of 876 stored rows are outside commuting range
         (measured 2026-08-14), and an unpaid interstate internship is a bill
         rather than an opportunity.
@@ -218,7 +214,7 @@ class Scorer:
         regional > interstate preference, which is a different judgement. And
         it is a BONUS, so it is additive: a flat +/- in points that does not
         get renormalised away. Folded into `location` at weight 0.10 the
-        entire effect was under 5 points, which is not the answer he asked
+        entire effect was under 5 points, which is not the answer I asked
         for.
 
           says it pays  -> a real boost; effectively it becomes affordable
@@ -228,12 +224,12 @@ class Scorer:
 
         Penalising silence is a deliberate departure from how this project
         treats missing data everywhere else -- an absent closing date costs
-        nothing, an unstated year level stays `unknown`. He was asked directly
-        and chose it with the trade-off stated: only 16 of 876 rows mention
-        relocation at all and none of those had a complete description, so
-        silence usually means the snippet ran out rather than that the
-        employer will not pay. The cost is that a real interstate opportunity
-        which simply did not say so ranks low.
+        nothing, an unstated year level stays `unknown`. I chose it with the
+        trade-off stated: only 16 of 876 rows mention relocation at all and
+        none of those had a complete description, so silence usually means
+        the snippet ran out rather than that the employer will not pay. The
+        cost is that a real interstate opportunity which simply did not say
+        so ranks low.
 
         What keeps that honest is that it is a score, not a filter. Nothing is
         hidden, nothing is deleted, the row keeps its place in the sheet, and
@@ -297,13 +293,13 @@ class Scorer:
         return Factor("freshness", value, weight, True, f"not seen for {unseen}d")
 
     def _recency(self, job: Job) -> Factor:
-        """Newly listed roles first (DECIDED 2026-11-13, his words: "it's
+        """Newly listed roles first (DECIDED 2026-11-13, my words: "it's
         better to apply when they just come out").
 
-        Six weeks of his marks, read against what the emails had shown him:
-        of 20 urgent alerts -- each a deadline inside five days -- he applied
-        to 2 and skipped or deferred 16, and by then, as he put it, "the
-        positions are usually filled". What he applied to, he had mostly
+        Six weeks of my marks, read against what the emails had shown me:
+        of 20 urgent alerts -- each a deadline inside five days -- I applied
+        to 2 and skipped or deferred 16, and by then, as I put it, "the
+        positions are usually filled". What I applied to, I had mostly
         been shown as NEW. So how long a listing has been up now earns more
         than how soon it closes.
 
@@ -349,7 +345,7 @@ class Scorer:
         if job.salary_min is None and job.salary_max is None:
             return Factor("salary", 0.0, weight, False, "no salary stated")
         if job.salary_is_estimated:
-            # PLAN.md s5: never rank an estimate as if it were stated.
+            # docs/plan.md s5: never rank an estimate as if it were stated.
             return Factor("salary", 0.0, weight, False, "salary is an Adzuna estimate")
         if job.salary_period == "hour":
             # Prosple states some rates hourly ("AUD 38 / hourly"). Scoring

@@ -17,7 +17,7 @@ MAIL_DIR = DATA_DIR / "mail"
 WATCHLIST_DIR = DATA_DIR / "watchlist"
 #: Full listing pages (src/ingest/details.py), one file per listing.
 DETAILS_DIR = DATA_DIR / "details"
-#: His own mark emails, cached before parsing like every other fetch.
+#: My own mark emails, cached before parsing like every other fetch.
 MARKS_DIR = DATA_DIR / "marks"
 DB_PATH = DATA_DIR / "jobs.db"
 
@@ -26,7 +26,7 @@ DB_PATH = DATA_DIR / "jobs.db"
 ENV_KEYS = (
     ("ADZUNA_APP_ID", "Adzuna application id"),
     ("ADZUNA_APP_KEY", "Adzuna application key"),
-    ("GMAIL_ADDRESS", "the alert inbox, e.g. bot-inbox@gmail.com"),
+    ("GMAIL_ADDRESS", "the Gmail address of the bot's own alert inbox"),
     ("GMAIL_APP_PASSWORD", "16-char app password, NOT the account password"),
     ("SHEET_ID", "Google Sheet id from its URL (Phase 3)"),
     ("GOOGLE_SHEETS_CREDENTIALS", "./service-account.json (Phase 3)"),
@@ -50,13 +50,6 @@ class Config:
                 return default
             node = node[part]
         return node
-
-    def require(self, path: str) -> Any:
-        sentinel = object()
-        value = self.get(path, sentinel)
-        if value is sentinel:
-            raise KeyError(f"config.yaml is missing required key: {path}")
-        return value
 
     @property
     def raw(self) -> dict[str, Any]:

@@ -8,7 +8,7 @@
 # tell. The digest prints a staleness warning as well (src/digest.py), which
 # covers the case where this notice cannot be sent either.
 Description=internship-bot: mail that %i failed
-Documentation=file://%h/projects/internship-bot/README.md
+Documentation=file://%h/projects/internship-bot/docs/design-notes.md
 After=network-online.target
 Wants=network-online.target
 

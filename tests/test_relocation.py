@@ -1,6 +1,6 @@
-"""Can he actually afford to take it?
+"""Can I actually afford to take it?
 
-PLAN.md s12 says "interstate relocation: yes", which was about willingness.
+docs/plan.md s12 says "interstate relocation: yes", which was about willingness.
 This is about affordability: 551 of 731 stored rows are outside commuting
 range, and an unpaid interstate internship is a bill rather than an
 opportunity.
@@ -87,7 +87,7 @@ class TestSignals:
 
 
 class TestFalsePositives:
-    """A wrong `provided` promotes a role he cannot afford to take, which is
+    """A wrong `provided` promotes a role I cannot afford to take, which is
     the exact error this module exists to prevent."""
 
     def test_warehousing_does_not_match_housing(self, classify):
@@ -96,7 +96,7 @@ class TestFalsePositives:
     def test_campaign_does_not_match_camp(self, classify):
         assert classify("Marketing Intern", "Run our campaign strategy") == UNCLEAR
 
-    def test_relocating_a_factory_is_not_relocating_him(self, classify):
+    def test_relocating_a_factory_is_not_relocating_me(self, classify):
         assert classify("Engineer", "The project relocates production to Wagga") \
             == UNCLEAR
 
@@ -130,7 +130,7 @@ class TestNeedsRelocation:
         # Changed 2026-09-19. "Could not parse the location" is not "outside
         # Sydney": 19 surfaced rows paid the silence penalty under a reason
         # that asserted something nobody knew. The silence decision itself
-        # (README, 2026-08-13) is about roles KNOWN to be out of range.
+        # (design notes, 2026-08-13) is about roles KNOWN to be out of range.
         ("unknown", False),
         ("", False),
         ("offshore", True),
@@ -180,7 +180,7 @@ class TestScoring:
     def test_stated_support_removes_the_penalty_without_beating_sydney(self):
         """Support makes Perth affordable; it does not make it better than
         home. At supported_value 1.0 a FIFO role outscored the identical
-        Sydney one, which is the wrong answer -- he still has to move."""
+        Sydney one, which is the wrong answer -- I still have to move."""
         factor = _factor(_job(relocation_support=PROVIDED))
         assert factor.applicable and factor.value > 0
         assert "relocation support stated" in factor.detail

@@ -2,7 +2,7 @@
 Description=internship-bot ingest (Mon/Wed/Fri/Sat mornings)
 
 [Timer]
-# PLAN.md s4 says every 2 days. Named days rather than `*-*-1/2` because a
+# docs/plan.md s4 says every 2 days. Named days rather than `*-*-1/2` because a
 # day-of-month step silently skips or doubles at month boundaries (31st then
 # 1st), and because Saturday matters: this run is 90 minutes before the
 # digest, so Saturday's email is built on fresh data rather than Friday's.

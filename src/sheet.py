@@ -1,6 +1,6 @@
 """Google Sheet projection.
 
-PLAN.md s7 made the sheet the store. This build inverts that: SQLite is the
+docs/plan.md s7 made the sheet the store. This build inverts that: SQLite is the
 source of truth and the sheet is a projection of it, with exactly one
 exception -- the three columns the user types into.
 
@@ -10,7 +10,7 @@ refreshed a score also carried the user's `status` cell, so not clobbering it
 meant getting every write path right, forever. Here the pipeline physically
 cannot write those columns (they are excluded from store.COMPUTED_COLUMNS),
 and the only code that can is store.set_user_columns(). pull(), below, is one
-of its three callers; each carries something he said (see that method).
+of its three callers; each carries something I said (see that method).
 
 Order is load-bearing: PULL THEN PUSH.
 
@@ -23,13 +23,13 @@ The second one is silent and unrecoverable, which is why pull() runs first
 even though it is the less obvious order.
 
 "The sheet wins" needs one qualification, because the sheet is no longer the
-only place he marks a job: src/marks.py writes what he sends from the digest
-email, and tools/mark.py what he types in the terminal. Both change SQLite
+only place I mark a job: src/marks.py writes what I send from the digest
+email, and tools/mark.py what I type in the terminal. Both change SQLite
 while the sheet still shows the value the LAST push put there -- and read
 naively, that stale echo looks like a deliberate edit and reverts the mark on
 the next sync. So the push records what it wrote (store.sheet_mirror), and
 pull() treats a cell equal to that record as "unchanged", not as an opinion.
-Only a cell that differs from what we wrote is his.
+Only a cell that differs from what we wrote is mine.
 """
 
 from __future__ import annotations
@@ -257,7 +257,7 @@ class SheetSync:
 
         An empty cell is "no opinion", not "clear this field" -- and so is a
         status of `new`. That second rule exists because the sheet is not the
-        only way to mark a job: README documents
+        only way to mark a job: the design notes document
 
             sqlite3 data/jobs.db "UPDATE jobs SET status='applied' WHERE ..."
 
@@ -284,7 +284,7 @@ class SheetSync:
         elif status == "new" and job.status != "new":
             pass                                    # see the docstring
         elif status == mirror.get("status"):
-            pass                                    # our echo, not his edit
+            pass                                    # our echo, not my edit
         elif status and status != job.status:
             changes["status"] = status
 
@@ -375,7 +375,7 @@ class SheetSync:
         if appends:
             self.worksheet.append_rows(appends, value_input_option="RAW")
         # Only after the writes landed: a mirror of a push that failed would
-        # make the next pull discard whatever he typed in the meantime.
+        # make the next pull discard whatever I typed in the meantime.
         self.store.set_sheet_mirror(written)
         return self.stats
 
@@ -388,7 +388,7 @@ class SheetSync:
         kept as-is. The exception is the mirror of the rule in _changes(): a
         blank cell, or a status of `new`, is "no opinion" rather than an
         instruction. When SQLite holds a real value against one of those --
-        which is what a `sqlite3 UPDATE` from the README produces -- the
+        which is what a `sqlite3 UPDATE` from the design notes produces -- the
         store's value is written out, so the two sides converge instead of
         disagreeing forever.
 
@@ -415,7 +415,7 @@ class SheetSync:
         between runs -- they open the sheet on a phone, start typing into row
         14, and row 14 is a different job than it was yesterday. Ranking is
         what a sheet filter view is for, including the "2028 watchlist" view
-        from PLAN.md s8.1.
+        from docs/plan.md s8.1.
         """
         return sorted(
             self.store.all_jobs(),
@@ -496,12 +496,12 @@ class TopView:
             # Asked of surfacing, not of `status`: `rejected` answers a
             # ROUND, so a position that has opened again since belongs back
             # on this tab. `applied` and `interviewing` stay on it either
-            # way -- the status column is there to show what he has actioned.
+            # way -- the status column is there to show what I have actioned.
             and not (j.status in ("rejected", "not_interested")
                      and is_answered(j, today))
             and not is_held(j, today)
         ]
-        # Deadline first, then score -- the digest's order (PLAN.md s9), for
+        # Deadline first, then score -- the digest's order (docs/plan.md s9), for
         # the same reason: a deadline outranks a better role closing next
         # month. Anything without a stated closing date sorts after everything
         # that has one, rather than being treated as "closes never".

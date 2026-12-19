@@ -54,7 +54,7 @@ class TestEntryRoles:
         "BOILERMAKER'S/TRADE ASSISTANTS",
     ])
     def test_recognised(self, title):
-        """PLAN.md s2.2's informal market: small shops hire first-years as
+        """docs/plan.md s2.2's informal market: small shops hire first-years as
         casual CAD and workshop help and never say 'internship'."""
         assert level(title) in ("entry", "student")
 
@@ -183,7 +183,7 @@ class TestOrderingIsLoadBearing:
         assert level("Assistant Engineering Manager") == "professional"
 
     def test_a_part_time_lab_role_is_entry(self):
-        """PLAN.md s2.2: this is the shape of work a first year actually
+        """docs/plan.md s2.2: this is the shape of work a first year actually
         gets, and it says neither intern nor junior."""
         assert level("Lab Operations Associate (Part-Time)") == "entry"
 
@@ -270,7 +270,7 @@ class TestFullTimeSection:
 
     def test_the_same_title_elsewhere(self):
         # Was `entry` until 2026-11-17, when full-time junior roles were
-        # filed as graduate work wherever they come from (his call).
+        # filed as graduate work wherever they come from (my call).
         assert level("Junior Project Engineer") == "graduate"
         assert level("Junior Project Engineer",
                      "Casual and part-time listing from MQ Student Employment") == "entry"

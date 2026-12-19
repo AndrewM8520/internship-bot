@@ -6,7 +6,7 @@
     python tools/mark.py <id> --status applied --date today --note "referred by Sam"
 
 The sheet is the everyday way to do this from a phone. This is the terminal
-equivalent, and it exists because the `sqlite3` CLI the README used to point
+equivalent, and it exists because the `sqlite3` CLI the design notes used to point
 at is not installed here.
 
 It writes through store.set_user_columns(), the one sanctioned path into the

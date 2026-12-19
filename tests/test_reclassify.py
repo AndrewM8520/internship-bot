@@ -88,7 +88,7 @@ def test_it_runs_once_then_not_again_until_something_changes(store):
 
 
 def test_a_config_edit_changes_the_fingerprint():
-    """CLAUDE.md: retuning should not need a code change. So a lexicon edit
+    """Retuning should not need a code change. So a lexicon edit
     in config.yaml must trigger the pass; a code-only version would miss it."""
     base = {"brokers": {"names": ["readygrad"]}}
     more = {"brokers": {"names": ["readygrad", "gradability"]}}

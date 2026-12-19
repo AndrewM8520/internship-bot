@@ -226,7 +226,7 @@ def test_the_classifiers_can_now_read_what_the_listing_requires(store, cache):
     assert row.eligibility_verdict == "penultimate_only"
 
 
-# -- telling him when it stops working (src/health.py) ------------------------
+# -- telling me when it stops working (src/health.py) -------------------------
 
 from datetime import datetime, timedelta   # noqa: E402
 
@@ -293,7 +293,7 @@ def test_it_is_a_note_and_never_an_alarm_or_a_failed_unit(store):
     assert health.is_critical([failed]) == []
 
 
-def test_the_note_is_in_the_email_he_reads(store):
+def test_the_note_is_in_the_email_i_read(store):
     from src.digest import build, render_html, render_text
     for days_ago in (4, 2, 0):
         _record(store, run([job(days_ago + 1)], store, Session(429)), days_ago)

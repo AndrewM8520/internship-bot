@@ -1,4 +1,4 @@
-"""Macquarie "Jobs of the Week" -- forwarded from his uni Outlook.
+"""Macquarie "Jobs of the Week" -- forwarded from my uni Outlook.
 
 Both fixtures are real forwarded editions (2026-09-25), so the invariants
 here are the real numbers: 91 and 92 listings, every one with an employer

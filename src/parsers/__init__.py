@@ -26,7 +26,7 @@ _MODULES: dict[str, str] = {
     "linkedin": "src.parsers.linkedin",
     "prosple": "src.parsers.prosple",
     "indeed": "src.parsers.indeed",
-    # Forwarded from his uni mailbox by an Outlook rule (2026-09-25).
+    # Forwarded from my uni mailbox by an Outlook rule (2026-09-25).
     "macquarie": "src.parsers.macquarie",
     # Built 2026-10-18 once the saved search was re-scoped from "Audio
     # Engineer Intern" to "Engineering Intern(ship)". See the module.

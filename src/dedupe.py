@@ -1,6 +1,6 @@
 """Deduplication, in three stages.
 
-Deliberately NOT a content hash. PLAN.md s7 proposed
+Deliberately NOT a content hash. docs/plan.md s7 proposed
 `id = hash(company + title + location)`, which makes the identity, the match
 rule and the join key for the user's hand-typed columns all the same thing.
 Improving normalisation then changes every hash, forks every row, and orphans
@@ -70,7 +70,7 @@ def titles_match(a: Job, b: Job, threshold: float) -> bool:
 #: under two ids (`test_cross_posted_variant_folds_into_one_row`), and Indeed's
 #: activation mail has no usable link at all so its row falls back to a content
 #: hash and merges with the daily alert's real `jk` later
-#: (`test_indeeds_two_templates_collapse_to_one_row`, README "Prosple and
+#: (`test_indeeds_two_templates_collapse_to_one_row`, docs/design-notes.md "Prosple and
 #: Indeed"). Both of those merges are the intended behaviour.
 _AUTHORITATIVE_ID_SOURCES = ("watchlist",)
 
@@ -135,7 +135,7 @@ def absorb(target: Job, other: Job) -> None:
         target.closing_date = other.closing_date
 
     # A STATED salary always beats an ESTIMATED one, whichever source arrived
-    # first. PLAN.md s5/s8.2: never rank a predicted figure as if the employer
+    # first. docs/plan.md s5/s8.2: never rank a predicted figure as if the employer
     # had published it. Adzuna predicts; an alert email quotes. Without this,
     # merge order decides which number survives, and Adzuna is fetched first.
     _absorb_salary(target, other)
@@ -194,7 +194,7 @@ def collapse_intra_run(jobs: list[Job], threshold: float) -> tuple[list[Job], De
 
 def _oldest_first(job: Job):
     """Sort key: the row seen first, then its id. Wherever two stored rows
-    compete, the older identity wins -- it is the one his marks, and the ids
+    compete, the older identity wins -- it is the one my marks, and the ids
     printed in emails already sent, are attached to."""
     return (job.first_seen or date.max, job.id)
 
@@ -253,7 +253,7 @@ def starts_new_round(existing: Job, fresh: Job, gap_days: int,
                      previous_run: date | None = None) -> bool:
     """Is `fresh` the same position OPENED AGAIN, rather than the same ad?
 
-    Same employer, same title, so it lands on the stored row -- and what he
+    Same employer, same title, so it lands on the stored row -- and what I
     said about that row ("applied") was about the round that was open then.
 
     The signal is SILENCE: no source reported the listing for a while, and
@@ -271,7 +271,7 @@ def starts_new_round(existing: Job, fresh: Job, gap_days: int,
     eight listings had a stored deadline that had passed and a fresh one
     ahead, and every one had been advertised without a break -- EY's
     vacationer program rolling 17 Aug to 16 Oct, Cochlear's watchlist rows.
-    Those are extensions, and he has already applied.
+    Those are extensions, and I have already applied.
 
     While the stored deadline is still ahead it is the same round whatever
     else is true, and a fresh listing repeating a deadline that has passed is

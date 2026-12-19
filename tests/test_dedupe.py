@@ -339,7 +339,7 @@ def test_find_duplicate_pairs_returns_nothing_for_distinct_rows():
 
 
 class TestSalaryProvenance:
-    """PLAN.md s5/s8.2: never rank a predicted figure as if the employer had
+    """docs/plan.md s5/s8.2: never rank a predicted figure as if the employer had
     published it. Adzuna predicts; an alert email quotes. Merge order must not
     decide which number survives -- and Adzuna is always fetched first.
     """

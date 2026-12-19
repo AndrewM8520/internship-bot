@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Weekly digest (PLAN.md s9). Saturday 9:00 AM, so it can be acted on Sunday.
+"""Weekly digest (docs/plan.md s9). Saturday 9:00 AM, so it can be acted on Sunday.
 
     python run_digest.py --dry-run     # print it, send nothing
     python run_digest.py               # send, and record the watermark
     python run_digest.py --since 2026-08-01
     python run_digest.py --no-watermark
 
-Separate from run_ingest.py on purpose (PLAN.md s4): a broken ingest must not
+Separate from run_ingest.py on purpose (docs/plan.md s4): a broken ingest must not
 silently take the digest down with it, and vice versa. They are separate
 systemd units for the same reason.
 """
@@ -89,7 +89,7 @@ def main(argv=None) -> int:
         if sent and not args.no_watermark:
             store.set_last_digest(today)
             # Same condition as the watermark, for the same reason: this is a
-            # record of what he was actually shown.
+            # record of what I was actually shown.
             record_shown(store, digest)
         return 0
     finally:

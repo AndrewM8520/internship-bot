@@ -49,11 +49,11 @@ DROP_HEADERS = frozenset({
     "list-id", "x-feedback-id", "x-mailgun-native-send", "x-mailgun-dkim",
     "x-mailgun-track-clicks", "x-mailgun-track-opens",
     # Prosple puts the READER'S PROFILE in custom headers -- the study fields,
-    # location preferences and work rights he entered on their site, plus the
-    # ids of every job recommended to him. None of it is listing data and all
+    # location preferences and work rights I entered on their site, plus the
+    # ids of every job recommended to me. None of it is listing data and all
     # of it is personal.
     "recommendation_job_ids", "sponsored_job_ids", "work_rights_text", "filters",
-    # Found on the Macquarie newsletter, which arrives FORWARDED from his
+    # Found on the Macquarie newsletter, which arrives FORWARDED from my
     # university Outlook: Exchange stamps the forwarder's tenant id, an
     # encrypted user principal name and a thread index on the way out.
     "thread-index", "thread-topic", "msip_labels", "x-originatororg",
@@ -318,9 +318,9 @@ def _redact_parts(msg, inbox: str = "") -> None:
         cleaned = redact_tracking_tokens(text.encode("utf-8")).decode("utf-8", "replace")
         if inbox:
             # In the DECODED text, where the address is whole. On the wire a
-            # quoted-printable soft break can split it ("bot-inbox=\r\n
-            # 01@gmail.com"), so the byte-level pass in redact() matched only
-            # the tail and left "bot-inbox" + placeholder in a Glassdoor
+            # quoted-printable soft break can split it ("bot-in=\r\n
+            # box@gmail.com"), so the byte-level pass in redact() matched only
+            # the tail and left the first half + placeholder in a Glassdoor
             # footer (2026-10-18).
             cleaned = cleaned.replace(inbox, PLACEHOLDER_ADDRESS)
             local = inbox.split("@")[0]
@@ -442,7 +442,7 @@ def _b64_inbox_leaks(raw: bytes, inbox: str) -> list[str]:
     """The inbox address again, but base64'd so no literal search finds it.
 
     Real Prosple mail carries
-    `X-Mailgun-Sid: WyI0MTU3YSIsImJvdC1pbmJveEBnbWFpbC5jb20iLCIxODg2MGEiXQ====`,
+    `X-Mailgun-Sid: WyI0MTU3YSIsImJvdC1pbmJveEBnbWFpbC5jb20iLCIxODg2MGEiXQ==`,
     which is base64 of `["4157a","<the inbox address>","18860a"]`. The header
     is dropped now, but the check belongs here rather than relying on the drop
     list staying complete -- the next sender will invent a different header.

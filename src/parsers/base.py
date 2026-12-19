@@ -70,7 +70,7 @@ class ParsedListing:
     snippet: str = ""
     closing_date: date | None = None
     posted_date: date | None = None
-    #: Only ever set from a salary the LISTING states. PLAN.md s5/s8.2: an
+    #: Only ever set from a salary the LISTING states. docs/plan.md s5/s8.2: an
     #: estimated figure must never be ranked as if it were stated, so email
     #: parsers leave salary_is_estimated False by construction -- an alert
     #: showing "$60,000 - $70,000" is quoting the employer, not predicting.
@@ -250,7 +250,7 @@ def is_job_alert(msg, *, senders: tuple[str, ...] = (),
 
     Gating on the sender is the cheap discriminator: SEEK sends alerts from
     `jobmail@s.seek.com.au` and account mail from `noreply@seek.com.au`.
-    PLAN.md s5 rightly says not to ROUTE on sender -- that is the Gmail
+    docs/plan.md s5 rightly says not to ROUTE on sender -- that is the Gmail
     filter's job and it is why ingest queries by label. This is a different
     question, asked after routing, and the failure mode is benign: if a sender
     address changes, the subject pattern still passes it, and if both miss,
