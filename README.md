@@ -14,8 +14,8 @@ can't apply for, and emails me what's left. It runs in Docker on my home NAS.
 Looking for internships meant checking Seek, LinkedIn, Indeed, Prosple and a
 few company careers pages, usually on my phone on public transport. I'd end up
 with 15 tabs open, most of the listings would want a final-year student or
-wouldn't be engineering at all, and I'd send one or two applications for all
-that time. I wanted one email that had already done the filtering, and a way to
+wouldn't be engineering at all, and I'd send one or two applications for 30
+to 60 minutes of searching, every couple of days. I wanted one email that had already done the filtering, and a way to
 keep track of what I'd applied to.
 
 ## How it works
@@ -74,10 +74,9 @@ cp .env.example .env                        # then fill it in
 ./venv/bin/python run_digest.py --dry-run   # see what Saturday's email would say
 ```
 
-Everything tunable (search queries, Gmail labels, word lists, scoring weights,
-the company list) is in `config.yaml`. To run it on a schedule, use
-`deploy/install.sh` for systemd timers or the `Dockerfile`; see "Scheduling" in
-[docs/design-notes.md](docs/design-notes.md).
+Queries, labels, word lists and weights are all in `config.yaml`. For a
+schedule, use `deploy/install.sh` (systemd) or the `Dockerfile`: see
+"Scheduling" in [docs/design-notes.md](docs/design-notes.md).
 
 ## Design decisions
 
@@ -86,8 +85,9 @@ applied, later, not yet and skip. Each one opens an email back to the bot with
 the subject filled in (`applied 74175922`), and the next run reads it and stops
 showing that listing. Before this I couldn't keep track of what I'd already
 applied to. The original plan was a Google Sheet with a status column, but after
-five weeks all 3,055 rows still said `new`, because I never opened a spreadsheet
-on my phone. I also thought about tracking applications through each company's
+five weeks all 3,055 rows still said `new`. That surprised me, but I never
+needed to open it: on my phone the emails were enough, and the sheet was a
+hassle. I also thought about tracking applications through each company's
 own site, but every company uses a different system and most can't be read from
 outside. `not yet` is separate from `skip` because most of what I turned down
 wanted a later year group, so `not yet` brings a listing back the next year. The
@@ -110,17 +110,19 @@ zero jobs in a real one. Parsing straight from the inbox would save disk space (
 
 ## Results
 
-From the Saturday digest of 12 December 2026:
-
-- **199** listings worth looking at, 9 of them new that week.
-- **6,722** filed as not a student or engineering role, and **357** as wanting a
-  later year. That's the noise I used to scroll through.
-- **7** listings marked as applied.
+- **Time:** 30 to 60 minutes of searching every couple of days before, about
+  5 to 10 minutes a week now (my estimate).
+- **Filtering:** the digest of 12 December had **199** listings worth looking
+  at, 9 of them new that week. It had filed **6,722** as not a student or
+  engineering role and **357** as wanting a later year: the noise I used to
+  scroll through.
+- **Applications:** 10 tracked with the mark buttons between 26 September and
+  6 November.
 
 ![The digest's second part, casual and junior work, and its footer](docs/images/digest-other-work.png)
 
-By mid-November, 8 of my 10 applications had gone to listings I first saw as
-new, so new listings now come before ones about to close. The
+8 of those 10 had gone to listings I first saw as new, so new listings now come
+before ones about to close, and the
 [new-listings email](docs/images/new-listings-email.png) came out of that.
 
 ## Limitations and next steps
@@ -144,8 +146,9 @@ new, so new listings now come before ones about to close. The
 ## How I built it
 
 Claude (through Claude Code) wrote the code. I decided what it should do and
-what to change, from using its emails every week, and set up the alert searches,
-Gmail filters and the NAS. Those decisions and the measurements behind them are
+what to change, from using its emails every week. I set up the alert searches,
+the Gmail filters, the rule that forwards my uni's job newsletter to the bot
+and the NAS, and tested the mark buttons from my phone. Those decisions and the measurements behind them are
 dated in [docs/design-notes.md](docs/design-notes.md).
 
 ## Licence
