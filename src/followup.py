@@ -282,11 +282,11 @@ def message(dues: list[Due], today: date, *, mark_to: str = "", config=None) -> 
         outcome = ""
         if mark_to:
             outcome = (
-                '<div style="font-size:12px;margin-top:6px">Heard back: '
-                + " · ".join(
-                    f'<a href="{escape(marks.mailto(mark_to, action, [job]))}" '
-                    f'style="color:#0b57d0;text-decoration:none">{action}</a>'
-                    for action in ("interviewing", "rejected"))
+                '<div style="margin-top:8px">'
+                '<div style="color:#888;font-size:12px;margin-bottom:4px">'
+                'Heard back:</div>'
+                + "".join(marks.button_html(mark_to, action, [job])
+                          for action in ("interviewing", "rejected"))
                 + "</div>")
         html.append(
             '<div style="padding:12px 0;border-top:1px solid #eee">'

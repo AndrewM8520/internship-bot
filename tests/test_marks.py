@@ -6,6 +6,8 @@ anything the quote contains; nobody but me can mark; and a mark set by
 email must survive the next sheet sync.
 """
 
+import html
+import re
 from datetime import date
 
 import pytest
@@ -190,6 +192,36 @@ class TestLinks:
             assert f"subject={action}%20{job.id[:8]}" in html
         assert ">not yet</a>" in html
         assert "Under each listing" in html
+
+    def test_links_are_buttons_with_room_between_them(self, store):
+        # Issue #2: 12px text links a dot apart were mis-tapped on a phone.
+        job = add(store)
+        html = render_html(_digest([job]))
+        anchors = re.findall(r'<a href="mailto:[^"]*" style="([^"]*)">([^<]*)</a>', html)
+        assert [text for _, text in anchors] == ["applied", "later", "not yet", "skip"]
+        for style, _ in anchors:
+            assert "display:inline-block" in style and "padding:8px 14px" in style
+            assert "margin:0 8px 8px 0" in style      # the gap, and room when they wrap
+            assert "white-space:nowrap" in style      # "not yet" never splits
+
+    def test_skip_is_quieter_and_set_apart(self):
+        # A wrong skip hides a listing for good, so it is the one to keep a
+        # thumb away from.
+        job = Job(id="362e2ff7" + "0" * 24, title="Vacation Program", company="Arup")
+        skip = marks.button_html(BOT, "skip", [job])
+        later = marks.button_html(BOT, "later", [job])
+        assert "margin-left" not in later
+        # Last, or the `margin:` shorthand before it resets it to 0.
+        style = re.search(r'style="([^"]*)"', skip).group(1)
+        assert style.endswith("margin-left:20px")
+        assert "#0b57d0" in later and "#0b57d0" not in skip
+
+    def test_button_href_is_escaped(self):
+        job = Job(id="362e2ff7" + "0" * 24, title='A "quoted" <role>', company="R&D")
+        button = marks.button_html(BOT, "applied", [job])
+        href = re.search(r'href="([^"]*)"', button).group(1)
+        assert "<" not in href and '"' not in href
+        assert html.unescape(href) == marks.mailto(BOT, "applied", [job])
 
     def test_text_rows_carry_the_id_and_the_hint(self, store):
         job = add(store)

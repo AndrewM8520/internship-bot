@@ -1215,6 +1215,14 @@ still not applied" nag list; `skip` (`not_interested`) hides it for good;
 soon" and "new" sections — the only sections that could otherwise show it
 again.
 
+Since 2026-12-19 (issue #2) they are drawn as buttons, not 12px text links
+a dot apart: on my phone it was easy to hit the wrong one. Each is about
+36px tall with 8px between them, styled inline (mail clients drop `<style>`
+blocks), and `skip` is grey and sits 20px from `not yet`, because a mis-tap
+there hides a listing for good. Four fit on one row at 360px. The follow-up
+reminder's `interviewing` / `rejected` use the same button
+(`marks.button_html`).
+
 Replying works too. The text version prints `id 74175922` under each listing;
 write `applied 74175922`, `later 74175922, 5724ebe7`, `skip 0168fdad` — one
 action word per line, ids after it — and send. The grammar (`src/marks.py`)
