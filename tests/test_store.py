@@ -155,6 +155,41 @@ def test_migration_still_takes_a_location_it_can_recompute(store):
     assert store.get(job.id).location_bucket == "sydney_metro"
 
 
+def test_migration_never_moves_an_adzuna_row_to_another_state(store):
+    """"Ulverstone, Central Coast" is Tasmania in Adzuna's area array and the
+    NSW Central Coast as display text. The v4 migration moved that casual job
+    into the digest as commutable."""
+    job = _job(norm_version=0, title="Production Operator (Casual) - Ulverstone")
+    job.location = "Ulverstone, Central Coast"
+    job.location_city, job.location_state, job.location_bucket = (
+        "devonport", "tas", "other_state"
+    )
+    store.insert(job)
+    store.conn.commit()
+
+    store.migrate_norms(1)
+
+    got = store.get(job.id)
+    assert (got.location_state, got.location_bucket) == ("tas", "other_state")
+
+
+def test_migration_still_moves_a_row_whose_text_is_the_whole_location(store):
+    """An email source stores the text it parsed, so a better rule over that
+    text is an improvement and is taken."""
+    job = _job(norm_version=0, source="seek", all_sources="seek",
+               source_ids="seek:1")
+    job.location = "Geelong VIC"
+    job.location_city, job.location_state, job.location_bucket = (
+        "", "nsw", "nsw_regional"
+    )
+    store.insert(job)
+    store.conn.commit()
+
+    store.migrate_norms(1)
+
+    assert store.get(job.id).location_state == "vic"
+
+
 def test_migration_is_idempotent(store):
     store.insert(_job(norm_version=0))
     store.conn.commit()

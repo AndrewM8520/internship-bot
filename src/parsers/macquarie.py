@@ -243,7 +243,11 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
             location=location,
             url=unwrap(href),
             snippet=description,
-            closing_date=parse_closing_date(closing, today) if closing else None,
+            # Against the day the edition was SENT. "Closes 27 Nov" is
+            # year-less; read against a later day it rolls forward a year,
+            # which is how a December backlog read of a 20 Nov edition
+            # stored 27 Nov 2027.
+            closing_date=parse_closing_date(closing, sent or today) if closing else None,
             posted_date=sent,
         )
         job = to_job(listing, SOURCE, today)

@@ -233,3 +233,16 @@ class TestNovemberLayout:
     def test_a_date_must_follow_close(self):
         assert macquarie._fields("Analyst | Close the Loop | Sydney | Closes 3 Dec") == (
             "Analyst", "Close the Loop", "Sydney", "3 Dec")
+
+
+def test_a_yearless_deadline_is_read_against_the_send_date():
+    """An edition read late -- a backlog after an outage -- must not roll
+    "Closes 11 Nov" forward to next November."""
+    path = FIXTURES / "00000008.eml"
+    on_time = macquarie.parse(email.message_from_bytes(path.read_bytes()),
+                              date(2026, 11, 5))
+    late = macquarie.parse(email.message_from_bytes(path.read_bytes()),
+                           date(2027, 1, 20))
+    assert [j.closing_date for j in late] == [j.closing_date for j in on_time]
+    assert all(j.closing_date.year == 2026 for j in late if j.closing_date
+               and j.closing_date.month >= 11)

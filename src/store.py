@@ -668,6 +668,20 @@ class Store:
                 city, state, bucket = (
                     job.location_city, job.location_state, job.location_bucket
                 )
+            # The same loss, less visibly: the display text alone can name a
+            # DIFFERENT state. "Ulverstone, Central Coast" is Tasmania in
+            # Adzuna's area array and the NSW Central Coast as text, and the
+            # v4 migration moved that casual job from other_state into the
+            # digest. Measured over 662 Adzuna display names, 4 resolve to
+            # another state as text (St Marys, Mitcham Area is SA; Griffith,
+            # South Canberra is ACT; North Shore, Geelong is VIC). For an
+            # Adzuna row a state change from text is not an improvement; a
+            # fresh fetch, which reads the area array, still corrects it.
+            elif ("adzuna" in (job.all_sources or job.source or "")
+                    and job.location_state and state != job.location_state):
+                city, state, bucket = (
+                    job.location_city, job.location_state, job.location_bucket
+                )
             # Then let the listing overrule the field, exactly as a fresh
             # parse does (normalise.resolve_location). After the guard above,
             # so the comparison is against the state the row really has.
