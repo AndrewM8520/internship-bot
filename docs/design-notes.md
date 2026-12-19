@@ -15,7 +15,7 @@ build deliberately departs from it.
 
 ```bash
 python3 -m venv venv
-./venv/bin/pip install -r requirements.txt
+./venv/bin/pip install -r requirements-dev.txt   # runtime + pytest and ruff
 cp .env.example .env        # then fill it in
 ```
 

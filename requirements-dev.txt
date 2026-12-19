@@ -1,0 +1,5 @@
+# Tests and linting. Not installed in the Docker image.
+-r requirements.txt
+pytest==9.1.1
+ruff==0.17.8
+pre-commit==4.7.0
