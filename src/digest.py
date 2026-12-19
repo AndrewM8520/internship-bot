@@ -583,7 +583,7 @@ def build(
         stats=stats,
         generated=today,
         since=since,
-        sheet_url=_sheet_url(),
+        sheet_url=_sheet_url(config),
         changed_pages=changed_pages(store, config, today=today, since=since),
         stale_days=_staleness(jobs, config, today=today),
         seen_before=shown_before,
@@ -682,8 +682,13 @@ def changed_pages(store, config, *, today: date, since: date | None) -> list[Cha
     return out[:limit]
 
 
-def _sheet_url() -> str:
+def _sheet_url(config=None) -> str:
+    """The sheet's link for the footer -- only while the sync runs. Since he
+    turned it off (2026-11-17) the sheet stops at that day, and a link under
+    this week's listings would offer a stale copy as if it were current."""
     from src.config import Config
+    if config is not None and not config.get("sheets.enabled", False):
+        return ""
     sheet_id = Config.secret("SHEET_ID", required=False)
     return f"https://docs.google.com/spreadsheets/d/{sheet_id}/edit" if sheet_id else ""
 

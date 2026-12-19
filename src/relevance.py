@@ -40,7 +40,7 @@ from src.watchlist import matches as watchlist_match
 from src.watchlist import names as watchlist_names
 
 #: Bump when the rules below change meaning; see src/reclassify.py.
-RULES_VERSION = 6
+RULES_VERSION = 7
 
 RELEVANT = "relevant"
 WATCHLIST = "watchlist"
@@ -108,6 +108,14 @@ _TITLE_VETO = (
     # Workshop Facilitator" (Macquarie, casual section) passed on `workshop`
     # and was the second-best listing of the six weeks it arrived in.
     r"\bfacilitators?\b", r"\bmental health\b",
+    # 2026-12-19. A university's marketing team calls prospective students
+    # "future students": "Future Student Communications Coordinator" at
+    # Torrens passed the role gate on `student` and this one on "automation"
+    # in its description, and ranked among the internships. Not `ambassador`:
+    # MathWorks' "MATLAB Student Ambassador" is a student engineering job.
+    # Not `communications officer`, which can be a signals role.
+    r"\bfuture students?\b",
+    r"\bcommunications? (?:coordinator|advisor|specialist|manager)\b",
 )
 
 #: ...unless the title ALSO names hands-on work. "Workshop & Administration

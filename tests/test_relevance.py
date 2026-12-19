@@ -211,6 +211,8 @@ class TestATitleThatNamesAnotherJob:
         ("Trainer/ Assessor - Electrical", ""),
         ("Casual Teacher (Auto Mechanical - NSW based)", ""),
         ("Receptionist Administration Assistant", "mechanical workshop"),
+        ("Future Student Communications Coordinator", "marketing automation"),
+        ("Future Student Advisor", "Faculty of Engineering"),
     ])
     def test_it_is_filed_whatever_discipline_word_is_nearby(self, title, description):
         assert level(title, description) == "off_topic"
@@ -234,6 +236,10 @@ class TestATitleThatNamesAnotherJob:
         "Trade Assistant - Fabrication",
         # Hands-on work in the title overrides the veto.
         "Workshop & Administration Assistant",
+        # A student engineering job, whatever "ambassador" suggests.
+        "University of New South Wales MATLAB Student Ambassador",
+        # Can be a signals role.
+        "Communications Officer - Defence",
     ])
     def test_what_is_deliberately_not_vetoed(self, title):
         assert level(title, "engineering workshop") == "relevant"

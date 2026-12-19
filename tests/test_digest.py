@@ -888,3 +888,15 @@ class TestNewListingsEmail:
         digest = build_fresh(store, config, today=self.MONDAY)
         assert len(digest.rendered_ids) == 10
         assert digest.subject == "[internships] 10 new listings (+3 more on Saturday)"
+
+
+def test_the_sheet_link_is_left_out_while_the_sync_is_off(monkeypatch):
+    """He turned the sheet off on 2026-11-17; a link to it under this week's
+    listings would offer a copy that stopped that day."""
+    from src.config import Config
+    from src.digest import _sheet_url
+
+    monkeypatch.setenv("SHEET_ID", "abc123")
+    assert _sheet_url(Config({"sheets": {"enabled": False}})) == ""
+    assert _sheet_url(Config({})) == ""
+    assert _sheet_url(Config({"sheets": {"enabled": True}})).endswith("/d/abc123/edit")
