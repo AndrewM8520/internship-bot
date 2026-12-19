@@ -28,7 +28,7 @@ import binascii
 import hashlib
 import json
 import re
-from urllib.parse import parse_qsl, unquote, urlparse, urlunparse
+from urllib.parse import parse_qsl, quote, unquote, urlparse, urlunparse
 
 #: Query params that carry the destination of a redirect wrapper.
 _REDIRECT_PARAMS = (
@@ -259,6 +259,11 @@ def _site(hostname: str | None) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+#: Left unescaped when a cleaned query is rebuilt -- RFC 3986's query
+#: characters, minus the `&`, `=` and `+` that would change its meaning.
+_QUERY_SAFE = "/:@!$'()*,;-._~"
+
+
 def clean(url: str) -> str:
     """Unwrap, then strip per-send tracking params and the fragment."""
     target = unwrap(url)
@@ -280,7 +285,12 @@ def clean(url: str) -> str:
             continue
         kept.append((key, value))
 
-    query = "&".join(f"{k}={v}" for k, v in kept)
+    # parse_qsl DECODES each value, so it is quoted again on the way out:
+    # joined raw, "q=Production%20Operator" came back as a URL with a space
+    # in it. Characters that are safe in a query are left alone, so a value
+    # that was never encoded (`_j_id=556261`, a slug) round-trips unchanged.
+    query = "&".join(f"{quote(k, safe=_QUERY_SAFE)}={quote(v, safe=_QUERY_SAFE)}"
+                     for k, v in kept)
     return urlunparse(
         (parsed.scheme, parsed.netloc, parsed.path.rstrip("/") or "/", "", query, "")
     )

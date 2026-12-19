@@ -187,3 +187,53 @@ class TestPromotedCards:
         for job in cards:
             assert "promoted" not in job.title.lower()
             assert job.title != job.company
+
+
+class TestApplyByTemplate:
+    """The template Prosple has sent since 15 Nov 2026.
+
+    The deadline line reads "Apply by 31 December 2026" where it used to read
+    "Applications close ...", the cards state no location, and each card
+    repeats its employer inside the block. Missed, the deadline line became
+    the location and every Prosple deadline was lost for a month.
+    """
+
+    @pytest.fixture
+    def daily(self):
+        return prosple.parse(
+            email.message_from_bytes((FIXTURES / "00000108.eml").read_bytes()),
+            date(2026, 12, 19),
+        )
+
+    def test_apply_by_is_the_closing_date(self, daily):
+        slb = next(j for j in daily if j.company == "SLB Australia")
+        assert slb.closing_date == date(2026, 12, 31)
+        assert all(j.closing_date is not None for j in daily)
+
+    def test_a_yearless_deadline_is_read_against_the_send_date(self):
+        """Read in a December backlog, "30 November" in a 15 Nov email is
+        this year's -- not next November's."""
+        jobs = prosple.parse(
+            email.message_from_bytes((FIXTURES / "00000108.eml").read_bytes()),
+            date(2027, 1, 20),
+        )
+        readygrad = next(j for j in jobs if j.company == "Readygrad")
+        assert readygrad.closing_date == date(2026, 11, 30)
+
+    def test_the_deadline_line_is_not_the_location(self, daily):
+        for job in daily:
+            assert not job.location.lower().startswith("apply by")
+
+    def test_the_employer_line_is_not_the_location(self):
+        jobs = prosple.parse(
+            email.message_from_bytes((FIXTURES / "00000132.eml").read_bytes()),
+            date(2026, 12, 19),
+        )
+        assert jobs
+        for job in jobs:
+            assert job.location != job.company
+
+    def test_the_salary_is_still_read(self, daily):
+        slb = next(j for j in daily if j.company == "SLB Australia")
+        assert (slb.salary_min, slb.salary_max) == (35.0, 37.0)
+        assert slb.salary_period == "hour"

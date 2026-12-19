@@ -38,6 +38,7 @@ from __future__ import annotations
 import re
 from datetime import date
 from email.message import Message
+from urllib.parse import urlencode
 
 from src.models import Job
 from src.parsers import mime
@@ -62,6 +63,13 @@ _ALERT_SUBJECT = re.compile(
 )
 
 _JOB_URL = re.compile(r"[?&]jk=([A-Za-z0-9]+)", re.IGNORECASE)
+#: A SPONSORED listing links through `/pagead/clk?...&ad=<opaque>` and carries
+#: no `jk` at all. Every card of the casual "title:(assembler OR ...)" alert
+#: was one between 16 and 29 Nov 2026: 10 messages, each parsed to zero. The
+#: `camk` parameter is the same for the same ad in every send (checked over
+#: 8 messages and two ads), so it groups a card's anchors; it is never stored.
+_SPONSORED = re.compile(r"/pagead/clk\b", re.IGNORECASE)
+_CAMPAIGN = re.compile(r"[?&](?:amp;)?camk=([^&\s\"']+)", re.IGNORECASE)
 #: "1 new engineering intern vacancy in All Sydney NSW" -- the only delimiter
 #: the activation mail offers, since none of its links survive unwrapping.
 _RESULT_HEADING = re.compile(
@@ -101,6 +109,28 @@ def _job_id(href: str) -> str:
     return found.group(1) if found else ""
 
 
+def _card_key(href: str) -> str:
+    """What groups one card's anchors: its job id, or a sponsored ad's
+    campaign key. Only a `jk` is ever an identity; see _listing."""
+    job_id = _job_id(href)
+    if job_id:
+        return job_id
+    if _SPONSORED.search(href or ""):
+        found = _CAMPAIGN.search(href)
+        return f"ad:{found.group(1)}" if found else f"ad:{href}"
+    return ""
+
+
+def _search_url(title: str, company: str) -> str:
+    """Where a sponsored listing is sent: an Indeed search for it.
+
+    The ad link itself is a per-recipient click tracker (`alid` is the
+    alert's id, `tmtk` a send token) and carries no job id to rebuild a
+    `viewjob` link from. A search for title and employer has neither, and
+    lands on the job."""
+    return "https://au.indeed.com/jobs?" + urlencode({"q": f"{title} {company}".strip()})
+
+
 def _useful(lines: list[str]) -> list[str]:
     """Listing lines only: stop at the chrome, drop the badges."""
     out = []
@@ -131,7 +161,8 @@ def _company_and_location(lines: list[str]) -> tuple[str, str]:
     return company, location
 
 
-def _listing(title: str, lines: list[str], job_id: str, sent: date | None) -> ParsedListing:
+def _listing(title: str, lines: list[str], job_id: str, sent: date | None,
+             sponsored: bool = False) -> ParsedListing:
     body = _useful(lines)
     if body and body[0] == title:
         body = body[1:]
@@ -148,7 +179,11 @@ def _listing(title: str, lines: list[str], job_id: str, sent: date | None) -> Pa
         location=location,
         # Rebuilt, not cleaned -- see the module docstring. Empty when the
         # template gave no id at all; dedupe.py fills it from the merged row.
-        url=f"https://au.indeed.com/viewjob?jk={job_id}" if job_id else "",
+        # A sponsored card has no id: identity falls back to the content
+        # hash of employer and title, as for the activation mail, and the
+        # link is a search for it.
+        url=(f"https://au.indeed.com/viewjob?jk={job_id}" if job_id
+             else _search_url(title, company) if sponsored else ""),
         snippet="\n".join([title, *body][:6]),
         # Indeed states none. Never inferred from "Posted on 11/8/2026".
         closing_date=None,
@@ -158,12 +193,12 @@ def _listing(title: str, lines: list[str], job_id: str, sent: date | None) -> Pa
 
 def _from_links(body: str, sent: date | None) -> list[ParsedListing]:
     """The daily alert: one block per jk-bearing anchor."""
-    blocks = mime.anchor_blocks(body, lambda href, _text: bool(_job_id(href)))
+    blocks = mime.anchor_blocks(body, lambda href, _text: bool(_card_key(href)))
 
     order: list[str] = []
     best: dict[str, tuple[str, list[str]]] = {}
     for href, anchor_text, block in blocks:
-        job_id = _job_id(href)
+        job_id = _card_key(href)
         lines = mime.text_lines(block)
         title, known = best.get(job_id, ("", []))
         if job_id not in best:
@@ -177,7 +212,9 @@ def _from_links(body: str, sent: date | None) -> list[ParsedListing]:
         title, lines = best[job_id]
         title = title or (lines[0] if lines else "")
         if title:
-            out.append(_listing(title, lines, job_id, sent))
+            sponsored = job_id.startswith("ad:")
+            out.append(_listing(title, lines, "" if sponsored else job_id, sent,
+                                sponsored=sponsored))
     return out
 
 

@@ -133,6 +133,16 @@ class TestClean:
         assert clean("") == ""
 
 
+    def test_a_decoded_query_value_is_quoted_again(self):
+        """parse_qsl decodes; joined back raw, a space reached the URL."""
+        assert clean("https://au.indeed.com/jobs?q=Production+Operator+%26+Co") == (
+            "https://au.indeed.com/jobs?q=Production%20Operator%20%26%20Co"
+        )
+
+    def test_a_plain_query_value_is_unchanged(self):
+        url = "https://au.prosple.com/graduate-employers/x/jobs-internships/y?_j_id=556261"
+        assert clean(url) == url
+
 class TestNativeId:
     def test_seek(self):
         assert native_id("https://www.seek.com.au/job/84512345") == "84512345"

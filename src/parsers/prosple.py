@@ -63,7 +63,12 @@ _JOB_PATH = re.compile(
     re.IGNORECASE,
 )
 
-_CLOSING_LINE = re.compile(r"^applications?\s+close", re.IGNORECASE)
+#: "Applications close 16 Aug" until November 2026; "Apply by 31 December
+#: 2026" since (first seen 15 Nov). Missing the new wording cost every
+#: Prosple deadline for a month, and worse, the deadline line was read as
+#: the LOCATION: the new template states no location at all, so the first
+#: unrecognised line was taken for one.
+_CLOSING_LINE = re.compile(r"^(?:applications?\s+close|apply\s+by)\b", re.IGNORECASE)
 #: A figure is only ever read off a line that opens with a currency.
 _SALARY_LINE = re.compile(r"^\s*(?:\$|AUD\b|AU\$|A\$)", re.IGNORECASE)
 
@@ -90,13 +95,18 @@ def _job_key(href: str) -> str:
 _PROMOTED = re.compile(r"^\W*promoted\W*$", re.IGNORECASE)
 
 
-def _fields(lines: list[str]) -> tuple[str, str, tuple[float | None, float | None], str, str]:
+def _fields(lines: list[str], company: str = ""
+            ) -> tuple[str, str, tuple[float | None, float | None], str, str]:
     """(title, location, salary, period, closing text) from a detail block.
 
     The order Prosple renders is title, location, salary, closing -- but the
     location is genuinely absent on some listings (Shell's has none), so the
     fields are matched by SHAPE rather than by position. Reading the fourth
     line as the deadline would make Shell's salary its closing date.
+
+    Since the November 2026 template a card repeats its employer inside the
+    block and states no location, so the employer line is skipped: read as
+    the first unrecognised line it became the location ("Readygrad").
     """
     title = lines[0] if lines else ""
     location = closing = period = ""
@@ -112,7 +122,7 @@ def _fields(lines: list[str]) -> tuple[str, str, tuple[float | None, float | Non
             salary = parse_salary(line)
             period = salary_period(line)
             continue
-        if not location:
+        if not location and line != company and line != title:
             location = line
 
     return title, location, salary, period, closing
@@ -166,7 +176,8 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
         lines = entry["lines"]
         if entry["title"] and (not lines or lines[0] != entry["title"]):
             lines = [entry["title"]] + lines
-        title, location, (salary_min, salary_max), period, closing = _fields(lines)
+        title, location, (salary_min, salary_max), period, closing = _fields(
+            lines, entry["company"])
         if not title:
             continue
 
@@ -179,7 +190,9 @@ def parse(msg: Message, today: date | None = None) -> list[Job]:
             # Scoped to the "Applications close ..." line. Handed the whole
             # block instead, parse_closing_date would read the "2026/27" in a
             # program title as a date.
-            closing_date=parse_closing_date(closing, today) if closing else None,
+            # Against the day it was SENT: "Apply by 30 November" read in a
+            # December backlog is this year's November, not next year's.
+            closing_date=parse_closing_date(closing, sent or today) if closing else None,
             posted_date=sent,
             salary_min=salary_min,
             salary_max=salary_max,

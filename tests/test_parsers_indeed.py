@@ -116,6 +116,41 @@ class TestActivationMail:
         assert "Hatch Student Vacation Program" in job.description
 
 
+class TestSponsoredCard:
+    """A sponsored card links through `/pagead/clk` and carries no `jk`.
+
+    Every card of the casual "title:(assembler OR ...)" alert was one from
+    16 to 29 Nov 2026, and all ten messages parsed to zero listings.
+    """
+
+    SPONSORED = FIXTURES / "00000093.eml"
+    #: Two ordinary jk cards, one sponsored-free: the mix must not change.
+    MIXED = FIXTURES / "00000133.eml"
+
+    @pytest.fixture
+    def job(self):
+        (only,) = _parse(self.SPONSORED)
+        return only
+
+    def test_the_listing_is_extracted(self, job):
+        assert job.title == "Production Operator"
+        assert job.company == "in2 Staffing Solutions"
+        assert job.location == "Bella Vista NSW"
+
+    def test_identity_falls_back_to_a_content_hash(self, job):
+        """No job id exists; the ad's campaign key only groups its anchors."""
+        assert job.source_ids.startswith("indeed:h")
+
+    def test_the_link_is_a_search_not_the_ad_tracker(self, job):
+        assert job.url.startswith("https://au.indeed.com/jobs?q=")
+        assert " " not in job.url
+        assert "Production%20Operator" in job.url
+
+    def test_ordinary_cards_keep_their_job_ids(self):
+        ids = {j.source_ids for j in _parse(self.MIXED)}
+        assert ids == {"indeed:95eabfc3e4ea5e88", "indeed:d58fcc4995f04a89"}
+
+
 class TestCrossMessage:
     def test_the_same_job_in_both_templates_shares_company_and_title(self):
         """These arrive with DIFFERENT source_ids -- a real jk from the daily
