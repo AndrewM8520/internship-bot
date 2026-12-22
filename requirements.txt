@@ -3,6 +3,8 @@
 requests==2.34.2
 PyYAML==6.0.3
 python-dotenv==1.2.2
+# Windows has no time zone database of its own, and every date is Sydney time.
+tzdata==2026.6; sys_platform == "win32"
 
 # Google Sheet projection. Imported lazily in src/sheet.py, so the rest of the
 # pipeline and the whole test suite run without them; the sync is off by

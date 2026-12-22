@@ -10,6 +10,7 @@ replayed from disk.
 from __future__ import annotations
 
 import json
+import time
 from datetime import date
 from pathlib import Path
 
@@ -284,10 +285,11 @@ class TestLever:
     def test_epoch_millis_become_a_date(self, jobs):
         assert all(isinstance(j.posted_date, date) for j in jobs)
 
+    @pytest.mark.skipif(not hasattr(time, "tzset"),
+                        reason="Windows cannot change the process time zone")
     def test_epoch_millis_are_read_in_sydney_time(self, monkeypatch):
         """Like every other date here -- not in whatever zone the host is
         set to. 14:30 UTC on 30 Sep is already 1 Oct in Sydney."""
-        import time
         from datetime import datetime, timezone
 
         monkeypatch.setenv("TZ", "UTC")
