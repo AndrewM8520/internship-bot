@@ -77,6 +77,15 @@ PERSONAL_DOMAINS = (b"gmail.com", b"googlemail.com", b"hotmail.com",
 
 _EMAIL_RE = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _URL_RE = re.compile(rb"https?://[^\s\"'<>\\)]+")
+#: A quoted link, spaces included. Glassdoor writes `keywords=mechanical
+#: intern&JAK=<token>` with the space unescaped; _URL_RE stops there, so
+#: everything after it reached two committed fixtures unredacted.
+_HREF_RE = re.compile(rb"(href\s*=\s*([\"']))(https?://[^\"'<>]*)(?=\2)", re.IGNORECASE)
+#: A query parameter that is itself a token, with no name. LinkedIn sends one
+#: ending in `=` padding, so _redact_query reads the token as the NAME and
+#: keeps it. The shortest seen is 28 characters; the longest real name is 26
+#: (`originToLandingJobPostings`).
+_BARE_TOKEN = re.compile(rb"([?&](?:amp;)?)([A-Za-z0-9_-]{27,})(?![A-Za-z0-9_.:%-])")
 _MIN_TOKEN_LEN = 20
 
 #: Hosts whose path IS the job identity. src/parsers/links.py extracts the
@@ -283,7 +292,9 @@ def redact_tracking_tokens(raw: bytes) -> bytes:
     it), anything on a job host (links.native_id() reads it), and
     word-shaped slugs.
     """
-    return _URL_RE.sub(lambda m: _redact_url(m.group(0)), raw)
+    raw = _HREF_RE.sub(lambda m: m.group(1) + _redact_url(m.group(3)), raw)
+    raw = _URL_RE.sub(lambda m: _redact_url(m.group(0)), raw)
+    return _BARE_TOKEN.sub(rb"\1" + PLACEHOLDER_TOKEN.encode(), raw)
 
 
 def _redact_parts(msg, inbox: str = "") -> None:
@@ -401,6 +412,7 @@ _BOUNCE_ADDRESS = re.compile(
 _SECRET_PARAMS = (
     "otptoken", "midtoken", "midsig", "savedsearchauthtoken", "authtoken",
     "actor_id", "email_id", "trkemail", "eid", "csrftoken", "sessionid",
+    "jak", "uservalidationkey", "&key", "&amp;key",
 )
 
 
@@ -489,6 +501,12 @@ def _decoded_body_leaks(raw: bytes) -> list[str]:
                         f"{part.get_content_type()} part"
                     )
                     break
+        bare = _BARE_TOKEN.search(text.encode("utf-8"))
+        if bare:
+            problems.append(
+                f"a bare token ({bare.group(2)[:24].decode()}…) in a "
+                f"{part.get_content_type()} part"
+            )
         problems += _encoded_payload_leaks(text, part.get_content_type())
     return problems
 
