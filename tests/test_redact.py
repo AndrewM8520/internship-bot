@@ -130,6 +130,28 @@ class TestFixtureStaysUseful:
         assert "arup-vacation-program-2027" in body_of(redact(raw, INBOX))
 
 
+class TestTokensTheUrlPatternMissed:
+    """Both shapes were found in committed fixtures on 2026-12-22."""
+
+    SPACED = (b'Content-Type: text/html\n\n<a href="https://www.glassdoor.com.au/'
+              b'job-listing/api/rjtRedirect?keywords=mechanical intern&amp;'
+              b'JAK=abcDEF123:ghiJKL456&amp;key=mnoPQR:stuVWX789">x</a>')
+    BARE = (b'Content-Type: text/html\n\n<a href="https://www.linkedin.com/comm/'
+            b'jobs/view/4438027254?trk=x&amp;' + b"AQHabc123_-" * 6 + b'=">x</a>')
+
+    @pytest.mark.parametrize("raw", [SPACED, BARE], ids=["after-a-space", "bare-token"])
+    def test_the_leak_check_sees_it_and_redaction_removes_it(self, raw):
+        assert find_leaks(raw, "") != []
+        assert find_leaks(redact(raw, ""), "") == []
+
+    def test_everything_after_the_space_is_redacted(self):
+        out = body_of(redact(self.SPACED, ""))
+        assert "abcDEF123" not in out and "stuVWX789" not in out
+
+    def test_the_job_id_survives(self):
+        assert "/jobs/view/4438027254" in body_of(redact(self.BARE, ""))
+
+
 class TestNoInbox:
     def test_redaction_works_without_knowing_the_address(self):
         out = redact(RAW, "")
