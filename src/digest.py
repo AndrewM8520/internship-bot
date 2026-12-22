@@ -79,7 +79,8 @@ def how_to_look(lines: int) -> str:
     if not log_dir:
         return f"journalctl --user -u internship-ingest -n {lines}"
     try:
-        shown = os.path.relpath(log_dir, PROJECT_ROOT)
+        # Forward slashes even on Windows: the command is for the NAS.
+        shown = os.path.relpath(log_dir, PROJECT_ROOT).replace(os.sep, "/")
     except ValueError:
         shown = log_dir
     if shown.startswith(".."):

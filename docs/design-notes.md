@@ -41,7 +41,7 @@ the sheet as an **Editor**. The Drive API does *not* need to be enabled:
 ./venv/bin/python run_sheet.py --dry-run           # sheet diff, writes nothing
 ./venv/bin/python run_digest.py --dry-run          # print the digest, send nothing
 ./venv/bin/python run_digest.py                    # send it, record the watermark
-./venv/bin/python -m pytest -q                     # 1566 tests, ~50s
+./venv/bin/python -m pytest -q                     # 1614 tests, ~50s
 ```
 
 Nothing sends unless you run it without `--dry-run`. `run_ingest.py` also takes

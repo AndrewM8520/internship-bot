@@ -60,9 +60,12 @@ git clone https://github.com/AndrewM8520/internship-bot.git
 cd internship-bot
 python3 -m venv venv
 ./venv/bin/pip install -r requirements-dev.txt
-./venv/bin/python -m pytest -q              # 1572 tests, about 50 seconds
+./venv/bin/python -m pytest -q              # 1614 tests, about 50 seconds
 ./venv/bin/python run_digest.py --dry-run   # prints an empty digest, sends nothing
 ```
+
+On Windows, create the environment with `py -3.12 -m venv venv` and use
+`venv\Scripts\python` in place of `./venv/bin/python`.
 
 A live run needs an Adzuna app id and key (free trial at developer.adzuna.com),
 a Gmail account for the bot with an app password, and job alerts sent to it.
@@ -131,7 +134,8 @@ before ones about to close, and the
   send only a snippet. Only the careers pages and LinkedIn give the full ad, so
   most of the digest sits under "year level not stated".
 - The same job from two sources isn't always merged when the company name
-  differs: AGL and AGL Energy both appear in the digest above.
+  differs. AGL and AGL Energy both appear in the digest above; those two are
+  merged now, but each pair of names has to be added by hand.
 - Job boards change their email layouts without warning. 20 of the 74 commits
   touch the parsers; Prosple's template change on 15 November left every
   listing without a deadline until the parser caught up. The digest reports a source
